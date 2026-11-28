@@ -106,6 +106,8 @@ const MOB_DAMAGE = new Set([...PLAYER_SWING, 'spell_debuff_tick', 'thorns_reflec
 // what finishMinionTick (fight.js, L1087924-1088000) appends at the end of a tick, after a mob_death too:
 // the Soul Link heal and the minion's death
 const MINION_TRAILER = new Set(['minion_heal', 'minion_dead']);
+// the minion's swing at the target (fight.js); in a raid, after a swing kill, it may land on the next one
+const MINION_SWING = new Set(['minion_hit', 'minion_crit']);
 const SPELL_PASS = /^spell_(cast|damage|dot_tick|heal_tick|buff_start|end|debuff_applied|debuff_stack)$/;
 // control states the spell pass puts on the target; fight.js emits them ahead of the pass's spell rows
 // with the HP after the pass, as the raid log shows (mob_silenced before Null Pulse's cast)
@@ -330,9 +332,10 @@ export function dungeonReplayCheck(response, { attacker = null, mobs = null, mod
   // segments: one per fight, from its start (previous end + gap; the first at the gap; a raid's later ones
   // at the previous end) to its last row. A dungeon fight's rows carry its mob's index. A raid fight is the
   // target's: it also holds the rows of the mobs behind it. After a swing kill those swing in the death
-  // tick too (fight.js), so the target changes on the next tick. After a kill by the spell or debuff pass
-  // the rest of that tick, its combat part, is the next target's (§21.3): the target changes right after
-  // the mob_death row and the minion rows that close the dying fight.
+  // tick too (fight.js), so the target changes on the next tick, unless the minion's swing falls due in
+  // that tick: it lands on the next target, which starts there (the 2026-11-28 logs, §21.3). After a kill
+  // by the spell or debuff pass the rest of that tick, its combat part, is the next target's (§21.3): the
+  // target changes right after the mob_death row and the minion rows that close the dying fight.
   const segs = [];
   const segOf = [];
   if (raid) {
@@ -340,7 +343,8 @@ export function dungeonReplayCheck(response, { attacker = null, mobs = null, mod
     let deathTs = null;
     let early = false; // the death came from the spell or debuff pass
     rows.forEach((e, i) => {
-      if (deathTs !== null && (e.timestamp > deathTs || (early && !MINION_TRAILER.has(e.type)))) { target += 1; deathTs = null; }
+      if (deathTs !== null && (e.timestamp > deathTs || (early && !MINION_TRAILER.has(e.type))
+        || (MINION_SWING.has(e.type) && e.mobIndex === target + 1))) { target += 1; deathTs = null; }
       let s = segs[target];
       if (!s) segs[target] = s = { mob: target, first: i, last: i, deathIdx: -1 };
       s.last = i;
@@ -412,7 +416,9 @@ export function dungeonReplayCheck(response, { attacker = null, mobs = null, mod
       if (timer >= REGEN_PULSE_MS) { timer -= REGEN_PULSE_MS; raidPulses.add(t); }
     }
   }
-  const isPulse = (t, s) => (raid ? raidPulses.has(t) : t > s.clock && (t - s.clock) % REGEN_PULSE_MS === 0);
+  // a raid fight that starts inside a swing-kill tick (the minion's swing) has that tick's pulse already
+  // counted in the fight before it
+  const isPulse = (t, s) => (raid ? raidPulses.has(t) && t > s.from : t > s.clock && (t - s.clock) % REGEN_PULSE_MS === 0);
   const pulseNote = raid ? 'regen pulse off the 100 ms clock that runs from the first fight' : 'regen pulse off the 100 ms grid of its fight';
 
   // ---- tick-grid: every row on the mode's tick, counted from its fight's start ----
