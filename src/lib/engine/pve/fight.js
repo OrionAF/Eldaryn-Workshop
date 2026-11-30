@@ -24,7 +24,8 @@ import {
 } from '../core/shield.js';
 import {
   advanceMinionRespawn, elapseMinionRespawn, resummonIfDead, expireMinionDeathWard, minionDeathWardLeft, openingSummonWindowMs, openingSwingTimerStart,
-  minionSummonMeta, soulLinkHeal, killMinion, isMinionAlive, createMinion,
+  minionSummonMeta, soulLinkHeal, killMinion, isMinionAlive, createMinion, minionSwing, minionSwingIntervalMs,
+  mitigateMinionHit, healMinionLifesteal,
 } from '../core/minions.js';
 import { STANCE_FIELDS } from '../core/stances.js';
 import {
@@ -44,6 +45,9 @@ import { EngineInputError, assertFiniteEntity, assertPositive } from '../validat
 import { PVE_PROGRESS_CONSTANTS } from '../../game/combatPve.js';
 import { RAID_CONSTANTS } from '../../game/fortress.js';
 import { WORLD_BOSS_CONSTANTS } from '../../game/worldBoss.js';
+
+// a damage multiplier on the player's side (as tick.js applies it to the minion's swing)
+const cutBy = (d, mult) => (mult === 1 ? d : Math.round(d * mult));
 
 /** Fight cap of the shared engine: 20 min (combat-pve.md §14, L1087922). */
 export const FIGHT_CAP_MS = 1_200_000;
@@ -245,6 +249,10 @@ function sameBuffSet(a, b) {
  *   the regen and swing timers after each combat tick, so the next target is fought on the same clocks; on a
  *   kill by the spell or debuff pass `resume` keeps that tick's views, and the next fight runs the rest of the
  *   tick (its combat part) before its own first tick (combat-pve.md §21.3) (mutated)
+ *   `carryDealt` sums the minion's hits on the next target in a swing-kill tick, which that fight's start HP
+ *   already holds (simulatePve adds them to the damage dealt)
+ * @property {number|null} [targetIndex]  raid: this target's index among the step's mobs (stamps the trailer
+ *   rows of a spell-kill tick's combat part)
  * @property {{kind:string, elapsedMs:number}|null} [retribution]  2.9.7 Retribution (createRetributionState),
  *   shared by the mobs of one level or dungeon step; its clock advances one dtMs per tick (mutated,
  *   combat-pve.md §23)
@@ -310,7 +318,7 @@ export function simulateFight(player, enemy, ctx, rng) {
     dtMs = DEFAULT_DT_MS, startMs = 0, maxMs = FIGHT_CAP_MS, opening = 'zero', spells = null, chrono = null,
     stacks: stackCombat = null, thornsPercent = 0, oblivion = null, minion = null, log = true,
     liveSpellResist = false, enemyAt = null, reboundFor = null, liveLoop = false, outputMult = 1, wrath = null,
-    bystanders = null, raidClock = null, retribution = null, capAfterSummon = false,
+    bystanders = null, raidClock = null, retribution = null, targetIndex = null, capAfterSummon = false,
   } = ctx ?? {};
   // the output cut on a landed amount (a positive number); `directMult` adds the World Boss wrath cut
   // to the direct damage (swings, minion, spells, DoT ticks) once it holds
@@ -366,6 +374,7 @@ export function simulateFight(player, enemy, ctx, rng) {
   // does not run again, and its views carry over
   let resume = raidClock?.resume ?? null;
   if (raidClock) raidClock.resume = null;
+  let resumedAt = null; // the tick the resume ran on
 
   if (!(hp > 0) || !(enemyHp > 0)) return fightResult(ticks, ts, false, hp, shield, enemyHp, enemyHp0, damageTaken);
 
@@ -461,9 +470,10 @@ export function simulateFight(player, enemy, ctx, rng) {
       transformHeal = 0;
       if (minion) {
         tickFrom = ticks.length;
-        tickDealt = 0;
+        tickDealt = resume.tickDealt ?? 0;
         minionAliveAtStart = minion.alive;
       }
+      resumedAt = ts;
       resume = null;
     } else {
       ts += dtMs;
@@ -627,7 +637,9 @@ export function simulateFight(player, enemy, ctx, rng) {
           blinded = true;
         }
         // a debuff's row follows its spell's cast, as the 2026-11-23 raid log shows (spell_cast, then
-        // spell_debuff_applied, §21.3); one with no cast row in the tick follows the pass's rows
+        // spell_debuff_applied, §21.3); casts in a row come first, then their debuffs in cast order (the
+        // 2026-11-28 log: Withering Hex and Fate Unraveled); one with no cast row in the tick follows the
+        // pass's rows
         const debuffRows = [];
         if (res.newDebuffs) {
           for (const spec of res.newDebuffs) {
@@ -643,21 +655,26 @@ export function simulateFight(player, enemy, ctx, rng) {
           }
         }
         if (emit) {
-          const flushDebuffs = (species) => {
-            for (let k = 0; k < debuffRows.length; k++) {
-              if (species !== undefined && debuffRows[k].spell?.species !== species) continue;
-              emit(debuffRows[k]);
-              debuffRows.splice(k--, 1);
+          const flushDebuffs = (cast) => {
+            for (const species of cast ?? [undefined]) {
+              for (let k = 0; k < debuffRows.length; k++) {
+                if (species !== undefined && debuffRows[k].spell?.species !== species) continue;
+                emit(debuffRows[k]);
+                debuffRows.splice(k--, 1);
+              }
             }
           };
-          for (const ev of res.events) {
+          const cast = [];
+          res.events.forEach((ev, k) => {
             emit({
               timestamp: ev.timestamp, type: ev.type, damage: ev.value, attackerHp: hp, defenderHp: enemyHp,
               spell: ev.spell, ...(ev.isCrit ? { isCrit: true } : {}),
               ...(res.ownerMomentumStacks !== undefined ? { momentumStacks: res.ownerMomentumStacks } : {}),
             });
-            if (ev.type === 'spell_cast' && debuffRows.length) flushDebuffs(ev.spell?.species);
-          }
+            if (ev.type !== 'spell_cast' || !debuffRows.length) return;
+            cast.push(ev.spell?.species);
+            if (res.events[k + 1]?.type !== 'spell_cast') flushDebuffs(cast.splice(0));
+          });
           flushDebuffs();
           for (const ev of minionEvents) {
             emit({
@@ -668,8 +685,11 @@ export function simulateFight(player, enemy, ctx, rng) {
         }
         if (enemyHp <= 0) {
           if (emit) emit({ timestamp: ts, type: 'defender_dead', damage: 0, attackerHp: hp, defenderHp: 0 });
-          if (minion) finishMinionTick(minion, tickDealt, hp, enemyHp, ts, ticks, log, tickFrom, minionAliveAtStart, shield);
-          if (raidClock) raidClock.resume = { playerView, buffHpPct, buffedMaxHp, totalHpPct, stackHpPct };
+          // raid: the Soul Link heal of this tick comes at the end of its combat part, against the next
+          // target (the 2026-11-28 logs, §21.3), so its damage is carried there
+          const carry = raidClock && bystanders?.some((b) => b.hp > 0) ? tickDealt : 0;
+          if (minion) finishMinionTick(minion, tickDealt - carry, hp, enemyHp, ts, ticks, log, tickFrom, minionAliveAtStart, shield);
+          if (raidClock) raidClock.resume = { playerView, buffHpPct, buffedMaxHp, totalHpPct, stackHpPct, tickDealt: carry };
           return fightResult(ticks, ts, true, hp, shield, enemyHp, enemyHp0, damageTaken);
         }
       }
@@ -695,8 +715,11 @@ export function simulateFight(player, enemy, ctx, rng) {
         }
         if (enemyHp <= 0) {
           if (emit) emit({ timestamp: ts, type: 'defender_dead', damage: 0, attackerHp: hp, defenderHp: 0 });
-          if (minion) finishMinionTick(minion, tickDealt, hp, enemyHp, ts, ticks, log, tickFrom, minionAliveAtStart, shield);
-          if (raidClock) raidClock.resume = { playerView, buffHpPct, buffedMaxHp, totalHpPct, stackHpPct };
+          // raid: the Soul Link heal of this tick comes at the end of its combat part, against the next
+          // target (the 2026-11-28 logs, §21.3), so its damage is carried there
+          const carry = raidClock && bystanders?.some((b) => b.hp > 0) ? tickDealt : 0;
+          if (minion) finishMinionTick(minion, tickDealt - carry, hp, enemyHp, ts, ticks, log, tickFrom, minionAliveAtStart, shield);
+          if (raidClock) raidClock.resume = { playerView, buffHpPct, buffedMaxHp, totalHpPct, stackHpPct, tickDealt: carry };
           return fightResult(ticks, ts, true, hp, shield, enemyHp, enemyHp0, damageTaken);
         }
       }
@@ -770,13 +793,32 @@ export function simulateFight(player, enemy, ctx, rng) {
       raidClock.attackerTimer = timers.attackerTimer;
     }
     const events = t.events;
-    // raid (§21.3): a swing kill does not end the tick for the minion, whose clock still steps (the port
-    // returns before the minion's swing, L1086896; the 2026-11-23 log runs its clock straight through). A
-    // swing due on that very tick is carried to the next tick, against the next target.
+    // raid (§21.3): a swing kill does not end the tick for the minion (the port returns before the
+    // minion's swing, L1086896; the 2026-11-23 log runs its clock straight through). A swing due on that
+    // very tick lands on the next target in the same tick, after the mob_death row (the 2026-11-28 logs).
+    // Not seen, so kept apart: a swing that would kill that target too is carried to the next tick, and
+    // the swing rolls no Reap.
     if (bystanders && minion && minion.alive && enemyHp <= 0
       && !events.some((ev) => ev.type === 'minion_hit' || ev.type === 'minion_crit')) {
-      minion.timer += dtMs;
-      if ((minion.reapCooldownMs ?? 0) > 0) minion.reapCooldownMs = Math.max(0, minion.reapCooldownMs - dtMs);
+      const next = bystanders.find((b) => b.hp > 0);
+      const sw = next ? minionSwing(minion, dtMs, lane(rng, 'minion')) : null;
+      const dmg = sw ? cutBy(mitigateMinionHit(sw.damage, next.entity.damageReduction), tickOpts.attackerOutputMult) : 0;
+      if (sw && dmg < next.hp) {
+        next.hp -= dmg;
+        healMinionLifesteal(minion, dmg);
+        tickDealt += dmg;
+        raidClock.carryDealt += dmg;
+        if (emit) {
+          events.push({
+            timestamp: ts, type: sw.isCrit ? 'minion_crit' : 'minion_hit', damage: dmg, attackerHp: hp,
+            defenderHp: next.hp, mobIndex: next.index,
+          });
+        }
+      } else if (sw) minion.timer += minionSwingIntervalMs(minion);
+      else if (!next) {
+        minion.timer += dtMs;
+        if ((minion.reapCooldownMs ?? 0) > 0) minion.reapCooldownMs = Math.max(0, minion.reapCooldownMs - dtMs);
+      }
     }
     // 2.8.2 (L1099196-1099235): a minion that died this tick shields its owner with its Death Ward
     if (minion && minion.deathWardPercent > 0) {
@@ -910,7 +952,19 @@ export function simulateFight(player, enemy, ctx, rng) {
         if (player.shieldMax > 0) for (const ev of [...events, ...g.events]) ev.attackerShieldHp = shield;
       }
     }
-    if (minion) finishMinionTick(minion, tickDealt, hp, enemyHp, ts, ticks, log, tickFrom, minionAliveAtStart, shield);
+    if (minion) {
+      const trailerFrom = ticks.length;
+      finishMinionTick(minion, tickDealt, hp, enemyHp, ts, ticks, log, tickFrom, minionAliveAtStart, shield);
+      // raid: after a kill the minion's end-of-tick rows carry the next target, its index and HP (the
+      // 2026-11-28 logs, §21.3)
+      if (bystanders && enemyHp <= 0 && log) {
+        const next = bystanders.find((b) => b.hp > 0);
+        if (next) for (let i = trailerFrom; i < ticks.length; i++) Object.assign(ticks[i], { mobIndex: next.index, defenderHp: next.hp });
+      } else if (resumedAt === ts && targetIndex != null && log) {
+        // the rest of a spell-kill tick: its trailer is this target's, though it follows the mob_death row
+        for (let i = trailerFrom; i < ticks.length; i++) ticks[i].mobIndex = targetIndex;
+      }
+    }
 
     // 11. end check (L1089416-1089457)
     if (enemyHp <= 0) return fightResult(ticks, ts, true, hp, shield, enemyHp, enemyHp0, damageTaken);
@@ -1280,7 +1334,7 @@ export function simulatePve(o) {
   // raid: each mob's swing clock starts at a random point of its swing; when a target dies the next one is
   // fought at once, every clock running on: the mobs', the player's swing, the spells, the minion and the
   // regen pulse (combat-pve.md §21.1, §21.3)
-  const raidClock = mode.allMobsSwing ? { regenTimer: 0, attackerTimer: 0, resume: null } : null;
+  const raidClock = mode.allMobsSwing ? { regenTimer: 0, attackerTimer: 0, resume: null, carryDealt: 0 } : null;
   // one Retribution clock for the whole level or dungeon step, carried across its mobs (§23)
   const retKind = prepared.inputs?.retributionKind ?? null;
   const retribution = retKind && (o.retribution ?? mode.retribution) ? createRetributionState(retKind) : null;
@@ -1319,13 +1373,15 @@ export function simulatePve(o) {
     const r = simulateFight(player, enemy, {
       dtMs, startMs, maxMs, spells: f.spells,
       opening: group ? { attackerTimer: raidClock.attackerTimer, defenderTimer: group[i].timer, regenTimer: raidClock.regenTimer } : opening,
-      bystanders: group ? group.slice(i + 1) : null, raidClock, chrono: mode.chronoFlux ? f.chrono : null, stacks: f.stacks,
+      bystanders: group ? group.slice(i + 1) : null, raidClock, targetIndex: group ? i : null, chrono: mode.chronoFlux ? f.chrono : null, stacks: f.stacks,
       thornsPercent: f.thornsPercent, oblivion: obl, minion: f.minion, log, liveSpellResist,
       liveLoop: mode.liveLoop, outputMult, enemyAt: wb?.enemyAt ?? null, reboundFor: wb?.reboundFor ?? null,
       wrath: wb?.wrath ?? null, retribution, capAfterSummon: mode.capAfterSummon,
     }, rng);
     elapsed = r.endTime;
     damageDealt += r.damageDealt;
+    // a minion swing on the next target in a swing-kill tick: its HP is that fight's start (simulateFight)
+    if (raidClock) { damageDealt += raidClock.carryDealt; raidClock.carryDealt = 0; }
     damageTaken += r.damageTaken;
     enemyHpLeft += r.enemyHp;
     if (logOut) for (const ev of r.ticks) logOut.push(ev);
