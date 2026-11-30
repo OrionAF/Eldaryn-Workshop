@@ -427,10 +427,11 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
     if (sum === response.damageDealt) c.ok();
     else c.bad('damageDealt is not the damage the client adds up from the rows', { expected: sum, actual: response.damageDealt });
     if (aff) {
-      // the app's fight runs to the affinity's length unless the player dies, and reports its last tick
-      const want = deathAt >= 0 ? rows[deathAt].timestamp : aff.maxFightDurationMs ?? WORLD_BOSS_CONSTANTS.fightDurationMs;
+      // the fight runs to the affinity's length counted from the end of the opening summon window
+      // (combat-pve.md §16.3) unless the player dies, and reports its last tick
+      const want = deathAt >= 0 ? rows[deathAt].timestamp : window + (aff.maxFightDurationMs ?? WORLD_BOSS_CONSTANTS.fightDurationMs);
       if (response.fightDurationMs === want) c.ok();
-      else c.bad(deathAt >= 0 ? 'fightDurationMs is not the death tick' : 'fightDurationMs is not the affinity\'s fight length', { expected: want, actual: response.fightDurationMs });
+      else c.bad(deathAt >= 0 ? 'fightDurationMs is not the death tick' : 'fightDurationMs is not the affinity\'s fight length after the summon window',{ expected: want, actual: response.fightDurationMs });
       c.note(`fightDurationMs ${MODEL}`);
     }
   });
@@ -625,7 +626,7 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
     }
     if (aff.lethal) {
       // Rising Wrath: the fight ends with the death, or at its cap
-      const cap = aff.maxFightDurationMs ?? WORLD_BOSS_CONSTANTS.fightDurationMs;
+      const cap = window + (aff.maxFightDurationMs ?? WORLD_BOSS_CONSTANTS.fightDurationMs);
       if (response.playerDied || response.fightDurationMs >= cap) c.ok();
       else c.bad('the fight ended before the cap without a death', { expected: `death or ${cap}`, actual: response.fightDurationMs });
       // every lost boss swing rebounds on its tick (updates-2.8.2.md §6)
