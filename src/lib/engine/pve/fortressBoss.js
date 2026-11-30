@@ -112,7 +112,10 @@ export function simulateFortressBoss({ fighter, group, rng, log = false, rules =
     { rng, log, defenderDamageVariance: rules.bossDamageVariance },
   );
   let combatLog = r.ticks;
-  if (log && !rules.timeUpDeadRow && combatLog.at(-2)?.type === 'time_up') combatLog = combatLog.slice(0, -1);
+  // the arena's time-up tie-break writes a death row, and a minion's death row before it; the server's log
+  // ends at time_up (2026-11-28 Necromancer logs, combat-pve.md §16.3)
+  const upAt = log && !rules.timeUpDeadRow ? combatLog.findIndex((e) => e.type === 'time_up') : -1;
+  if (upAt >= 0) combatLog = combatLog.slice(0, upAt + 1);
   if (log && rules.perStrikeBossHp) {
     // the boss has no shield, so its HP before the second strike is the post-swing HP plus that strike
     for (let i = 1; i < combatLog.length; i++) {

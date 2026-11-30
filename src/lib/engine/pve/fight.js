@@ -75,7 +75,8 @@ export const PVE_ASSUMPTIONS = Object.freeze({
 
 const A = PVE_ASSUMPTIONS;
 const pveMode = (o) => Object.freeze({
-  perFightCapMs: FIGHT_CAP_MS, interMobGapMs: 0, liveLoop: false, allMobsSwing: false, retribution: false, chronoFlux: true, ...o, assumptions: Object.freeze(o.assumptions),
+  perFightCapMs: FIGHT_CAP_MS, interMobGapMs: 0, liveLoop: false, allMobsSwing: false, retribution: false, chronoFlux: true,
+  capAfterSummon: false, ...o, assumptions: Object.freeze(o.assumptions),
 });
 
 /**
@@ -87,7 +88,9 @@ const pveMode = (o) => Object.freeze({
  * comes only before the first mob: the next target is fought at once (combat-pve.md §21.3); `perFightCapMs`
  * each mob's own cap when the caller gives no `maxMs` window; `liveLoop` the campaign loop's own rules
  * (opening 'half', mob-only spell resist, next-tick transform); `retribution` the 2.9.7 thorns ramp runs
- * (Progress and dungeons only, combat-pve.md §23); `assumptions` the labels to show.
+ * (Progress and dungeons only, combat-pve.md §23); `capAfterSummon` the fight's length counts from the end of
+ * the opening summon window, so a summoner fights the whole length (World Boss, combat-pve.md §16.3);
+ * `assumptions` the labels to show.
  */
 export const PVE_MODES = Object.freeze({
   campaign: pveMode({
@@ -107,7 +110,7 @@ export const PVE_MODES = Object.freeze({
     assumptions: [A.serverFight, A.oblivionConstants, A.oblivionOutputCut],
   }),
   worldBoss: pveMode({
-    dtMs: WORLD_BOSS_CONSTANTS.tickIntervalMs, shieldMitigation: 0, assumptions: [A.serverFight, A.worldBossModel],
+    dtMs: WORLD_BOSS_CONSTANTS.tickIntervalMs, shieldMitigation: 0, capAfterSummon: true, assumptions: [A.serverFight, A.worldBossModel],
   }),
   custom: pveMode({ dtMs: DEFAULT_DT_MS, shieldMitigation: PVE_SHIELD_MITIGATION, assumptions: [A.customShield] }),
   dummy: pveMode({ dtMs: DEFAULT_DT_MS, shieldMitigation: PVE_SHIELD_MITIGATION, assumptions: [] }),
@@ -213,6 +216,8 @@ function sameBuffSet(a, b) {
  * @property {number} [dtMs=100]
  * @property {number} [startMs=0]       timestamp of the first tick minus dtMs
  * @property {number} [maxMs=1200000]   the fight ends when `elapsed >= maxMs` (a timeout is not a win)
+ * @property {boolean} [capAfterSummon=false]  `maxMs` counts from the end of the opening summon window, not from
+ *   `startMs` (World Boss, combat-pve.md §16.3)
  * @property {'zero'|'half'|{attackerTimer:number, defenderTimer:number, regenTimer:number}} [opening='zero']
  *   'zero' = the shared engine (all timers 0); 'half' = the live loop (mob swings after half its interval)
  * @property {Array<Object>|null} [spells]      initSpellRuntimes output (mutated)
@@ -305,7 +310,7 @@ export function simulateFight(player, enemy, ctx, rng) {
     dtMs = DEFAULT_DT_MS, startMs = 0, maxMs = FIGHT_CAP_MS, opening = 'zero', spells = null, chrono = null,
     stacks: stackCombat = null, thornsPercent = 0, oblivion = null, minion = null, log = true,
     liveSpellResist = false, enemyAt = null, reboundFor = null, liveLoop = false, outputMult = 1, wrath = null,
-    bystanders = null, raidClock = null, retribution = null,
+    bystanders = null, raidClock = null, retribution = null, capAfterSummon = false,
   } = ctx ?? {};
   // the output cut on a landed amount (a positive number); `directMult` adds the World Boss wrath cut
   // to the direct damage (swings, minion, spells, DoT ticks) once it holds
@@ -333,6 +338,8 @@ export function simulateFight(player, enemy, ctx, rng) {
   let enemyShield = enemy.shieldHp ?? 0;
   const enemyHp0 = enemyHp;
   let ts = startMs;
+  // the fight ends at this timestamp; an opening summon moves it with the clock when `capAfterSummon`
+  let capEnd = startMs + maxMs;
   let timers = { attackerTimer: 0, defenderTimer: 0, regenTimer: 0 };
   if (opening === 'half') {
     if (enemy.attackSpeed > 0) timers.defenderTimer = Math.round(Math.round(1000 / enemy.attackSpeed) / 2);
@@ -374,6 +381,7 @@ export function simulateFight(player, enemy, ctx, rng) {
       });
     }
     ts = startMs + windowMs;
+    if (capAfterSummon) capEnd += windowMs;
     timers = {
       ...timers,
       attackerTimer: openingSwingTimerStart(Math.round(1000 / player.attackSpeed), windowMs, timers.attackerTimer),
@@ -445,7 +453,7 @@ export function simulateFight(player, enemy, ctx, rng) {
   // this tick's Retribution stacks, read before the clock advances (2.9.7 L1109366-1109379, combat-pve.md §23)
   let retStacks = 0;
 
-  while (hp > 0 && enemyHp > 0 && ts - startMs < maxMs) {
+  while (hp > 0 && enemyHp > 0 && ts < capEnd) {
     if (resume) {
       ({ playerView, buffHpPct, buffedMaxHp, totalHpPct, stackHpPct } = resume);
       enemyView = enemy;
@@ -1314,7 +1322,7 @@ export function simulatePve(o) {
       bystanders: group ? group.slice(i + 1) : null, raidClock, chrono: mode.chronoFlux ? f.chrono : null, stacks: f.stacks,
       thornsPercent: f.thornsPercent, oblivion: obl, minion: f.minion, log, liveSpellResist,
       liveLoop: mode.liveLoop, outputMult, enemyAt: wb?.enemyAt ?? null, reboundFor: wb?.reboundFor ?? null,
-      wrath: wb?.wrath ?? null, retribution,
+      wrath: wb?.wrath ?? null, retribution, capAfterSummon: mode.capAfterSummon,
     }, rng);
     elapsed = r.endTime;
     damageDealt += r.damageDealt;
