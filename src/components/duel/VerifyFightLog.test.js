@@ -36,7 +36,7 @@ const text = (id) => view.q(`[data-testid="${id}"]`)?.textContent.replace(/\s+/g
 
 it('with no log it lists the fights, says why Campaign is not one, and cannot check', () => {
   view = setup(VerifyFightLog);
-  expect([...select('Fight').options].map((o) => o.textContent)).toEqual(['Arena duel', 'Dungeon', 'Village Raid', 'World Boss', 'Fortress Boss']);
+  expect([...select('Fight').options].map((o) => o.textContent)).toEqual(['Arena duel', 'Dungeon', 'Village Raid', 'World Boss', 'Fortress Boss', 'Celestial Trial']);
   expect(text('campaign-note')).toMatch(/Campaign is not listed/);
   expect(view.qa('button').find((b) => /Check log again/.test(b.textContent)).disabled).toBe(true);
   expect(text('replay-rules')).toBeNull();

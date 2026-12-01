@@ -2,7 +2,7 @@
   /**
    * VerifyFightLog.svelte - the Verify tab (ia.md §3.4, §5.19): an exported server fight response
    * checked against the engine's rules for that fight (features/verifyLog.js: arena, dungeon, Village
-   * Raid, World Boss, Fortress Boss). The server's dice are not ours, so only what does not depend on
+   * Raid, World Boss, Fortress Boss, Celestial Trial). The server's dice are not ours, so only what does not depend on
    * them is compared exactly. Each rule reports pass, fail or skipped; a skipped rule compared nothing,
    * and the report says so rather than counting it as a pass.
    *
@@ -11,7 +11,7 @@
    */
   import {
     FIGHT_KINDS, DUNGEON_OPTIONS, RAID_OPTIONS, STEP_OPTIONS, AFFINITY_OPTIONS, FORTRESS_OPTIONS,
-    detectFightKind, verifyFightLog, describeFight, fightKindLabel, fortressGroupOf, isPveKind,
+    detectFightKind, verifyFightLog, describeFight, fightKindLabel, fortressGroupOf, isPveKind, celestialSeatOf,
   } from '../../lib/features/verifyLog.js';
   import { buildFighter } from '../../lib/build/fighter.js';
   import Panel from '../ui/Panel.svelte';
@@ -75,7 +75,8 @@
       if (group) target.group = group;
     }
     try {
-      const picked = { dungeon: target.dungeon, raid: target.raid, step: Number(target.step) || 0, affinity: target.affinity, group: target.group };
+      const seat = kind === 'celestial' ? celestialSeatOf(parsed, character?.name) : null;
+      const picked = { dungeon: target.dungeon, raid: target.raid, step: Number(target.step) || 0, affinity: target.affinity, group: target.group, ...(seat ? { member: seat.name ?? undefined, difficulty: seat.difficulty ?? undefined } : {}) };
       const against = useFighters && canUseFighters;
       const sides = !against ? {} : pve ? { attacker: buildFighter(character, preset.id) } : { attacker: fighters.attacker, defender: fighters.defender };
       report = verifyFightLog(parsed, { kind, target: picked, ...sides });
@@ -150,6 +151,12 @@
         <Banner variant="estimate">
           The game server runs the World Boss fight and not all of its rules are known. Where a rule's note says it used the app's model, a
           failure means the app's estimate differs from this log.
+        </Banner>
+      {/if}
+      {#if kind === 'celestial'}
+        <Banner variant="estimate">
+          The game server runs the Celestial Trial, and the app does not know your partner's build. Only your own rows are checked; boss HP,
+          add HP and your partner's fate are taken from the log.
         </Banner>
       {/if}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (a scrollable region must be keyboard reachable) -->
