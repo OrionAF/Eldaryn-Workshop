@@ -73,7 +73,8 @@ export function resolveEffort(raw, objective) {
   // futility: false restores the pre-A5 race and accept rule; tieLook: false the look schedule without the
   // win rate's tie look (both benchmarks only; not Effort controls)
   // batchDrop: false restores the one-at-a-time Minimise (benchmarks only; simulation.md §Minimise and confirm)
-  return { level, delta, deltaKind, alpha: ALPHA, n0, maxN, randomStarts, futility: o.futility !== false, tieLook: o.tieLook !== false, batchDrop: o.batchDrop !== false, budgetMs, reserve };
+  // rerace: false restores one visit per block and pass (benchmarks only; simulation.md §Search, local strategy)
+  return { level, delta, deltaKind, alpha: ALPHA, n0, maxN, randomStarts, futility: o.futility !== false, tieLook: o.tieLook !== false, batchDrop: o.batchDrop !== false, rerace: o.rerace !== false, budgetMs, reserve };
 }
 
 /** Phase seeds (I4: the data that decides is never the data reported). */
@@ -150,7 +151,7 @@ export function prepare(request) {
     ...(override ? { residualKey: metricKey('residual', residual) } : {}),
     seed, seeds, effort: { level: effort.level, delta: effort.delta, deltaKind: effort.deltaKind, alpha: effort.alpha, n0: effort.n0, maxN: effort.maxN, ...(effort.budgetMs ? { budgetMs: effort.budgetMs } : {}) }, characterKey,
   };
-  const requestKey = metricKey('optimise-request', { ...requestEcho, characterKey: undefined, randomStarts: effort.randomStarts, ...(warmStarts.length ? { warmStarts: warmStarts.map(space.key) } : {}), ...(effort.futility ? {} : { futility: false }), ...(effort.tieLook ? {} : { tieLook: false }), ...(effort.batchDrop ? {} : { batchDrop: false }) });
+  const requestKey = metricKey('optimise-request', { ...requestEcho, characterKey: undefined, randomStarts: effort.randomStarts, ...(warmStarts.length ? { warmStarts: warmStarts.map(space.key) } : {}), ...(effort.futility ? {} : { futility: false }), ...(effort.tieLook ? {} : { tieLook: false }), ...(effort.batchDrop ? {} : { batchDrop: false }), ...(effort.rerace ? {} : { rerace: false }) });
   return { character, partner, preset, target, realm, mode, objective, effort, seed, seeds, warnings, space, characterKey, requestEcho, requestKey, warmStarts };
 }
 
@@ -848,29 +849,36 @@ async function searchPhase(prep, run) {
       for (const id of ids) {
         if (!enabled.has(id)) continue;
         if (over()) break;
-        st.block = id;
-        await inStep(id, async (row) => {
-          const arms = await blockArms(id, x);
-          if (!status.has(id)) status.set(id, 'converged');
-          if (arms.length < 2) return;
-          row.tried += arms.length - 1;
-          const r = await run.raceArms(arms, S1, cutOpts);
-          raced = true;
-          if (r.cut) timedOut = true;
-          st.eliminated += r.eliminated;
-          const open = r.cut ? [] : r.unresolved; // a cut race's open arms are unexplored (see exhaustive)
-          racedHere.push({ id, unresolved: open.length > 0 });
-          contenders.push(...r.ties.map((i) => arms[i]), ...open.map((u) => arms[u.i]));
-          for (const u of open) unresolved.push({ fromKey: arms[0].key, toKey: arms[u.i].key, change: labelOf(arms[0], arms[u.i]), contrast: contrastOut(u.contrast) });
-          const W = await acceptable(arms, r, visited);
-          if (W) {
-            x = W;
-            visited.add(x.key);
-            accepted = true;
-            row.improved = true;
-            await atCeiling(x);
-          }
-        });
+        // a block that accepts is raced again at once, until it accepts nothing: its next move is then found
+        // before the other blocks are raced around a build about to change (simulation.md §Search)
+        let again;
+        do {
+          again = false;
+          st.block = id;
+          await inStep(id, async (row) => {
+            const arms = await blockArms(id, x);
+            if (!status.has(id)) status.set(id, 'converged');
+            if (arms.length < 2) return;
+            row.tried += arms.length - 1;
+            const r = await run.raceArms(arms, S1, cutOpts);
+            raced = true;
+            if (r.cut) timedOut = true;
+            st.eliminated += r.eliminated;
+            const open = r.cut ? [] : r.unresolved; // a cut race's open arms are unexplored (see exhaustive)
+            racedHere.push({ id, unresolved: open.length > 0 });
+            contenders.push(...r.ties.map((i) => arms[i]), ...open.map((u) => arms[u.i]));
+            for (const u of open) unresolved.push({ fromKey: arms[0].key, toKey: arms[u.i].key, change: labelOf(arms[0], arms[u.i]), contrast: contrastOut(u.contrast) });
+            const W = await acceptable(arms, r, visited);
+            if (W) {
+              x = W;
+              visited.add(x.key);
+              accepted = true;
+              again = effort.rerace;
+              row.improved = true;
+              await atCeiling(x);
+            }
+          });
+        } while (again && !over() && !timedOut);
       }
       if (!accepted && !over() && ids.includes('talents') && enabled.has('talents')) {
         st.block = 'talents';
