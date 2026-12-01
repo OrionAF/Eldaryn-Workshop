@@ -3,16 +3,17 @@
 // them; a level 73 tank at level 85 says little about a level 94 party.
 //   profile-mystic-l94.json           the damage dealer
 //   profile-necromancer-l43.json      a low-level summoner that tanks with its demon
-//   leaderboard-warrior-l95-tank.json another player's tank (a Rankings profile of October: stats, sigils
-//                                     and glyphs, no talents), the only high-level tank in this folder
+//   leaderboard-warrior-l93-tank.json another player's tank the user groups with (a Rankings profile of the
+//                                     same day: stats, sigils and glyphs, no talents)
 import { describe, it, expect } from 'vitest';
 import mystic from './profile-mystic-l94.json';
 import necromancer from './profile-necromancer-l43.json';
-import tank from './leaderboard-warrior-l95-tank.json';
+import tank from './leaderboard-warrior-l93-tank.json';
 import { normaliseCharacter } from '../../model/index.js';
 import { gameProfileToCharacter, isGameProfile } from '../../model/gameProfile.js';
 import { opponentFromRankingsProfile } from '../../model/opponents.js';
 import { buildFighter } from '../../build/fighter.js';
+import { opponentFighter, missingStats } from '../../features/duel.js';
 import { pickCelestialHold, HOLD_PICK_FIGHTS } from '../../search/celestialObjective.js';
 import { prepareCelestialMember, celestialHolderBody, celestialAutoHoldCount, celestialMaxHoldCount } from '../../engine/pve/celestial.js';
 
@@ -31,6 +32,13 @@ describe('the current profiles', () => {
     expect(f.stats.totalAttackSpeed).toBe(profile.computedStats.totalAttackSpeed);
   });
 
+  it('the tank\'s Rankings profile carries no identity either, and imports as an opponent that can fight', () => {
+    for (const k of ['playerId', 'name', 'server', 'clanId', 'clanAbbreviation', 'avatarId']) expect(tank, k).not.toHaveProperty(k);
+    expect([tank.class, tank.level, tank.activeSpec]).toEqual(['WARRIOR', 93, 'WARRIOR_TANK']);
+    const o = opponentFromRankingsProfile(tank, { now: NOW });
+    expect(o.stats.totalHp).toBe(tank.computedStats.totalHp);
+  });
+
   it('carry no identity: a made-up name and only the four player fields', () => {
     for (const p of [mystic, necromancer]) {
       expect(p.player.name).toMatch(/^Fixture /);
@@ -41,7 +49,7 @@ describe('the current profiles', () => {
   });
 });
 
-describe('hold count: a level 94 Mystic with a level 95 Warrior tank, Hard', () => {
+describe('hold count: a level 94 Mystic with a level 93 Warrior tank, Hard', () => {
   const me = { ...characterOf(mystic), opponents: [{ ...opponentFromRankingsProfile(tank, { now: NOW }), id: 'tank' }] };
   const target = { kind: 'celestial', difficulty: 'HARD', partner: { source: 'opponent', opponentId: 'tank' }, tank: 'partner', tactics: { focus: 'HOLD' } };
   const pick = (kind) => pickCelestialHold(target, { character: me, fighter: fighterOf(me), objective: { kind } });
@@ -59,7 +67,7 @@ describe('hold count: a level 94 Mystic with a level 95 Warrior tank, Hard', () 
   });
 
   it('the game\'s own estimate stops at its cap of 4 for this tank', () => {
-    expect(celestialAutoHoldCount(tank.computedStats, 95, 'HARD')).toBe(4);
+    expect(celestialAutoHoldCount(tank.computedStats, 94, 'HARD')).toBe(4);
   });
 });
 
