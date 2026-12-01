@@ -14,6 +14,11 @@ import { buildFighter } from '../../lib/build/fighter.js';
 import { simulateWorldBoss, worldBossResponseOf } from '../../lib/engine/pve/worldBossReplay.js';
 import { laneRng } from '../../lib/engine/rng.js';
 import { simulateCrusade } from '../../lib/engine/pve/crusade.js';
+import warrior from '../../lib/__fixtures__/real/profile-warrior-l73.json';
+import sentinelB from '../../lib/__fixtures__/real/profile-sentinel-l85-oct15b.json';
+import { runDuel } from '../../lib/engine/pvp/resolver.js';
+import { mulberry32 } from '../../lib/engine/rng.js';
+import { cloneAsOpponent, presetDuelFighter, opponentFighter, arrange } from '../../lib/features/duel.js';
 
 let view;
 afterEach(() => view?.done());
@@ -135,4 +140,39 @@ it('a solo Hell Crusade: read from the log and replayed with the active preset a
   expect(text('replay-skipped')).toBeNull();
   expect(view.q('[data-testid="replay-check"] [role="status"]').textContent).toContain('replays the whole run with your preset');
   expect([...view.qa('[data-testid="replay-rules"] tbody th')].map((x) => x.textContent.trim())).toEqual(['Enemy HP', 'Fights', 'Events', 'Damage', 'Boss HP', 'Your HP']);
+});
+
+// An Arena log: the tab picks the opponent fought (when the log names a saved one) and the preset that fits.
+const arenaCase = () => {
+  const w = characterOf(warrior);
+  const foe = { ...cloneAsOpponent(w, w.presets.find((p) => p.name === 'TANK').id, 'WARRIOR_TANK', 'Tin Can'), id: 'opp-1', imported: { playerId: 'a'.repeat(24), level: 73 } };
+  const other = { ...cloneAsOpponent(w, w.presets.find((p) => p.name === 'PVP').id, 'WARRIOR_DPS', 'Sharp Can'), id: 'opp-2' };
+  const character = { ...characterOf(sentinelB), opponents: [other, foe] };
+  const [pvp, boss] = ['PVP', 'BOSS'].map((n) => character.presets.find((p) => p.name === n));
+  const sides = arrange(presetDuelFighter(character, boss.id), opponentFighter(foe), 'attacker');
+  const log = { result: runDuel({ attacker: sides.attacker, defender: sides.defender, rng: mulberry32(3), log: true }).result, won: true };
+  return { character, pvp, other, log };
+};
+
+it('an Arena log from the feed: checked against the saved opponent it names and the preset that fits, not the Duel tab\'s picks', () => {
+  const { character, pvp, other, log } = arenaCase();
+  open({ ...log, opponentId: 'a'.repeat(24) }, { character, duel: { presetId: pvp.id, opponent: other } });
+  expect(select('Fight').value).toBe('arena');
+  expect(text('replay-verdict')).toBe('No rule failed');
+  expect(text('replay-checked')).toBe('Checked as Arena duel, against BOSS vs Tin Can.');
+  const sides = text('arena-sides');
+  expect(sides).toContain('This fight was against Tin Can, one of your saved opponents.');
+  expect(sides).toMatch(/of yours, BOSS fits this log best \(PVP: \d+ differences?\)\. The Duel tab has PVP picked\./);
+});
+
+it('an Arena log that names nobody: the Duel tab\'s opponent is used, and the report says differences are expected', () => {
+  const { character, pvp, other, log } = arenaCase();
+  open(log, { character, duel: { presetId: pvp.id, opponent: other } });
+  expect(text('replay-checked')).toMatch(/^Checked as Arena duel, against \w+ vs Sharp Can\.$/);
+  expect(text('arena-sides')).toContain('The log does not say who was fought, so it is checked against Sharp Can');
+  expect(text('replay-verdict')).toMatch(/differences? found/);
+  // a named opponent that is not saved says so
+  view.done();
+  open({ ...log, opponentId: 'b'.repeat(24) }, { character, duel: { presetId: pvp.id, opponent: other } });
+  expect(text('arena-sides')).toContain('The opponent of this fight is not among your saved opponents');
 });

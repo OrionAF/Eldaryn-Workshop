@@ -663,7 +663,9 @@ export function simulateCelestial(o) {
       if (avoided) {
         // (a one-seat replay answers 'minion' for a block the log gives to a stand-in's demon: its Fury)
         if (t.i === tankIndex && furyOn) fury = Math.min(maxBlockStacks, fury + (avoided === 'minion' ? minionBlockFury : 1));
-        emit({ type: add ? 'add_block' : 'player_block', damage: 0, playerIndex: t.i, addId });
+        // a member with miss chance avoids the boss's swing as a miss (the Crusade's rule, crusade.js); an add's
+        // avoided swing is add_block either way (server log 2026-12-01: a Sentinel holding, 32 player_miss, 2 add_block)
+        emit({ type: add ? 'add_block' : v.missChance > 0 ? 'player_miss' : 'player_block', damage: 0, playerIndex: t.i, addId });
         if (t.stacks) {
           t.thorns += t.stacks.blockReflect(0);
           t.stacks.onEvaded();

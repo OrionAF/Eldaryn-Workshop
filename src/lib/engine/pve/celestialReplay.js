@@ -40,7 +40,7 @@ export function celestialLogRolls(celestialResult) {
     // blocking it (a stand-in in a one-seat check): 'minion', so the engine pays the demon's Block Fury
     avoid: (p, _pct, ts, addId) => (rows(p, ts).some((t) => (addId > 0
       ? t.type === 'add_block' && t.addId === addId
-      : t.type === 'player_block' && t.addId === -1))
+      : (t.type === 'player_block' || t.type === 'player_miss') && t.addId === -1))
       || (rows(p, ts).some((t) => t.type === 'minion_damaged' && t.minionBlocked === true && t.addId === addId) ? 'minion' : false)),
     addPhase: (addId, ts) => (firstSwing.has(addId) && spawnAt.has(addId) ? firstSwing.get(addId) - spawnAt.get(addId) : 1000),
     minionBlock: (p, _pct, ts, addId) => rows(p, ts).some((t) => t.type === 'minion_damaged' && t.minionBlocked === true && t.addId === addId),
@@ -300,7 +300,13 @@ export function celestialMemberCheck(fight, o) {
         }
         return;
       }
-      const before = (rowsAt.get(ts) ?? []).filter((t) => t.playerIndex >= 0 && t.playerIndex < me);
+      // only what they did before this member's turn: the rows ahead of its first row of the tick. Their
+      // DoT ticks come after every member's turn (step 3), and a DoT tick row shows the boss's HP at the end
+      // of the tick, so one is never a "before" (server log 2026-12-01: taken as one, it ended a fight a
+      // swing early)
+      const all = rowsAt.get(ts) ?? [];
+      const mine = all.findIndex((t) => t.playerIndex === me);
+      const before = (mine < 0 ? all : all.slice(0, mine)).filter((t) => t.playerIndex >= 0 && t.playerIndex < me && t.type !== 'spell_debuff_tick');
       takeAdds(before, state);
       const hp = before.at(-1)?.bossHpAfter;
       if (hp > 0 && state.bossHp > hp) state.bossHp = hp;
