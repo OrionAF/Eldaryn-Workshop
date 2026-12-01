@@ -3,7 +3,8 @@
    * TargetPicker.svelte - the shared "Fight" picker (ia.md §3.3 step 2, §5.17): what a tool fights.
    * `target` is a bindable plain spec in the shape search/objectives.js resolveTarget accepts; the
    * objective follows `objectiveKindsFor(kind)` (the page owns the objective control). Under the
-   * fields it prints the resolved target's fidelity and its labelled assumptions, so a server-run
+   * fields it prints the resolved target's fidelity and its labelled assumptions (the Celestial Trial: the
+   * fidelity line only), so a server-run
    * fight is never presented as exact (plan Q1). Hard dungeons are `<id>_hard` ids (D1).
    * The PVP branch is disabled, with a link to Opponents, while the character has none.
    * The Celestial Trial (simulation.md §Celestial Trial) picks a partner from `characters` (the roster's
@@ -331,7 +332,8 @@
   {#if resolved}
     <div class="fidelity" data-testid="fidelity" data-fidelity={resolved.fidelity}>
       <p class="hint">{fidelityText}</p>
-      {#if resolved.assumptions.length}
+      <!-- the Celestial Trial's list is long and stays out of the picker (the user's call, 2026-12-01); a result still carries it -->
+      {#if resolved.assumptions.length && target.kind !== 'celestial'}
         <ul class="assume" aria-label="Assumptions">
           {#each resolved.assumptions as a (a.id)}
             <li><b class="tag {a.tag.toLowerCase()}">{a.tag}</b> {a.label}{a.value ? `: ${a.value}` : ''}</li>

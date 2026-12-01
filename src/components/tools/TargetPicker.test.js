@@ -219,7 +219,9 @@ it('choosing the Celestial Trial starts solo on HARD with the catalogue tactics 
   expect(segButton(ui, 'celestial-tank', 'Partner').disabled).toBe(true);
   expect(segButton(ui, 'celestial-starter', 'Partner').disabled).toBe(true);
   expect(ui.q('[data-testid="fidelity"]').dataset.fidelity).toBe('server-model');
-  expect(ui.q('[data-testid="fidelity"]').textContent).toMatch(/Solo: a party of one/);
+  // the fidelity line only: the Celestial assumptions are not listed in the picker
+  expect(ui.q('[data-testid="fidelity"]').textContent).toMatch(/close, not exact/);
+  expect(ui.q('[data-testid="fidelity"] .assume')).toBeNull();
 });
 
 it('the Celestial partner picker offers my other characters (then a preset) and my opponents', () => {
@@ -234,7 +236,6 @@ it('the Celestial partner picker offers my other characters (then a preset) and 
   expect(withChar.state.target.partner.presetId).toBe(tankPreset.id);
 
   const seats = remount(withChar.state);
-  expect(seats.ui.q('[data-testid="fidelity"]').textContent).toMatch(/from your characters/);
   segButton(seats.ui, 'celestial-tank', 'Partner').click();
   flushSync();
   expect(seats.state.target.tank).toBe('partner');
@@ -248,7 +249,6 @@ it('the Celestial partner picker offers my other characters (then a preset) and 
   pick(opp.ui, 'Partner', 'opponent:opp-tin');
   expect(opp.state.target.partner).toEqual({ source: 'opponent', opponentId: 'opp-tin' });
   const oppShown = remount(opp.state);
-  expect(oppShown.ui.q('[data-testid="fidelity"]').textContent).toMatch(/typed sheet is taken as given/);
   pick(oppShown.ui, 'Partner', '');
   expect(oppShown.state.target).toMatchObject({ partner: null, tank: 'auto', starter: 'me' });
 });
