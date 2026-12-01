@@ -16,11 +16,10 @@
   import { targetOut } from '../../lib/search/result.js';
   import { PVP_MAX_OPPONENTS, PVP_SEATS } from '../../lib/search/pvpObjective.js';
   import { defaultCelestialTactics, CELESTIAL_FOCUSES } from '../../lib/search/celestialObjective.js';
-  import { celestialMaxHoldCount } from '../../lib/engine/pve/celestial.js';
   import { CRUSADE_TIME_LIMIT_MS } from '../../lib/engine/pve/crusade.js';
   import { crusadeSoloAllowed, CRUSADE_DIFFICULTY_LABEL } from '../../lib/search/crusadeObjective.js';
   import { CRUSADE_DIFFICULTIES, crusadeDifficulty } from '../../lib/game/pveContent.js';
-  import { CELESTIAL_DIFFICULTIES, CELESTIAL_CONSTANTS } from '../../lib/game/celestial.js';
+  import { CELESTIAL_DIFFICULTIES, CELESTIAL_CONSTANTS, CELESTIAL_TACTICS } from '../../lib/game/celestial.js';
   import { targetContext } from '../../lib/ui/optimiserSetup.js';
   import { PVE_CHAPTERS, PVE_HARD_CHAPTERS, PVE_PROGRESS_CONSTANTS, chapterLabel } from '../../lib/game/combatPve.js';
   import { RAIDS, clanCapForServer } from '../../lib/game/fortress.js';
@@ -65,7 +64,7 @@
     custom: { kind: 'custom', mob: { hp: 1000000, attack: 10000, attackSpeed: 1 }, seconds: 60 },
   };
   const celestialDefault = () => ({
-    kind: 'celestial', difficulty: 'HARD', partner: null, tank: 'auto', starter: 'me', tactics: defaultCelestialTactics('HARD'),
+    kind: 'celestial', difficulty: 'HARD', partner: null, tank: 'auto', starter: 'me', tactics: { focus: defaultCelestialTactics('HARD').focus },
   });
   const crusadeDefault = () => ({ kind: 'crusade', difficulty: 'NORMAL' });
   const pvpDefault = () => ({ kind: 'pvp', opponentIds: opponents.slice(0, 1).map((o) => o.id), seats: 'attacker' });
@@ -134,6 +133,7 @@
     { value: 'auto', label: 'Auto' }, { value: 'me', label: 'Me' }, { value: 'partner', label: 'Partner', disabled: solo },
   ]);
   const starterOptions = $derived([{ value: 'me', label: 'Me' }, { value: 'partner', label: 'Partner', disabled: solo }]);
+  const holdBounds = $derived(CELESTIAL_TACTICS.CELESTIAL_AUTO_HOLD_BOUNDS[target.difficulty] ?? { min: 1, max: 1 });
   const tacticsNow = $derived(target.kind === 'celestial' ? target.tactics ?? defaultCelestialTactics(target.difficulty) : null);
 
   function pickPartner(v) {
@@ -151,10 +151,7 @@
   }
 
   function pickDifficulty(d) {
-    // the hold count's range depends on the difficulty: a count out of range falls back to its default
-    const t = tacticsNow;
-    const holdCount = t.holdCount <= celestialMaxHoldCount(d) ? t.holdCount : defaultCelestialTactics(d).holdCount;
-    target = { ...target, difficulty: d, tactics: { focus: t.focus, holdCount } };
+    target = { ...target, difficulty: d, tactics: { focus: tacticsNow.focus } };
   }
 
   // ---- Crusade ----
@@ -238,15 +235,12 @@
         <SegmentedControl label="Starts the run" options={starterOptions} value={target.starter ?? 'me'} onchange={(v) => patch({ starter: v })} />
       </div>
     </div>
-    <Select label="Focus" options={focusOptions} value={tacticsNow.focus} onchange={(v) => patch({ tactics: { ...tacticsNow, focus: v } })} />
+    <Select label="Focus" options={focusOptions} value={tacticsNow.focus} onchange={(v) => patch({ tactics: { focus: v } })} />
     {#if tacticsNow.focus === 'HOLD'}
-      <NumberField
-        label="Hold count"
-        min={1}
-        max={celestialMaxHoldCount(target.difficulty)}
-        value={tacticsNow.holdCount}
-        onchange={(v) => { if (Number.isFinite(v)) patch({ tactics: { ...tacticsNow, holdCount: Math.round(v) } }); }}
-      />
+      <p class="hint" data-testid="celestial-auto-hold">
+        The hold count is set as the game's own tactics do: the most adds the tank can hold and still take 20 boss hits
+        ({holdBounds.min} to {holdBounds.max} on {DIFFICULTY_LABEL[target.difficulty] ?? target.difficulty}). It follows each build tried.
+      </p>
     {/if}
     {#if resolvedFull.error}
       <p class="hint warn" role="alert" data-testid="celestial-error">{resolvedFull.error}</p>

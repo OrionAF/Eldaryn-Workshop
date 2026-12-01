@@ -203,7 +203,8 @@ export function defaultTankIndex(fighters) {
  * @typedef {Object} CelestialTactics
  * @property {'HOLD'|'BOSS'|'SPAWN'} [focus='HOLD']  HOLD: hit the oldest add while more than
  *   `holdCount` live, else the boss; BOSS: always the boss; SPAWN: the oldest add whenever one lives
- * @property {number} [holdCount]  clamped to [1, min(maxAlive, addsThreshold)] (getCelestialMaxHoldCount)
+ * @property {number|'auto'} [holdCount]  clamped to [1, min(maxAlive, addsThreshold)] (getCelestialMaxHoldCount);
+ *   'auto': celestialAutoHoldCount for the party's holder (celestialHolderBody)
  * The enemy side of the client's tactics (`bossFocusesTank`, `addsTarget`) is fixed at the logged
  * values (boss and adds on the tank).
  */
@@ -234,6 +235,62 @@ export function celestialMaxHoldCount(difficulty) {
   return Math.max(1, Math.min(maxAlive, s.CELESTIAL_OVERLOAD.enabled ? s.CELESTIAL_OVERLOAD.addsThreshold : maxAlive));
 }
 
+// port of celestialHolderSwings 2.10.1 L1213817-1213959
+/**
+ * The client's estimate of how many boss swings a holder survives with `adds` adds alive: its max HP under
+ * the Burden over one boss hit after its DR and avoidance (each capped at 95 %) and the Burden's damage
+ * taken. A UI estimate with its own caps, not the fight rule (combat-pve.md §20.3).
+ * @param {{totalHp?: number, totalDamageReduction?: number, totalBlockChance?: number, totalMissChance?: number}} stats
+ */
+export function celestialHolderSwings(stats, level, difficulty, adds) {
+  const boss = celestialBossStats(level, difficulty);
+  const B = celestialDifficulty(difficulty).spells.GATEKEEPERS_BURDEN ?? {};
+  const avoid = (Math.min(95, (stats.totalBlockChance ?? 0) + (stats.totalMissChance ?? 0)) / 100) * Math.max(0, 1 - (B.blockChancePerAdd ?? 0) * adds);
+  const dr = Math.max(0, (stats.totalDamageReduction ?? 0) * (1 - (B.damageReductionPerAdd ?? 0) * adds)) / 100;
+  const hp = (stats.totalHp ?? 0) * Math.max(0.1, 1 - (B.hpPerAdd ?? 0) * adds);
+  const hit = boss.attack * (1 - Math.min(0.95, dr)) * (1 - Math.min(0.95, avoid)) * (1 + (B.damageTakenPerAdd ?? 0) * adds);
+  return hit > 0 ? hp / hit : Infinity;
+}
+
+// port of celestialAutoHoldCount 2.10.1 L1215961-1215991
+/**
+ * The hold count the game's tactics pick by themselves: the largest count in the difficulty's bounds
+ * (NORMAL 1-3, HARD 2-4) at which the holder still survives CELESTIAL_AUTO_HOLD_MIN_SWINGS (20) boss
+ * swings, else the lower bound. Null for a difficulty without bounds.
+ */
+export function celestialAutoHoldCount(stats, level, difficulty) {
+  const bounds = CELESTIAL_TACTICS.CELESTIAL_AUTO_HOLD_BOUNDS?.[difficulty];
+  if (!bounds) return null;
+  for (let n = bounds.max; n > bounds.min; n--) {
+    if (celestialHolderSwings(stats, level, difficulty, n) >= CELESTIAL_TACTICS.CELESTIAL_AUTO_HOLD_MIN_SWINGS) return n;
+  }
+  return bounds.min;
+}
+
+// port of celestialHolderBody 2.10.1 L2436644-2436683, assessNecroTank L2436484-2436640 and bastionOf L2436425
+/**
+ * The body the client judges as the holder: the member's own sheet, or for a Necromancer with a summon its
+ * demon (max HP, the Dominion tier's Block and DR plus Infernal Bastion's weighted by its uptime, each under
+ * its ceiling, miss 0).
+ * @param {{class?: string}} fighter
+ * @param {{maxHp: number, damageReduction: number, blockChance: number, missChance: number}} player
+ * @param {Object|null} minion  createMinion's result (CELESTIAL Dominion table)
+ * @param {Array<{spell: Object}>} [spellConfigs]  the member's spell configs
+ */
+export function celestialHolderBody(fighter, player, minion, spellConfigs = []) {
+  if (fighter?.class !== 'NECROMANCER' || !minion) {
+    return { totalHp: player.maxHp, totalDamageReduction: player.damageReduction, totalBlockChance: player.blockChance, totalMissChance: player.missChance };
+  }
+  const sp = spellConfigs.map((c) => c?.spell).find((s) => s?.minionBastion);
+  const uptime = sp ? (sp.cooldownMs > 0 ? Math.min(1, sp.durationMs / sp.cooldownMs) : 1) : 0;
+  return {
+    totalHp: minion.maxHp,
+    totalDamageReduction: Math.min(C_DR, (minion.dominion?.damageReduction ?? 0) + (sp ? sp.minionBastion.damageReduction * uptime : 0)),
+    totalBlockChance: Math.min(C_BLOCK, (minion.dominion?.blockChance ?? 0) + (sp ? sp.minionBastion.blockChance * uptime : 0)),
+    totalMissChance: 0,
+  };
+}
+
 function resolveTactics(tactics, difficulty) {
   const def = CELESTIAL_TACTICS.CELESTIAL_FINDER_DEFAULT_TACTICS[difficulty];
   const focus = tactics?.focus ?? def.focus;
@@ -241,6 +298,8 @@ function resolveTactics(tactics, difficulty) {
     throw new EngineInputError(`unknown Celestial focus '${focus}'`, { kind: 'celestial', key: 'focus', value: focus });
   }
   const raw = tactics?.holdCount ?? def.holdCount;
+  // 'auto': the game's own pick for this party's holder, set once the members are built
+  if (raw === 'auto') return { focus, holdCount: 'auto', fallback: def.holdCount };
   const holdCount = Math.max(1, Math.min(celestialMaxHoldCount(difficulty), Math.round(raw)));
   return { focus, holdCount };
 }
@@ -367,6 +426,11 @@ export function simulateCelestial(o) {
     };
   });
   const minionsOn = M.some((m) => m.minion != null);
+  if (tactics.holdCount === 'auto') {
+    const t = M[tankIndex];
+    const body = celestialHolderBody(party[tankIndex].fighter, t.player, t.minion, (t.spells ?? []).map((rt) => rt.config));
+    tactics.holdCount = celestialAutoHoldCount(body, level, difficulty) ?? tactics.fallback;
+  }
   // the opening summon (combat-pve.md §20): the clock, the first add and the time limit all wait for it
   // (a replay of one seat beside stand-ins passes the logged window: the summoner is not in its party)
   const summonWindowMs = o.summonWindowMs ?? (minionsOn ? openingSummonWindowMs(M.map((m) => m.minion)) : 0);

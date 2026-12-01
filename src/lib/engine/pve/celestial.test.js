@@ -3,10 +3,11 @@
 import { describe, it, expect } from 'vitest';
 import {
   simulateCelestial, celestialBossStats, celestialAddStats, celestialRolls, celestialMaxHoldCount,
-  defaultTankIndex, CELESTIAL_ASSUMPTIONS,
+  defaultTankIndex, CELESTIAL_ASSUMPTIONS, celestialHolderSwings, celestialAutoHoldCount, celestialHolderBody,
   celestialFuryPowerMultiplier, celestialHolderFuryShare, celestialMythicLevel, celestialRankScore,
 } from './celestial.js';
 import { laneRng } from '../rng.js';
+import { celestialDifficulty, CELESTIAL_TACTICS } from '../../game/celestial.js';
 
 const sheet = (o = {}) => ({
   totalHp: 1_000_000, totalAttack: 1000, totalAttackSpeed: 1, totalDoubleHit: 0, totalCritChance: 0,
@@ -505,5 +506,75 @@ describe('a Necromancer tank\'s demon', () => {
     const plain = run({ party: [tank({ totalHp: 1e12 })], tankIndex: 0, rng: laneRng(1) });
     expect(plain.summonWindowMs).toBeUndefined();
     expect(rows(plain, 'burden_update')[0].timestamp).toBe(500);
+  });
+});
+
+// The game's own hold count (celestialAutoHoldCount, 2.10.1 L1215961): the most adds the holder survives
+// 20 boss swings with, inside the difficulty's bounds.
+describe('automatic hold count', () => {
+  const boss = (d, level = 85) => celestialBossStats(level, d).attack;
+  // a holder with no DR or avoidance that survives exactly `swings` boss hits at `adds` adds
+  const hpFor = (d, swings, adds, level = 85) => {
+    const B = celestialDifficulty(d).spells.GATEKEEPERS_BURDEN;
+    return (swings * boss(d, level) * (1 + B.damageTakenPerAdd * adds)) / Math.max(0.1, 1 - B.hpPerAdd * adds);
+  };
+
+  it('holder swings: HP under the Burden over one boss hit after DR, avoidance (each capped at 95 %) and damage taken', () => {
+    const B = celestialDifficulty('HARD').spells.GATEKEEPERS_BURDEN;
+    const s = { totalHp: 1e9, totalDamageReduction: 40, totalBlockChance: 30, totalMissChance: 10 };
+    const want = (n) => (1e9 * Math.max(0.1, 1 - B.hpPerAdd * n))
+      / (boss('HARD') * (1 - (40 * (1 - B.damageReductionPerAdd * n)) / 100) * (1 - 0.4 * Math.max(0, 1 - B.blockChancePerAdd * n)) * (1 + B.damageTakenPerAdd * n));
+    for (const n of [0, 1, 3]) expect(celestialHolderSwings(s, 85, 'HARD', n)).toBeCloseTo(want(n), 6);
+    // the caps: 95 % avoidance and 95 % DR leave a twentieth each
+    expect(celestialHolderSwings({ totalHp: boss('HARD'), totalBlockChance: 200, totalDamageReduction: 0 }, 85, 'HARD', 0)).toBeCloseTo(20, 6);
+    expect(celestialHolderSwings({ totalHp: boss('HARD'), totalDamageReduction: 99 }, 85, 'HARD', 0)).toBeCloseTo(20, 6);
+    expect(celestialHolderSwings({}, 85, 'HARD', 0)).toBe(0);
+  });
+
+  it('the largest count in the bounds the holder survives 20 swings at: NORMAL 1 to 3, HARD 2 to 4', () => {
+    expect(CELESTIAL_TACTICS.CELESTIAL_AUTO_HOLD_BOUNDS).toEqual({ NORMAL: { min: 1, max: 3 }, HARD: { min: 2, max: 4 } });
+    expect(CELESTIAL_TACTICS.CELESTIAL_AUTO_HOLD_MIN_SWINGS).toBe(20);
+    for (const [d, min, max] of [['NORMAL', 1, 3], ['HARD', 2, 4]]) {
+      expect(celestialAutoHoldCount({ totalHp: 1 }, 85, d), `${d} weakest`).toBe(min);
+      expect(celestialAutoHoldCount({ totalHp: 1e15 }, 85, d), `${d} strongest`).toBe(max);
+      for (let n = min + 1; n <= max; n++) {
+        expect(celestialAutoHoldCount({ totalHp: hpFor(d, 20.01, n) }, 85, d), `${d} just enough for ${n}`).toBe(n);
+        expect(celestialAutoHoldCount({ totalHp: hpFor(d, 19.99, n) }, 85, d), `${d} just short of ${n}`).toBe(n - 1);
+      }
+    }
+    expect(celestialAutoHoldCount({ totalHp: 1e15 }, 85, 'MYTHIC')).toBeNull();
+  });
+
+  it('the holder is the member itself, or a Necromancer\'s demon with Bastion weighted by its uptime', () => {
+    const player = { maxHp: 1000, damageReduction: 12, blockChance: 30, missChance: 5 };
+    expect(celestialHolderBody({ class: 'WARRIOR' }, player, null)).toEqual({ totalHp: 1000, totalDamageReduction: 12, totalBlockChance: 30, totalMissChance: 5 });
+    // a Necromancer without a summon is judged on its own sheet
+    expect(celestialHolderBody({ class: 'NECROMANCER' }, player, null).totalHp).toBe(1000);
+    const demon = { maxHp: 9000, dominion: { blockChance: 8, damageReduction: 8 } };
+    const bastion = { spell: { cooldownMs: 15000, durationMs: 10000, minionBastion: { damageReduction: 20, blockChance: 15 } } };
+    const body = celestialHolderBody({ class: 'NECROMANCER' }, player, demon, [{ spell: {} }, bastion]);
+    expect(body).toMatchObject({ totalHp: 9000, totalMissChance: 0 });
+    expect(body.totalDamageReduction).toBeCloseTo(8 + (20 * 10) / 15, 9);
+    expect(body.totalBlockChance).toBeCloseTo(8 + (15 * 10) / 15, 9);
+    expect(celestialHolderBody({ class: 'NECROMANCER' }, player, { maxHp: 9000 }, [])).toEqual({ totalHp: 9000, totalDamageReduction: 0, totalBlockChance: 0, totalMissChance: 0 });
+    // another class's minion does not hold
+    expect(celestialHolderBody({ class: 'MYSTIC' }, player, demon).totalHp).toBe(1000);
+  });
+
+  it('a fight on "auto" is the fight with that count typed in, picked from the tank of the party', () => {
+    const frail = tank({ totalHp: hpFor('HARD', 19, 3) });
+    const sturdy = tank({ totalHp: hpFor('HARD', 500, 4) });
+    for (const [t, count] of [[frail, 2], [sturdy, 4]]) {
+      const party = [fighter({ totalAttack: 1000 }), t];
+      const auto = simulateCelestial({ difficulty: 'HARD', party, tactics: { focus: 'HOLD', holdCount: 'auto' }, rng: laneRng(9), log: true });
+      const typed = simulateCelestial({ difficulty: 'HARD', party, tactics: { focus: 'HOLD', holdCount: count }, rng: laneRng(9), log: true });
+      expect(auto, `count ${count}`).toEqual(typed);
+    }
+    // (and the count matters: the sturdy party holding 2 fights another fight)
+    const at = (holdCount) => simulateCelestial({ difficulty: 'HARD', party: [fighter({ totalAttack: 1000 }), sturdy], tactics: { focus: 'HOLD', holdCount }, rng: laneRng(9), log: true }).log;
+    expect(at(2)).not.toEqual(at('auto'));
+    // the tank decides, not the damage dealer
+    const swapped = simulateCelestial({ difficulty: 'HARD', party: [sturdy, fighter({ totalAttack: 1000 })], tankIndex: 0, tactics: { focus: 'HOLD', holdCount: 'auto' }, rng: laneRng(9) });
+    expect(swapped).toEqual(simulateCelestial({ difficulty: 'HARD', party: [sturdy, fighter({ totalAttack: 1000 })], tankIndex: 0, tactics: { focus: 'HOLD', holdCount: 4 }, rng: laneRng(9) }));
   });
 });

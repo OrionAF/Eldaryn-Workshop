@@ -5,7 +5,10 @@
 //
 // TARGET spec (plain JSON):
 //   {kind: 'celestial', difficulty: 'NORMAL'|'HARD', level?: whole number, partner: PartnerRef|null,
-//    tank?: 'auto'|'me'|'partner', starter?: 'me'|'partner', tactics?: {focus, holdCount}}
+//    tank?: 'auto'|'me'|'partner', starter?: 'me'|'partner', tactics?: {focus, holdCount?}}
+//   The user does not set the hold count. A run picks it when it starts (pickCelestialHold: the count the
+//   starting build scores best with) and carries the number in its spec. A spec without a number is 'auto':
+//   its fights fall back to the game's own estimate for the tank (engine celestialAutoHoldCount).
 //   PartnerRef: {source: 'character', characterId, presetId}   another roster character's preset; the
 //                 worker never sees the roster, so the caller resolves it first (resolveRosterPartner)
 //               {source: 'opponent', opponentId}               one of `character.opponents`
@@ -15,6 +18,7 @@ import {
 } from '../engine/pve/celestial.js';
 import { celestialDifficulty, CELESTIAL_DIFFICULTIES, CELESTIAL_TACTICS, CELESTIAL_CONSTANTS } from '../game/celestial.js';
 import { buildFighter } from '../build/fighter.js';
+import { fightRng } from '../engine/rng.js';
 import { opponentFighter, missingStats } from '../features/duel.js';
 
 export const CELESTIAL_TARGET_KIND = 'celestial';
@@ -31,10 +35,13 @@ export const PARTNER = 1;
 const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
 const isId = (v) => typeof v === 'string' && v.length > 0;
 
-/** The catalogue's default tactics for a difficulty ({focus, holdCount}, finder defaults). */
+/** A hold count not picked yet: a run picks it (pickCelestialHold); unpicked, the engine uses the game's estimate. */
+export const AUTO_HOLD = 'auto';
+
+/** The catalogue's default tactics for a difficulty (the finder's default focus, the automatic hold count). */
 export function defaultCelestialTactics(difficulty) {
   const d = CELESTIAL_TACTICS.CELESTIAL_FINDER_DEFAULT_TACTICS[difficulty];
-  return { focus: d.focus, holdCount: d.holdCount };
+  return { focus: d.focus, holdCount: AUTO_HOLD };
 }
 
 /** A partner reference, validated for shape only: null (solo) or one of the PartnerRef forms. Throws. */
@@ -109,10 +116,11 @@ function partnerOf(ref, { character, partner }) {
 function tacticsOf(raw, difficulty) {
   const def = defaultCelestialTactics(difficulty);
   if (raw == null) return def;
-  if (!isObj(raw)) throw new Error('Celestial tactics must be {focus, holdCount}');
+  if (!isObj(raw)) throw new Error('Celestial tactics must be {focus}');
   const focus = raw.focus ?? def.focus;
   if (!CELESTIAL_FOCUSES.includes(focus)) throw new Error(`unknown Celestial focus '${focus}'`);
-  const holdCount = raw.holdCount ?? def.holdCount;
+  const holdCount = raw.holdCount ?? AUTO_HOLD;
+  if (holdCount === AUTO_HOLD) return { focus, holdCount };
   const max = celestialMaxHoldCount(difficulty);
   const min = CELESTIAL_TACTICS.CELESTIAL_HOLD_COUNT.min;
   if (!(Number.isInteger(holdCount) && holdCount >= min && holdCount <= max)) {
@@ -171,7 +179,7 @@ export function resolveCelestialTarget(raw, { character, partner } = {}) {
     realm: 'base', enemy: null, maxMs: timeLimitMs, seconds: timeLimitMs / 1000, opts: {},
     mode: 'celestial', fidelity: 'server-model',
     assumptions: [...Object.values(CELESTIAL_ASSUMPTIONS).map((a) => ({ id: a.key, label: a.text })), partnerLabel(mate)],
-    label: `Celestial Trial (${difficulty}, L${level}, ${mate ? `with ${mate.name}` : 'solo'})`,
+    label: `Celestial Trial (${difficulty}, L${level}, ${mate ? `with ${mate.name}` : 'solo'}${tactics.focus === 'HOLD' && tactics.holdCount !== AUTO_HOLD ? `, hold ${tactics.holdCount}` : ''})`,
     partner: mate ? { source: mate.source, name: mate.name, fighter: mate.fighter, key: partnerKey } : null,
     celestial: {
       difficulty, level, tactics,
@@ -243,4 +251,53 @@ export function celestialFightScore(r) {
     return 1 + clamp01(max > 0 ? left / max : 0);
   }
   return Math.min(LOSS_CEILING, clamp01(r.bossMaxHp > 0 ? 1 - r.bossHpLeft / r.bossMaxHp : 0));
+}
+
+/** Fights per hold count in the pick, and their seed: the same fights for every count (common random numbers). */
+export const HOLD_PICK_FIGHTS = 12;
+const HOLD_PICK_SEED = 0x401d;
+
+/**
+ * Pick the hold count for a run: every count the difficulty allows is tried over HOLD_PICK_FIGHTS fights
+ * with the starting build, and the best one wins (most clears, then the fastest mean clear, then the least
+ * boss HP left; Hold the line: the longest mean hold). Ties go to the lower count. The game's own estimate
+ * (celestialAutoHoldCount) is not used here: it can pick a count the party loses every fight at.
+ * Returns the target spec with the number set, or the spec unchanged when there is nothing to pick (another
+ * kind, a focus other than HOLD, a number already set) or the target does not resolve (the normal resolve
+ * then reports why).
+ * @param {Object} raw  a target spec
+ * @param {{character?: Object, partner?: Object|null, fighter: Object, objective?: {kind?: string}}} ctx
+ *   `fighter`: the starting build (build/fighter.js)
+ * @returns {{target: Object, tried: Array<{holdCount: number, wins: number, meanMs: number|null}>|null}}
+ */
+export function pickCelestialHold(raw, { character, partner, fighter, objective } = {}) {
+  const same = { target: raw, tried: null };
+  if (raw?.kind !== CELESTIAL_TARGET_KIND || !fighter) return same;
+  const focus = raw.tactics?.focus ?? CELESTIAL_TACTICS.CELESTIAL_FINDER_DEFAULT_TACTICS[raw.difficulty]?.focus;
+  if (focus !== 'HOLD' || Number.isInteger(raw.tactics?.holdCount)) return same;
+  let base;
+  try {
+    base = resolveCelestialTarget(raw, { character, partner });
+  } catch {
+    return same;
+  }
+  const alone = objective?.kind === 'hold-time';
+  const limitMs = base.maxMs;
+  const tried = [];
+  for (let holdCount = CELESTIAL_TACTICS.CELESTIAL_HOLD_COUNT.min; holdCount <= celestialMaxHoldCount(raw.difficulty); holdCount++) {
+    const t = { ...base, celestial: { ...base.celestial, tactics: { focus, holdCount } } };
+    const { fight } = (alone ? celestialHoldRunner(t) : celestialRunner(t))(fighter);
+    let wins = 0, winMs = 0, left = 0, held = 0;
+    for (let i = 0; i < HOLD_PICK_FIGHTS; i++) {
+      const r = fight(fightRng(HOLD_PICK_SEED, i));
+      if (r.won) { wins += 1; winMs += r.timeMs; }
+      left += r.bossHpLeft / r.bossMaxHp;
+      held += celestialHoldTime(r, limitMs);
+    }
+    tried.push({ holdCount, wins, meanMs: wins ? winMs / wins : null, left: left / HOLD_PICK_FIGHTS, heldMs: held / HOLD_PICK_FIGHTS });
+  }
+  const better = (a, b) => (alone ? a.heldMs > b.heldMs
+    : a.wins !== b.wins ? a.wins > b.wins : a.wins > 0 && a.meanMs !== b.meanMs ? a.meanMs < b.meanMs : a.left < b.left);
+  const best = tried.reduce((b, x) => (better(x, b) ? x : b));
+  return { target: { ...raw, tactics: { focus, holdCount: best.holdCount } }, tried };
 }

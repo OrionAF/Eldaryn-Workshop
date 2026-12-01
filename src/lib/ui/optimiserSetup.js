@@ -212,6 +212,16 @@ export function runApplyBlock(run, character) {
 }
 
 /**
+ * A setup's target as a new run takes it: a copy, and for the Celestial Trial without a hold count, so the
+ * run picks it again for the build as it is now (a setup restored from a result carries that run's pick).
+ */
+function freshTarget(target) {
+  const t = JSON.parse(JSON.stringify(target));
+  if (t?.kind === CELESTIAL_TARGET_KIND && t.tactics) delete t.tactics.holdCount;
+  return t;
+}
+
+/**
  * The `optimize` worker request for a setup. A Celestial roster partner is resolved here from `characters`
  * into `partner` (plain JSON): the worker never sees the roster.
  */
@@ -222,7 +232,7 @@ export function requestOf(setup, character, characters = []) {
     character: searchCharacter(character),
     ...(partner ? { partner } : {}),
     presetId: setup.presetId,
-    target: JSON.parse(JSON.stringify(setup.target)),
+    target: freshTarget(setup.target),
     objective: JSON.parse(JSON.stringify(setup.objective)),
     space: { ...setup.space },
     relicBudget: normaliseRelicBudget(setup.relicBudget),

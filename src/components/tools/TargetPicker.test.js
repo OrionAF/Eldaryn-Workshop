@@ -7,7 +7,6 @@ import warriorProfile from '../../lib/__fixtures__/real/profile-warrior-l73.json
 import { normaliseCharacter } from '../../lib/model/index.js';
 import { gameProfileToCharacter } from '../../lib/model/gameProfile.js';
 import { cloneAsOpponent } from '../../lib/features/duel.js';
-import { celestialMaxHoldCount } from '../../lib/engine/pve/celestial.js';
 
 let mounted;
 afterEach(() => mounted?.done());
@@ -207,7 +206,7 @@ const segButton = (ui, testid, label) => [...ui.qa(`[data-testid="${testid}"] bu
 
 // The accessor props are not reactive, so each step remounts with what the previous step wrote.
 const remount = (state) => mountPicker({ target: state.target, objective: state.objective }, celestialProps);
-const celestialSolo = { kind: 'celestial', difficulty: 'HARD', partner: null, tank: 'auto', starter: 'me', tactics: { focus: 'HOLD', holdCount: 3 } };
+const celestialSolo = { kind: 'celestial', difficulty: 'HARD', partner: null, tank: 'auto', starter: 'me', tactics: { focus: 'HOLD' } };
 
 it('choosing the Celestial Trial starts solo on HARD with the catalogue tactics and the highest-chance goal', () => {
   const first = mountPicker({}, celestialProps);
@@ -253,19 +252,20 @@ it('the Celestial partner picker offers my other characters (then a preset) and 
   expect(oppShown.state.target).toMatchObject({ partner: null, tank: 'auto', starter: 'me' });
 });
 
-it('the Celestial difficulty, focus and hold count edit the tactics within the catalogue range', () => {
-  const hard = mountPicker({ target: { ...celestialSolo, tactics: { focus: 'HOLD', holdCount: celestialMaxHoldCount('HARD') } }, objective: { kind: 'win-chance' } }, celestialProps);
-  expect(numberField(hard.ui, 'Hold count')).toBeTruthy();
+it('the Celestial difficulty and focus edit the tactics; the hold count is automatic, with no field', () => {
+  // a hold count saved by an older version is dropped on the next edit
+  const hard = mountPicker({ target: { ...celestialSolo, tactics: { focus: 'HOLD', holdCount: 4 } }, objective: { kind: 'win-chance' } }, celestialProps);
+  expect(numberField(hard.ui, 'Hold count')).toBeFalsy();
+  expect(hard.ui.q('[data-testid="celestial-auto-hold"]').textContent.replace(/\s+/g, ' ')).toContain('still take 20 boss hits (2 to 4 on Hard)');
   segButton(hard.ui, 'celestial-difficulty', 'Normal').click();
   flushSync();
   expect(hard.state.target.difficulty).toBe('NORMAL');
-  expect(hard.state.target.tactics.holdCount).toBeLessThanOrEqual(celestialMaxHoldCount('NORMAL'));
+  expect(hard.state.target.tactics).toEqual({ focus: 'HOLD' });
   const normal = remount(hard.state);
-  setNumber(numberField(normal.ui, 'Hold count'), 1);
-  expect(normal.state.target.tactics).toEqual({ focus: 'HOLD', holdCount: 1 });
+  expect(normal.ui.q('[data-testid="celestial-auto-hold"]').textContent.replace(/\s+/g, ' ')).toContain('(1 to 3 on Normal)');
   pick(normal.ui, 'Focus', 'BOSS');
-  expect(normal.state.target.tactics.focus).toBe('BOSS');
-  expect(numberField(remount(normal.state).ui, 'Hold count')).toBeFalsy();
+  expect(normal.state.target.tactics).toEqual({ focus: 'BOSS' });
+  expect(remount(normal.state).ui.q('[data-testid="celestial-auto-hold"]')).toBeNull();
   // a typed level replaces the default
   const lv = remount(normal.state);
   setNumber(numberField(lv.ui, 'Level'), 95);

@@ -10,7 +10,7 @@ import { gameProfileToCharacter } from '../model/gameProfile.js';
 import { buildFighter } from '../build/fighter.js';
 import { cloneAsOpponent } from '../features/duel.js';
 import { fightRng } from '../engine/rng.js';
-import { simulateCelestial, celestialMaxHoldCount, defaultTankIndex, CELESTIAL_ASSUMPTIONS } from '../engine/pve/celestial.js';
+import { simulateCelestial, defaultTankIndex, CELESTIAL_ASSUMPTIONS } from '../engine/pve/celestial.js';
 import { CELESTIAL_TACTICS } from '../game/celestial.js';
 import { resolveTarget, makeObjective, objectiveKindsFor, goalRetired, FASTEST_CLEAR_TRIES } from './objectives.js';
 import { targetOut } from './result.js';
@@ -43,7 +43,7 @@ describe('Celestial target spec', () => {
     const t = resolveHard();
     expect(t.spec).toEqual({
       kind: 'celestial', difficulty: 'HARD', partner: rosterRef, tank: 'auto', starter: 'me',
-      tactics: { focus: CELESTIAL_TACTICS.CELESTIAL_FINDER_DEFAULT_TACTICS.HARD.focus, holdCount: CELESTIAL_TACTICS.CELESTIAL_FINDER_DEFAULT_TACTICS.HARD.holdCount },
+      tactics: { focus: CELESTIAL_TACTICS.CELESTIAL_FINDER_DEFAULT_TACTICS.HARD.focus, holdCount: 'auto' },
     });
     expect(t.celestial.level).toBe(85); // the Sentinel's 85 over the Warrior's 73
     expect(t.label).toBe(`Celestial Trial (HARD, L85, with ${warriorChar.name})`);
@@ -55,7 +55,7 @@ describe('Celestial target spec', () => {
     for (const a of Object.values(CELESTIAL_ASSUMPTIONS)) expect(ids).toContain(a.key);
     expect(t.assumptions.find((a) => a.id === 'celestial-partner').label).toMatch(/your characters/);
     expect(targetOut(t).assumptions.find((a) => a.id === 'celestial-server').tag).toBe('SERVER');
-    // an explicit level is echoed and wins; NORMAL has its own default hold count
+    // an explicit level is echoed and wins; the hold count is automatic on every difficulty
     expect(resolveHard({ level: 95 }).label).toBe(`Celestial Trial (HARD, L95, with ${warriorChar.name})`);
     expect(resolveHard({ difficulty: 'NORMAL' }).spec.tactics).toEqual(defaultCelestialTactics('NORMAL'));
     expect(resolveTarget({ kind: 'celestial', difficulty: 'NORMAL', partner: null }, { character: me }).label).toBe('Celestial Trial (NORMAL, L85, solo)');
@@ -75,13 +75,13 @@ describe('Celestial target spec', () => {
     expect(bad({ partner: { source: 'opponent' } })).toThrow(/opponentId/);
     expect(bad({ partner: 'Tin Can' })).toThrow(/partner/);
     expect(bad({ tactics: { focus: 'ADDS' } })).toThrow(/focus/);
-    expect(bad({ tactics: { holdCount: 0 } })).toThrow(/hold count/);
-    expect(bad({ tactics: { holdCount: celestialMaxHoldCount('HARD') + 1 } })).toThrow(/hold count/);
-    expect(bad({ tactics: { holdCount: 2.5 } })).toThrow(/hold count/);
+    // a hold count saved before it became automatic is dropped, whatever it was
+    for (const holdCount of [0, 4, 99, 2.5]) expect(resolveHard({ tactics: { holdCount } }).spec.tactics).toEqual({ focus: 'HOLD', holdCount: 'auto' });
+    expect(resolveHard({ tactics: { holdCount: 4 } }).key).toBe(resolveHard().key);
     expect(bad({ tactics: 'HOLD' })).toThrow(/tactics/);
     expect(bad({ partner: null, tank: 'partner' })).toThrow(/solo/);
     expect(bad({ partner: null, starter: 'partner' })).toThrow(/solo/);
-    expect(resolveHard({ tactics: { focus: 'BOSS' } }).spec.tactics).toEqual({ focus: 'BOSS', holdCount: defaultCelestialTactics('HARD').holdCount });
+    expect(resolveHard({ tactics: { focus: 'BOSS' } }).spec.tactics).toEqual({ focus: 'BOSS', holdCount: 'auto' });
   });
 
   it('is scored by the win-rate family, Push and Fastest clear; dps is refused', () => {

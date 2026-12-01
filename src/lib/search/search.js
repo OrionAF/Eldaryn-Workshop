@@ -23,6 +23,8 @@ import { dominanceContextOf } from './dominance.js';
 import { candidateEngineKey, changesOf, canonicalise, mergeByEngine, writesOf } from './effect.js';
 import { legalityOf } from './legality.js';
 import { resolveTarget, makeObjective, residualFor, meetsTarget, isWinRateKind } from './objectives.js';
+import { pickCelestialHold } from './celestialObjective.js';
+import { buildFighter } from '../build/fighter.js';
 import { createSampler, compareSets, contrastSets, tieLook, setOf, isAbort, AbortError } from './sampler.js';
 import { race } from './race.js';
 import { createDebugLog } from './debugLog.js';
@@ -111,7 +113,10 @@ export function prepare(request) {
   if (!preset) throw new Error('optimize: the character has no preset to optimise');
   // `partner`: a Celestial roster partner, resolved where the request was built (celestialObjective.js)
   const partner = request.partner ?? null;
-  const target = resolveTarget(request.target ?? { kind: 'dummy' }, { character, partner });
+  // a Celestial run on Hold picks its hold count here, once, with the preset as it is (celestialObjective.js
+  // pickCelestialHold); a target that already carries a number (a saved run measured again) keeps it
+  const picked = pickCelestialHold(request.target, { character, partner, objective: request.objective, fighter: request.target?.kind === 'celestial' ? buildFighter(character, preset.id) : null });
+  const target = resolveTarget(picked.target ?? { kind: 'dummy' }, { character, partner });
   const realm = target.realm ?? (request.realm === 'oblivion' ? 'oblivion' : 'base');
   // the engine the target runs on: the Fortress boss is the duel engine under its own rules (effect.js engineKey)
   const mode = target.mode === 'pvp' ? 'pvp' : target.kind === 'fortressBoss' ? 'fortress' : 'pve';

@@ -602,7 +602,8 @@ export async function push(request, hooks = {}) {
   const prep = prepare(request);
   const { space, objective, effort, warnings } = prep;
   if (objective.kind !== PUSH_KIND) throw new Error('push: the objective must be {kind: \'push\'}');
-  const ladder = ladderOf(request.target, { character: prep.character, partner: prep.partner });
+  // prep's spec, not the request's: a Celestial ladder keeps the hold count the run picked
+  const ladder = ladderOf(prep.target.spec, { character: prep.character, partner: prep.partner });
   const tau = objective.target;
   const t0 = Date.now();
   const echo = { request: prep.requestEcho, target: targetOut(prep.target), objective: objectiveOut(objective) };
