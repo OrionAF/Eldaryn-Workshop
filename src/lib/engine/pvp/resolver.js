@@ -202,6 +202,7 @@ export function simulateArenaPvP(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a1
     attackerGlyphCombat: a6, defenderGlyphCombat: a7, attackerStackCtx: a10, defenderStackCtx: a11,
     attackerSpellRuntimes: a2?.length ? initSpellRuntimes(a2) : null, // L1455880-1455910
     defenderSpellRuntimes: a3?.length ? initSpellRuntimes(a3) : null,
+    minionHpMultiplierCap: balance.minionHpMultiplierCap ?? null,
     rng,
   });
   // this tick's damage ramp (L1608570-1608581), read by every hit: swings, minion strikes, spells, DoTs

@@ -81,7 +81,7 @@ export const CELESTIAL_ASSUMPTIONS = Object.freeze({
   enemyTactics: note('celestial-enemy-tactics', 'The boss and the adds attack the tank (the logged tactics); the "adds target everyone" tactic is not modelled.'),
   stances: note('celestial-stances', 'Warrior stances use the shared combat rules here. Their timing in Celestial has not been checked against a server log. Shield Bash requires zero Miss Chance because the combined avoid roll labels other avoids as misses.'),
   attackDown: note('celestial-attack-down', 'Attack Down uses the shared party debuff rules against the boss and Judgment Strike. This Celestial timing has not been checked against a server log.'),
-  minions: note('celestial-minions', 'Summoned minions are not simulated in Celestial. Necromancer summon builds need server evidence before their Celestial results can be treated as reliable.'),
+  minions: note('celestial-minions', 'Summoned minions are not simulated in Celestial. Since game 2.10.1 a Necromancer can tank on Hard and Mythic with its demon taking the hits; that is not simulated either, so a Necromancer tank is simulated without its demon. Necromancer summon builds need server evidence before their Celestial results can be treated as reliable.'),
 });
 
 // ---------------------------------------------------------------------------------------------

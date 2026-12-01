@@ -442,3 +442,19 @@ describe('minionStrike (L1455564-1455680)', () => {
     expect(s.attackerMinion.hp).toBe(120); // dealt 40 -> +20
   });
 });
+
+describe('capSummon (2.10.1 L1727831-1727869)', () => {
+  const summon = { species: 'OVERLORDS_PACT', hpPercent: 300, attackPercent: 50 };
+  it('scales hpPercent by cap / (maxHp / rawMaxHp) when the pool multiplier is above the cap', async () => {
+    const { capSummon } = await import('./reactions.js');
+    expect(capSummon({ maxHp: 2400000, rawMaxHp: 100000 }, summon, 12)).toEqual({ ...summon, hpPercent: 150 });
+    expect(capSummon({ maxHp: 2000000, rawMaxHp: 100000 }, summon, 12).hpPercent).toBe((300 * 12) / 20);
+  });
+  it('returns the summon itself when there is no cap, no raw pool, or the pool is within the cap', async () => {
+    const { capSummon } = await import('./reactions.js');
+    expect(capSummon({ maxHp: 2400000, rawMaxHp: 100000 }, summon, null)).toBe(summon);
+    expect(capSummon({ maxHp: 2400000, rawMaxHp: 0 }, summon, 12)).toBe(summon);
+    expect(capSummon({ maxHp: 1200000, rawMaxHp: 100000 }, summon, 12)).toBe(summon);
+    expect(capSummon({ maxHp: 2400000, rawMaxHp: 100000 }, null, 12)).toBeNull();
+  });
+});

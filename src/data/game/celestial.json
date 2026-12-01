@@ -885,7 +885,8 @@
           "maxBlockStacks": 60,
           "blockFuryDecayPerSec": 1.5,
           "controlFuryFraction": 0.7,
-          "blindedTankFuryFraction": 0.75
+          "blindedTankFuryFraction": 0.75,
+          "minionBlockFury": 1.5
         },
         "JUDGMENT_STRIKE": {
           "enabled": true,
@@ -989,6 +990,7 @@
           "blockFuryDecayPerSec": 1.5,
           "controlFuryFraction": 0.7,
           "blindedTankFuryFraction": 0.75,
+          "minionBlockFury": 1.5,
           "furyOblivionMaxBonus": 2,
           "furyOblivionHalfPoint": 120,
           "controlResonanceFloor": 15,

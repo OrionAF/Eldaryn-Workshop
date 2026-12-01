@@ -106,6 +106,7 @@ function corpus(c, opponent) {
 // and re-recorded when an equipped Ancient started to take a sigil slot (the Warrior DPS fixture, which is also
 // every spec's PVP opponent, lost its Ancient).
 // 2.9.10: Sentinel Disruption as PVP attacker re-recorded for the control hold windows (combat-pvp.md §4.1).
+// 2.10.1: both Necromancer specs' PVP outcomes re-recorded for the minion HP cap (combat-pvp.md §3).
 const EXPECTED = {
   'WARRIOR_DPS': {
     dummy: ['218b107f', 'f6cca40d'],
@@ -212,8 +213,8 @@ const EXPECTED = {
     oblivion: ['f8b1d062', '058c2679'],
     'oblivion-cut': ['927840f0', 'af4740ee'],
     worldBoss: ['48e5002a', '77176d6e'],
-    'pvp-attacker': ['72bd8ab2', '5f647286'],
-    'pvp-defender': ['a171d416', '12256bb6'],
+    'pvp-attacker': ['72c8bf65', 'a8d377a5'],
+    'pvp-defender': ['87eea800', '0249a0c8'],
   },
   'NECROMANCER_DOOMWEAVER': {
     dummy: ['d1206acf', 'bde86012'],
@@ -224,8 +225,8 @@ const EXPECTED = {
     oblivion: ['13ed94fe', '822f688e'],
     'oblivion-cut': ['73faaaf8', '7f12f198'],
     worldBoss: ['1d0fe468', '5982a49c'],
-    'pvp-attacker': ['ff457152', 'f0402ebd'],
-    'pvp-defender': ['d7d10dfd', '59db28b9'],
+    'pvp-attacker': ['8e4e5a95', 'e9983030'],
+    'pvp-defender': ['11997681', '57c8a4be'],
   },
   'REAL_WARRIOR_L72': {
     dummy: ['754f8475', '3fafb564'],
