@@ -276,7 +276,24 @@ export function celestialMemberCheck(fight, o) {
     // members act in party order, so what the ones before this member did to the adds and the boss this
     // tick is taken from the log before its own turn; everything else after the tick
     beforeMember: (ts, i, state) => {
-      if (i !== me) return;
+      if (i !== me) {
+        // another member's DoT stacks onto this member's instance (one per debuff type on the boss): the
+        // stack is taken from that member's logged row, whose damagePerTick is the instance's new total
+        for (const t of rowsAt.get(ts) ?? []) {
+          if (t.playerIndex !== i || t.type !== 'spell_debuff_stack' || !(t.damagePerTick > 0)) continue;
+          const inst = state.members[me].debuffs.find((d) => d.stackDamages?.length > 0 && d.maxStacks === t.debuffMaxStacks
+            && (d.stacks === t.debuffStacks - 1 || (d.stacks === d.maxStacks && t.debuffStacks === d.maxStacks)));
+          if (!inst) continue;
+          const sum = inst.stackDamages.reduce((a, b) => a + b, 0);
+          const full = inst.stacks >= inst.maxStacks;
+          const dpt = t.damagePerTick - sum + (full ? inst.stackDamages[0] : 0);
+          if (!(dpt > 0)) continue;
+          if (full) inst.stackDamages.shift();
+          else inst.stacks += 1;
+          inst.stackDamages.push(dpt);
+        }
+        return;
+      }
       const before = (rowsAt.get(ts) ?? []).filter((t) => t.playerIndex >= 0 && t.playerIndex < me);
       takeAdds(before, state);
       const hp = before.at(-1)?.bossHpAfter;

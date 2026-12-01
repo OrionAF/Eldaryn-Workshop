@@ -76,3 +76,30 @@ describe('Celestial Trial in Verify', () => {
     expect(() => verifyFightLog({ ticks: [] }, { kind: 'celestial' })).toThrow(/not a finished Celestial/);
   });
 });
+
+// One bleed on the boss for the whole party (server log 2026-12-01, combat-pve.md §20.12): the second
+// member's stacks join the first member's instance, which keeps ticking under the first.
+describe('a DoT shared by two members', () => {
+  const mage = { stats: sheet({ totalHp: 5e9, totalAttack: 4e6 }), class: 'MYSTIC', spec: 'MYSTIC_MAGE', level: 85, sigils: [{ species: 'ARCANE_CORRUPTION', level: 1 }] };
+  const warrior = { stats: sheet({ totalHp: 4e10, totalAttack: 9e6 }), class: 'WARRIOR', spec: 'WARRIOR_TANK', level: 85, sigils: [{ species: 'HEMORRHAGE', level: 1 }] };
+  const fight = response([mage, warrior], ['Mage', 'Tank']);
+  const rowsOf = (type) => fight.celestialResult.ticks.filter((t) => t.type === type);
+
+  it('both members stack one instance, and every tick is the first applier\'s', () => {
+    const stacks = [...rowsOf('spell_debuff_applied'), ...rowsOf('spell_debuff_stack')].sort((a, b) => a.timestamp - b.timestamp);
+    expect(rowsOf('spell_debuff_applied')).toHaveLength(1);
+    expect(new Set(stacks.map((t) => t.playerIndex)).size).toBe(2);
+    expect(stacks.slice(0, 4).map((t) => t.debuffStacks)).toEqual([1, 2, 3, 4]);
+    const owner = rowsOf('spell_debuff_applied')[0].playerIndex;
+    expect(rowsOf('spell_debuff_tick').length).toBeGreaterThan(5);
+    expect(rowsOf('spell_debuff_tick').every((t) => t.playerIndex === owner)).toBe(true);
+  });
+
+  it('the first applier\'s ticks are checked with the partner\'s stacks taken from the log', () => {
+    const owner = rowsOf('spell_debuff_applied')[0].playerIndex;
+    const seat = owner === 0 ? ['Mage', mage] : ['Tank', warrior];
+    const report = verifyFightLog(fight, { kind: 'celestial', attacker: seat[1], target: { member: seat[0] } });
+    expect(report.mismatches).toEqual([]);
+    expect(byRule(report)['Your damage'].checked).toBeGreaterThan(100);
+  });
+});
