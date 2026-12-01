@@ -11,9 +11,10 @@
    */
   import {
     FIGHT_KINDS, DUNGEON_OPTIONS, RAID_OPTIONS, STEP_OPTIONS, AFFINITY_OPTIONS, FORTRESS_OPTIONS,
-    detectFightKind, verifyFightLog, describeFight, fightKindLabel, fortressGroupOf, isPveKind, celestialSeatOf,
+    detectFightKind, verifyFightLog, describeFight, fightKindLabel, fortressGroupOf, isPveKind, celestialSeatOf, celestialPartnersOf,
   } from '../../lib/features/verifyLog.js';
   import { buildFighter } from '../../lib/build/fighter.js';
+  import { opponentFighter, missingStats } from '../../lib/features/duel.js';
   import Panel from '../ui/Panel.svelte';
   import ImportPointer from '../import/ImportPointer.svelte';
   import Checkbox from '../ui/Checkbox.svelte';
@@ -36,6 +37,7 @@
   let target = $state({ dungeon: '', raid: '', step: '', affinity: '', group: '' });
   let report = $state(null);
   let checkedAs = $state(''); // what the shown report was held against
+  let partnerNames = $state([]); // Celestial: the partners whose saved build was checked
   let error = $state('');
 
   const STATUS = { pass: ['✓', 'Pass'], fail: ['✕', 'Fail'], skipped: ['–', 'Skipped'] };
@@ -73,13 +75,22 @@
       kind = detected ?? 'arena';
       const group = fortressGroupOf(parsed);
       if (group) target.group = group;
+      // a Celestial log is about the user's own rows: check it against their preset straight away
+      if (kind === 'celestial' && presets.length) useFighters = true;
     }
     try {
       const seat = kind === 'celestial' ? celestialSeatOf(parsed, character?.name) : null;
       const picked = { dungeon: target.dungeon, raid: target.raid, step: Number(target.step) || 0, affinity: target.affinity, group: target.group, ...(seat ? { member: seat.name ?? undefined, difficulty: seat.difficulty ?? undefined } : {}) };
       const against = useFighters && canUseFighters;
       const sides = !against ? {} : pve ? { attacker: buildFighter(character, preset.id) } : { attacker: fighters.attacker, defender: fighters.defender };
-      report = verifyFightLog(parsed, { kind, target: picked, ...sides });
+      // Celestial: a partner saved as an opponent (imported from that player's Rankings profile) is checked too
+      const partners = kind !== 'celestial' ? [] : celestialPartnersOf(parsed, character?.name).map((p) => {
+        const o = p.playerId ? (character?.opponents ?? []).find((x) => x.imported?.playerId === p.playerId) : null;
+        const fighter = o ? opponentFighter(o) : null;
+        return fighter && missingStats(fighter).length === 0 ? { index: p.index, name: p.name ?? o.name, fighter } : null;
+      }).filter(Boolean);
+      partnerNames = partners.map((p) => p.name);
+      report = verifyFightLog(parsed, { kind, target: picked, partners, ...sides });
       checkedAs = `${describeFight(kind, picked)}${against ? `, against ${pve ? preset.name : fighters.label}` : ''}`;
     } catch (e) {
       error = `Could not check this log: ${e.message}`;
@@ -155,8 +166,8 @@
       {/if}
       {#if kind === 'celestial'}
         <Banner variant="estimate">
-          The game server runs the Celestial Trial, and the app does not know your partner's build. Only your own rows are checked; boss HP,
-          add HP and your partner's fate are taken from the log.
+          The game server runs the Celestial Trial, and each member is checked from their own seat: boss HP, add HP and the other member's
+          fate are taken from the log. {partnerNames.length ? ` is checked from the saved opponent of that name.` : 'Your partner is not checked: the app has no saved opponent imported from that player.'}
         </Banner>
       {/if}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (a scrollable region must be keyboard reachable) -->

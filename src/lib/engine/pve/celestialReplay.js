@@ -314,7 +314,12 @@ export function celestialMemberCheck(fight, o) {
   });
 
   // a spell crit's vamp heal is as hidden as the crit: its row is left out on both sides
-  const own = (t) => t.playerIndex === me && !NOT_OWN.has(t.type) && !(t.type === 'spell_heal_tick' && critTicks.has(t.timestamp));
+  // a DoT another member applied first is that member's instance (one per type for the party): this
+  // member's stacks join it and its ticks are logged under the other, so its debuff rows are left out
+  const foreignDot = !cr.ticks.some((t) => t.playerIndex === me && t.type === 'spell_debuff_applied')
+    && cr.ticks.some((t) => t.playerIndex !== me && t.playerIndex >= 0 && t.type === 'spell_debuff_applied');
+  const own = (t) => t.playerIndex === me && !NOT_OWN.has(t.type) && !(t.type === 'spell_heal_tick' && critTicks.has(t.timestamp))
+    && !(foreignDot && /^spell_debuff_/.test(t.type));
   const L = byTimestamp(cr.ticks.filter(own));
   const E = byTimestamp(sim.log.filter(own));
   const out = { ...empty, events: { ...empty.events }, damage: { checked: 0, failed: 0 }, hp: { checked: 0, failed: 0 }, mismatches: [], skipped: false };

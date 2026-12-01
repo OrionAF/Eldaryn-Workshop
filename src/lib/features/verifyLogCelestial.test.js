@@ -1,9 +1,9 @@
-﻿// Celestial Trial in Verify: a fight the engine ran for a party of two is checked from one member's seat,
+// Celestial Trial in Verify: a fight the engine ran for a party of two is checked from one member's seat,
 // with the other member's build unknown to the check (features/verifyLog.js, engine/pve/celestialReplay.js).
 import { describe, it, expect } from 'vitest';
 import { simulateCelestial } from '../engine/pve/celestial.js';
 import { laneRng } from '../engine/rng.js';
-import { detectFightKind, fightLogEvents, verifyFightLog, celestialSeatOf, describeFight, isPveKind } from './verifyLog.js';
+import { detectFightKind, fightLogEvents, verifyFightLog, celestialSeatOf, celestialPartnersOf, describeFight, isPveKind } from './verifyLog.js';
 
 const sheet = (o = {}) => ({
   totalHp: 5e9, totalAttack: 4e6, totalAttackSpeed: 1.3, totalDoubleHit: 20, totalCritChance: 30, totalCritDamage: 2,
@@ -18,7 +18,7 @@ function response(party, names, o = {}) {
   const r = simulateCelestial({ difficulty: 'HARD', party, tankIndex: 1, tactics: { focus: 'HOLD', holdCount: 2 }, rng: laneRng(11), log: true, ...o });
   return {
     crusadeType: 'CELESTIAL', difficulty: o.difficulty ?? 'HARD', status: 'COMPLETED',
-    participants: names.map((playerName) => ({ playerName })), celestialTactics: { focus: 'HOLD', holdCount: 2 },
+    participants: names.map((playerName, i) => ({ playerName, playerId: `id-${i}` })), celestialTactics: { focus: 'HOLD', holdCount: 2 },
     result: { success: r.won, totalDuration: r.timeMs },
     celestialResult: {
       success: r.won, timedOut: r.timedOut, ticks: r.log, totalDuration: r.timeMs, bossMaxHp: r.bossMaxHp,
@@ -101,5 +101,38 @@ describe('a DoT shared by two members', () => {
     const report = verifyFightLog(fight, { kind: 'celestial', attacker: seat[1], target: { member: seat[0] } });
     expect(report.mismatches).toEqual([]);
     expect(byRule(report)['Your damage'].checked).toBeGreaterThan(100);
+  });
+});
+describe('a partner whose build is saved', () => {
+  const fight = response([me, mate], ['Me', 'Mate']);
+
+  it('the other members are listed with their seat and player id', () => {
+    expect(celestialPartnersOf(fight, 'Me')).toEqual([{ index: 1, playerId: 'id-1', name: 'Mate' }]);
+    expect(celestialPartnersOf(fight, 'Mate')).toEqual([{ index: 0, playerId: 'id-0', name: 'Me' }]);
+    expect(celestialPartnersOf({ ticks: [] })).toEqual([]);
+  });
+
+  it('is checked from their own seat, under their name, beside the user\'s rules', () => {
+    const report = verifyFightLog(fight, { kind: 'celestial', attacker: me, target: { member: 'Me' }, partners: [{ index: 1, name: 'Mate', fighter: mate }] });
+    expect(report.rules.map((r) => r.rule)).toEqual(['Enemy HP', 'Your events', 'Your damage', 'Your HP', 'Mate\'s events', 'Mate\'s damage', 'Mate\'s HP']);
+    expect(report.mismatches).toEqual([]);
+    expect(byRule(report)['Mate\'s events'].checked).toBeGreaterThan(300);
+    expect(byRule(report)['Mate\'s events'].note).toMatch(/no talents/);
+    // a wrong build for the partner fails the partner's rules only
+    const wrong = { ...mate, stats: sheet({ totalHp: 4e10, totalAttack: 5e6, totalBlockChance: 40, totalDamageReduction: 30 }) };
+    const r = byRule(verifyFightLog(fight, { kind: 'celestial', attacker: me, target: { member: 'Me' }, partners: [{ index: 1, name: 'Mate', fighter: wrong }] }));
+    expect(r['Mate\'s damage'].status).toBe('fail');
+    expect(r['Your damage'].status).toBe('pass');
+  });
+
+  it('a member whose DoT joined another member\'s instance is checked without its debuff rows', () => {
+    const mage = { stats: sheet({ totalHp: 5e9, totalAttack: 4e6 }), class: 'MYSTIC', spec: 'MYSTIC_MAGE', level: 85, sigils: [{ species: 'ARCANE_CORRUPTION', level: 1 }] };
+    const warrior = { stats: sheet({ totalHp: 4e10, totalAttack: 9e6 }), class: 'WARRIOR', spec: 'WARRIOR_TANK', level: 85, sigils: [{ species: 'HEMORRHAGE', level: 1 }] };
+    const shared = response([mage, warrior], ['Mage', 'Tank']);
+    const owner = shared.celestialResult.ticks.find((t) => t.type === 'spell_debuff_applied').playerIndex;
+    const second = owner === 0 ? { index: 1, name: 'Tank', fighter: warrior } : { index: 0, name: 'Mage', fighter: mage };
+    const first = owner === 0 ? ['Mage', mage] : ['Tank', warrior];
+    const report = verifyFightLog(shared, { kind: 'celestial', attacker: first[1], target: { member: first[0] }, partners: [second] });
+    expect(report.mismatches).toEqual([]);
   });
 });
