@@ -23,6 +23,7 @@ function response(party, names, o = {}) {
     celestialResult: {
       success: r.won, timedOut: r.timedOut, ticks: r.log, totalDuration: r.timeMs, bossMaxHp: r.bossMaxHp,
       playerMaxHps: r.playerMaxHps, tankIndex: r.tankIndex, highestLevel: r.level,
+      ...(r.playerMinionMaxes ? { playerMinionMaxes: r.playerMinionMaxes } : {}),
     },
   };
 }
@@ -134,5 +135,45 @@ describe('a partner whose build is saved', () => {
     const first = owner === 0 ? ['Mage', mage] : ['Tank', warrior];
     const report = verifyFightLog(shared, { kind: 'celestial', attacker: first[1], target: { member: first[0] }, partners: [second] });
     expect(report.mismatches).toEqual([]);
+  });
+});
+
+// A summoner in the party (server log 2026-12-01): the fight waits out the summon, the demon crits, heals
+// and swings at the party's focus. The server's response has no summon window field: the rows carry it.
+describe('Celestial Trial in Verify: a Necromancer tank and its demon', () => {
+  const necro = {
+    stats: sheet({ totalHp: 6e10, totalAttack: 6e6, totalDominion: 1, totalMinionHealth: 200, totalMinionCritChance: 25, totalMinionLifesteal: 10, totalSoulLink: 5 }),
+    class: 'NECROMANCER', spec: 'NECROMANCER_SUMMONER', level: 85, sigils: [{ species: 'INFERNAL_BASTION', level: 1 }],
+    utility: { species: 'DREADGUARDS_PACT', level: 1 },
+  };
+  const fight = response([me, necro], ['Me', 'Necro'], { tactics: { focus: 'SPAWN', holdCount: 2 } });
+  fight.celestialTactics = { focus: 'SPAWN', holdCount: 2 };
+  const ticks = fight.celestialResult.ticks;
+
+  it('the fight has what the check must rebuild: a summon window, demon crits and demon hits on adds', () => {
+    expect(ticks[0]).toMatchObject({ type: 'minion_summoned', timestamp: 0, summonReadyMs: 1500 });
+    expect(fight.celestialResult.summonWindowMs).toBeUndefined();
+    expect(ticks.some((t) => t.type === 'minion_crit')).toBe(true);
+    expect(ticks.some((t) => t.type === 'minion_hit' && t.addId > 0)).toBe(true);
+  });
+
+  it('the summoner\'s seat replays clean, the demon\'s rows included', () => {
+    const report = verifyFightLog(fight, { kind: 'celestial', attacker: necro, target: { member: 'Necro' } });
+    expect(report.mismatches).toEqual([]);
+    expect(byRule(report)['Your events'].checked).toBeGreaterThan(300);
+  });
+
+  it('the other member\'s seat is checked too, on the clock the summon delays', () => {
+    const report = verifyFightLog(fight, { kind: 'celestial', attacker: me, target: { member: 'Me' } });
+    expect(report.mismatches).toEqual([]);
+    const r = byRule(report);
+    expect(r['Your events'].status).toBe('pass');
+    expect(r['Your events'].checked).toBeGreaterThan(100);
+  });
+
+  it('and as a saved partner beside the summoner', () => {
+    const report = verifyFightLog(fight, { kind: 'celestial', attacker: necro, target: { member: 'Necro' }, partners: [{ index: 0, name: 'Me', fighter: me }] });
+    expect(report.mismatches).toEqual([]);
+    expect(byRule(report)["Me's events"].status).toBe('pass');
   });
 });
