@@ -187,7 +187,14 @@ describe('HARD Block Fury', () => {
   it('avoids by a player who is not the tank pay no Fury', () => {
     const rolls = scripted({ avoid: () => true });
     const r = run({ party: [fighter({ totalMissChance: 50 })], tankIndex: 0, rolls });
-    expect(r.log.find((t) => t.type === 'player_block')).toMatchObject({ playerIndex: 0, blockFuryStacks: 1 });
+    // a dodge is a player_miss row (2.10.1), and pays Fury like a block; the 2.7.3 logs named it player_block
+    expect(r.log.find((t) => t.type === 'player_miss')).toMatchObject({ playerIndex: 0, blockFuryStacks: 1 });
+    expect(r.log.some((t) => t.type === 'player_block')).toBe(false);
+    const old = run({ party: [fighter({ totalMissChance: 50 })], tankIndex: 0, rolls, rules: { missRows: false } });
+    expect(old.log.find((t) => t.type === 'player_block')).toMatchObject({ playerIndex: 0, blockFuryStacks: 1 });
+    expect(old.log.map((t) => (t.type === 'player_block' ? 'player_miss' : t.type))).toEqual(r.log.map((t) => t.type));
+    // an add's avoided swing is add_block for a dodger too
+    expect(r.log.some((t) => t.type === 'add_miss')).toBe(false);
     const solo = run({ party: [fighter({ totalMissChance: 50 }), tank({})], tankIndex: 1, rolls: scripted({ avoid: (p) => p === 0 }) });
     expect(solo.log.every((t) => (t.blockFuryStacks ?? 0) === 0)).toBe(true);
   });

@@ -84,6 +84,7 @@ const FIELDS = [
  * @param {Array<Object>} o.party  Fighters in party order
  * @param {'NORMAL'|'HARD'} o.difficulty
  * @param {Object} [o.tactics]
+ * @param {Object} [o.rules]  simulateCelestial's (a 2.7.3 log needs {missRows: false})
  * @param {number} [o.stackPlayerIndex]
  * @param {Array<boolean|null>} [o.stackSigils]  per-slot stack sigils (simulateCelestial)
  * @param {Array<{timestamp: number, reason: string}>} [o.resync]  listed unexplained ticks: after each,
@@ -104,6 +105,7 @@ export function celestialReplay(fight, o) {
     stackPlayerIndex: o.stackPlayerIndex,
     stackSigils: o.stackSigils,
     tactics: o.tactics,
+    rules: o.rules,
     rolls: celestialLogRolls(cr),
     log: true,
     afterTick: (ts, state) => {
@@ -278,6 +280,8 @@ export function celestialMemberCheck(fight, o) {
   const sim = simulateCelestial({
     party, difficulty: o.difficulty, level: cr.highestLevel, tankIndex: cr.tankIndex, tactics: o.tactics,
     stackSigils: party.map((_, i) => i === me), rolls: celestialLogRolls(cr), log: true,
+    // the name of this member's dodge follows the log: a 2.7.3 log calls it player_block (rules.missRows)
+    rules: { missRows: !cr.ticks.some((t) => t.type === 'player_block' && t.playerIndex === me) },
     ...(window > 0 ? { summonWindowMs: window } : {}),
     // members act in party order, so what the ones before this member did to the adds and the boss this
     // tick is taken from the log before its own turn; everything else after the tick
