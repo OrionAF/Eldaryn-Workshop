@@ -6,11 +6,14 @@
 // Cancelling resolves with the finished alone pass and the picks so far (`aborted: true`).
 import { dropCombo as runCombo } from '../features/dropCombo.js';
 import { poolScope } from './pool.js';
+import { withPickedHolds } from '../search/celestialObjective.js';
 
 export async function dropCombo(request, { signal, onProgress, pool } = {}) {
   const scope = poolScope(pool);
   const pools = new Map();
   const { character = null, partner = null } = request ?? {};
+  // as the dropCheck task: a Celestial goal's hold count is picked once, from the build before the drops
+  if (Array.isArray(request?.goals)) request = { ...request, goals: withPickedHolds(request.goals, { character, partner, fighter: request.items?.[0]?.before ?? null }) };
   const sampleFor = (goal) => (fighter, { seed, from, to, signal: s }) => {
     if (!pools.has(goal.id)) pools.set(goal.id, scope.open('objective', { target: goal.target, objective: goal.objective, character, partner: goal.partner ?? partner }));
     return pools.get(goal.id).run({ fighter, seed }, from, to, { signal: s });

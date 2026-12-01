@@ -19,7 +19,8 @@
   import { CRUSADE_TIME_LIMIT_MS } from '../../lib/engine/pve/crusade.js';
   import { crusadeSoloAllowed, CRUSADE_DIFFICULTY_LABEL } from '../../lib/search/crusadeObjective.js';
   import { CRUSADE_DIFFICULTIES, crusadeDifficulty } from '../../lib/game/pveContent.js';
-  import { CELESTIAL_DIFFICULTIES, CELESTIAL_CONSTANTS, CELESTIAL_TACTICS } from '../../lib/game/celestial.js';
+  import { CELESTIAL_DIFFICULTIES, CELESTIAL_CONSTANTS } from '../../lib/game/celestial.js';
+  import { celestialMaxHoldCount } from '../../lib/engine/pve/celestial.js';
   import { targetContext } from '../../lib/ui/optimiserSetup.js';
   import { PVE_CHAPTERS, PVE_HARD_CHAPTERS, PVE_PROGRESS_CONSTANTS, chapterLabel } from '../../lib/game/combatPve.js';
   import { RAIDS, clanCapForServer } from '../../lib/game/fortress.js';
@@ -133,7 +134,7 @@
     { value: 'auto', label: 'Auto' }, { value: 'me', label: 'Me' }, { value: 'partner', label: 'Partner', disabled: solo },
   ]);
   const starterOptions = $derived([{ value: 'me', label: 'Me' }, { value: 'partner', label: 'Partner', disabled: solo }]);
-  const holdBounds = $derived(CELESTIAL_TACTICS.CELESTIAL_AUTO_HOLD_BOUNDS[target.difficulty] ?? { min: 1, max: 1 });
+  const maxHold = $derived(target.kind === 'celestial' ? celestialMaxHoldCount(target.difficulty) : 1);
   const tacticsNow = $derived(target.kind === 'celestial' ? target.tactics ?? defaultCelestialTactics(target.difficulty) : null);
 
   function pickPartner(v) {
@@ -238,8 +239,8 @@
     <Select label="Focus" options={focusOptions} value={tacticsNow.focus} onchange={(v) => patch({ tactics: { focus: v } })} />
     {#if tacticsNow.focus === 'HOLD'}
       <p class="hint" data-testid="celestial-auto-hold">
-        The hold count is set as the game's own tactics do: the most adds the tank can hold and still take 20 boss hits
-        ({holdBounds.min} to {holdBounds.max} on {DIFFICULTY_LABEL[target.difficulty] ?? target.difficulty}). It follows each build tried.
+        The hold count is picked when a run starts: every count from 1 to {maxHold} is tried over a few fights with your preset as it
+        is, and the best one is used (for Fastest clear, the fastest that still clears at least half the time). The result's title names it.
       </p>
     {/if}
     {#if resolvedFull.error}

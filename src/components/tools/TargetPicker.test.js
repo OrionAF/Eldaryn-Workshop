@@ -256,13 +256,13 @@ it('the Celestial difficulty and focus edit the tactics; the hold count is autom
   // a hold count saved by an older version is dropped on the next edit
   const hard = mountPicker({ target: { ...celestialSolo, tactics: { focus: 'HOLD', holdCount: 4 } }, objective: { kind: 'win-chance' } }, celestialProps);
   expect(numberField(hard.ui, 'Hold count')).toBeFalsy();
-  expect(hard.ui.q('[data-testid="celestial-auto-hold"]').textContent.replace(/\s+/g, ' ')).toContain('still take 20 boss hits (2 to 4 on Hard)');
+  expect(hard.ui.q('[data-testid="celestial-auto-hold"]').textContent.replace(/\s+/g, ' ')).toContain('every count from 1 to 7 is tried');
   segButton(hard.ui, 'celestial-difficulty', 'Normal').click();
   flushSync();
   expect(hard.state.target.difficulty).toBe('NORMAL');
   expect(hard.state.target.tactics).toEqual({ focus: 'HOLD' });
   const normal = remount(hard.state);
-  expect(normal.ui.q('[data-testid="celestial-auto-hold"]').textContent.replace(/\s+/g, ' ')).toContain('(1 to 3 on Normal)');
+  expect(normal.ui.q('[data-testid="celestial-auto-hold"]').textContent.replace(/\s+/g, ' ')).toContain('every count from 1 to 5 is tried');
   pick(normal.ui, 'Focus', 'BOSS');
   expect(normal.state.target.tactics).toEqual({ focus: 'BOSS' });
   expect(remount(normal.state).ui.q('[data-testid="celestial-auto-hold"]')).toBeNull();

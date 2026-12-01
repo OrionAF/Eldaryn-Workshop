@@ -17,6 +17,7 @@
 // per goal, prepared once per worker with that goal's target and objective, as the Optimiser's are.
 import { runSwapMetrics } from '../features/swap.js';
 import { poolScope } from './pool.js';
+import { withPickedHolds } from '../search/celestialObjective.js';
 
 export async function dropCheck(request, { signal, onProgress, pool } = {}) {
   const { items, goals } = request ?? {};
@@ -26,6 +27,8 @@ export async function dropCheck(request, { signal, onProgress, pool } = {}) {
     if (!it?.before || !it?.after) throw new Error('dropCheck: every item needs before and after Fighters');
   }
   const { character = null, partner = null } = request;
+  // a Celestial goal on Hold gets its hold count here, from the first item's build before the drop
+  request = { ...request, goals: withPickedHolds(goals, { character, partner, fighter: items[0]?.before ?? null }) };
   const scope = poolScope(pool);
   const pools = new Map();
   const sampleFor = (goal) => (fighter, { seed, from, to, signal: s }) => {

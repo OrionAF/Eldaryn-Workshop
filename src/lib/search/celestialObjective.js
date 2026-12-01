@@ -259,8 +259,10 @@ const HOLD_PICK_SEED = 0x401d;
 
 /**
  * Pick the hold count for a run: every count the difficulty allows is tried over HOLD_PICK_FIGHTS fights
- * with the starting build, and the best one wins (most clears, then the fastest mean clear, then the least
- * boss HP left; Hold the line: the longest mean hold). Ties go to the lower count. The game's own estimate
+ * with the starting build, and the best one wins: most clears, then the fastest mean clear, then the least
+ * boss HP left. Fastest clear ranks by speed instead: the fastest mean clear among the counts that clear at
+ * least half the fights (a ranking run is retried, so a count that sometimes fails is worth its speed).
+ * Hold the line: the longest mean hold. Ties go to the lower count. The game's own estimate
  * (celestialAutoHoldCount) is not used here: it can pick a count the party loses every fight at.
  * Returns the target spec with the number set, or the spec unchanged when there is nothing to pick (another
  * kind, a focus other than HOLD, a number already set) or the target does not resolve (the normal resolve
@@ -296,8 +298,22 @@ export function pickCelestialHold(raw, { character, partner, fighter, objective 
     }
     tried.push({ holdCount, wins, meanMs: wins ? winMs / wins : null, left: left / HOLD_PICK_FIGHTS, heldMs: held / HOLD_PICK_FIGHTS });
   }
-  const better = (a, b) => (alone ? a.heldMs > b.heldMs
-    : a.wins !== b.wins ? a.wins > b.wins : a.wins > 0 && a.meanMs !== b.meanMs ? a.meanMs < b.meanMs : a.left < b.left);
+  const safe = (a, b) => (a.wins !== b.wins ? a.wins > b.wins : a.wins > 0 && a.meanMs !== b.meanMs ? a.meanMs < b.meanMs : a.left < b.left);
+  const often = (x) => x.wins * 2 >= HOLD_PICK_FIGHTS;
+  const fast = (a, b) => (often(a) !== often(b) ? often(a) : often(a) ? a.meanMs < b.meanMs : safe(a, b));
+  const better = alone ? (a, b) => a.heldMs > b.heldMs : objective?.kind === 'fastest-clear' ? fast : safe;
   const best = tried.reduce((b, x) => (better(x, b) ? x : b));
   return { target: { ...raw, tactics: { focus, holdCount: best.holdCount } }, tried };
+}
+
+/**
+ * Drop Check's goals with every Celestial goal's hold count picked for `fighter` (the build before the
+ * drop), so both sides of a comparison fight on the same count. Goals of other kinds pass through.
+ * @param {Array<{target: Object, objective: Object, partner?: Object}>} goals
+ * @param {{character?: Object, partner?: Object|null, fighter?: Object|null}} ctx
+ */
+export function withPickedHolds(goals, { character, partner = null, fighter } = {}) {
+  if (!fighter) return goals;
+  return goals.map((g) => (g?.target?.kind === CELESTIAL_TARGET_KIND
+    ? { ...g, target: pickCelestialHold(g.target, { character, partner: g.partner ?? partner, fighter, objective: g.objective }).target } : g));
 }
