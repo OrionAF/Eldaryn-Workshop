@@ -39,7 +39,7 @@ export const BLOCKS = Object.freeze([
 ]);
 
 /** Blocks whose values the stat-dominance filter prunes (simulation.md §Build space, Dominance). */
-export const DOMINANCE_BLOCKS = Object.freeze(['sigils', 'utility', 'conditions', 'relics', 'pet', 'talents', 'stones']);
+export const DOMINANCE_BLOCKS = Object.freeze(['sigils', 'utility', 'conditions', 'relics', 'pet', 'talents', 'stones', 'boardAllocation']);
 const FIGHTER_MEMO_MAX = 8192;
 const deepFreeze = (o) => {
   if (o === null || typeof o !== 'object' || Object.isFrozen(o)) return o;
@@ -52,7 +52,7 @@ const deepFreeze = (o) => {
 const BLOCK_VALUE = {
   sigils: (c) => c.sigilSpecies, utility: (c) => c.utilitySigilSpecies, conditions: (c) => c.sigilConditions,
   relics: (c) => c.relicIds, pet: (c) => c.petId, talents: (c) => c.talentAllocation,
-  stones: (c) => c.stoneAssignment ?? null,
+  stones: (c) => c.stoneAssignment ?? null, boardAllocation: (c) => c.boardAllocation ?? null,
 };
 
 /** No dominance assumption: every stat compared, no damage-only projection (search/dominance.js dominanceContextOf). */
