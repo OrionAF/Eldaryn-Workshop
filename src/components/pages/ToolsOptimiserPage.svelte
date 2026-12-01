@@ -409,7 +409,7 @@
             <span class="hint" data-testid="fastest-clear-explain">Rankings keep your best time, so this finds the build with the fastest clear you would get about once in this many tries. A failed try counts as no time.</span>
           {/if}
           {#if setup.objective.kind === 'hold-time'}
-            <span class="hint" data-testid="hold-time-explain">For a tank with no partner to rely on. Your build fights the Trial alone, taking every hit, and the score is how long it holds on average, up to the time limit. The partner chosen above is left out; your hold count still decides which adds you attack.</span>
+            <span class="hint" data-testid="hold-time-explain">For a tank with no partner to rely on. Your build fights the Trial alone, taking every hit, and the score is how long it holds on average, up to the time limit. The partner chosen above is left out; the hold count picked for the run still decides which adds you attack.</span>
           {/if}
           {#if setup.objective.kind === 'stones'}
             <span class="hint" data-testid="stones-explain">Counts the enchant stones the drop table gives per run for the bosses killed (a solo Normal run: 0.10, 0.25 or 0.35); the drop roll itself is not sampled.</span>
