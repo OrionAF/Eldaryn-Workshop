@@ -364,3 +364,146 @@ describe('Chrono Flux by difficulty (celestialChronoFluxEnabled, 2.9.8 L1194096)
     expect(flux('NORMAL')).toBe(0);
   });
 });
+
+// The Necromancer's demon as the holder: rules and numbers from the Normal server log of 2026-12-01
+// (level 42, Dreadguard's Pact at Dominion 1, Infernal Bastion; combat-pve.md §20).
+describe('a Necromancer tank\'s demon', () => {
+  const necro = (stats = {}, sigils = [{ species: 'INFERNAL_BASTION', level: 1 }]) => fighter(
+    { totalHp: 150000, totalAttack: 1, totalDominion: 1, totalMinionHealth: 5000, ...stats },
+    { class: 'NECROMANCER', spec: 'NECROMANCER_SUMMONER', level: 42, sigils, utility: { species: 'DREADGUARDS_PACT', level: 1 } },
+  );
+  const demonRun = (o = {}) => simulateCelestial({
+    difficulty: 'NORMAL', log: true, level: 42, tankIndex: 0, party: [necro()], rng: laneRng(5),
+    rolls: scripted({ minionBlock: () => false }), tactics: { focus: 'BOSS' }, ...o,
+  });
+  const stacksAt = (r, row) => r.log.filter((t) => t.type === 'burden_update' && t.timestamp <= row.timestamp).at(-1).burdenStacks;
+  const bastionAt = (r, row) => {
+    const b = r.log.filter((t) => /^minion_buff/.test(t.type) && t.spell.species === 'INFERNAL_BASTION' && t.timestamp < row.timestamp).at(-1);
+    return b?.type === 'minion_buff';
+  };
+
+  it('the fight waits out the summon: summoned at 0, the Burden at 2000 ms, the first add 20 s later, a longer limit', () => {
+    const r = demonRun();
+    expect(r.log[0]).toMatchObject({ timestamp: 0, type: 'minion_summoned', summonReadyMs: 1500, playerIndex: 0 });
+    expect(rows(r, 'burden_update')[0].timestamp).toBe(2000);
+    expect(rows(r, 'add_spawn')[0].timestamp).toBe(22000);
+    expect(r.summonWindowMs).toBe(1500);
+    expect(r.playerMinionMaxes[0]).toBeGreaterThan(0);
+    expect(r.log.at(-1).playerMinionHps).toHaveLength(1);
+    // without a clear the run ends 1500 ms later than a party with no minion
+    expect(r.timedOut ? r.timeMs : 241500).toBe(241500);
+  });
+
+  it('every boss, add and Judgment swing lands on the living demon, never on its owner', () => {
+    const r = demonRun();
+    expect(rows(r, 'minion_damaged').length).toBeGreaterThan(50);
+    // (the Burden wears the demon down in the end: the rule holds while it lives)
+    const until = rows(r, 'minion_dead')[0]?.timestamp ?? Infinity;
+    for (const type of ['boss_attack', 'add_attack', 'judgment_strike', 'player_block']) expect(rows(r, type).filter((t) => t.timestamp < until), type).toHaveLength(0);
+    // the owner loses HP only to the Burden's max-HP drain
+    expect(rows(r, 'burden_update').find((t) => t.burdenStacks === 1).playerHpsAfter[0]).toBe(135000);
+  });
+
+  it('the Burden raises the damage it takes and cuts its DR per add, damage taken first: the log\'s values', () => {
+    const r = demonRun();
+    const seen = new Set();
+    for (const row of rows(r, 'minion_damaged')) {
+      const n = stacksAt(r, row);
+      if (n > 2) continue;
+      seen.add(`${row.addId === -1 ? 'boss' : 'add'}:${n}:${bastionAt(r, row) ? 'bastion' : 'bare'}:${row.damage}`);
+    }
+    // boss attack 6578, add attack 1316; Bastion DR 20 %, -13 % of it per add; +20 % damage taken per add
+    for (const want of ['boss:0:bare:6578', 'boss:0:bastion:5262', 'boss:1:bare:7894', 'boss:1:bastion:6520',
+      'boss:2:bare:9209', 'boss:2:bastion:7846', 'add:1:bare:1579', 'add:1:bastion:1304', 'add:2:bare:1842', 'add:2:bastion:1569']) {
+      expect([...seen], want).toContain(want);
+    }
+  });
+
+  it('the Burden drains the demon too: its HP stays under max HP less 10 % per add, the logged max stays whole', () => {
+    const r = demonRun({ party: [necro({}, [])] });
+    const max = r.log[0].minionMaxHp;
+    expect(r.playerMinionMaxes[0]).toBe(max);
+    const first = rows(r, 'burden_update').find((t) => t.burdenStacks === 1);
+    expect(first.playerMinionHps[0]).toBeLessThanOrEqual(Math.round(max * 0.9));
+    for (const row of r.log) {
+      if (row.timestamp < 2000 || !row.playerMinionHps) continue;
+      expect(row.playerMinionHps[0], `at ${row.timestamp}`).toBeLessThanOrEqual(Math.round(max * (1 - 0.1 * stacksAt(r, row))));
+    }
+  });
+
+  it('the Burden cuts the demon\'s heals by 25 % per add, floored: Soul Link from its owner\'s damage', () => {
+    // Soul Link 10 % of the owner's hit that tick, then the cut: none at 0 adds, 25 % at one, 50 % at two
+    const r = demonRun({ party: [necro({ totalAttack: 1000, totalSoulLink: 10 }, [])] });
+    const heals = rows(r, 'minion_heal').filter((t) => !t.spell);
+    expect(heals.length).toBeGreaterThan(20);
+    const seen = new Set();
+    for (const h of heals) {
+      const n = stacksAt(r, h);
+      const hit = r.log.find((t) => t.timestamp === h.timestamp && t.type === 'player_attack');
+      if (!hit || n > 2) continue;
+      // (a heal that tops the demon up to its cap is smaller)
+      expect(h.damage, `at ${h.timestamp}`).toBeLessThanOrEqual(Math.floor(Math.floor(hit.damage / 10) * (1 - 0.25 * n)));
+      if (h.damage === Math.floor(Math.floor(hit.damage / 10) * (1 - 0.25 * n))) seen.add(n);
+    }
+    expect([...seen].sort()).toEqual([0, 1, 2]);
+  });
+
+  it('the demon swings at the party\'s focus: the oldest add on SPAWN, and it can kill it', () => {
+    const boss = demonRun();
+    expect(rows(boss, 'minion_hit').every((t) => t.addId === -1)).toBe(true);
+    const spawn = demonRun({ tactics: { focus: 'SPAWN' }, party: [necro({ totalAttack: 100, totalMinionAttack: 500000 }, [])] });
+    const onAdd = rows(spawn, 'minion_hit').filter((t) => t.addId > 0);
+    expect(onAdd.length).toBeGreaterThan(0);
+    expect(onAdd.every((t) => typeof t.addHpAfter === 'number')).toBe(true);
+    // while an add lives the boss is left alone by both
+    const firstAdd = rows(spawn, 'add_spawn')[0];
+    const death = rows(spawn, 'add_death')[0];
+    expect(death.timestamp).toBeGreaterThan(firstAdd.timestamp);
+    expect(spawn.log.filter((t) => t.timestamp > firstAdd.timestamp && t.timestamp < death.timestamp && t.type === 'minion_hit' && t.addId === -1)).toHaveLength(0);
+    // a demon's killing blow removes the add like its owner's
+    const kill = onAdd.find((t) => t.addHpAfter === 0);
+    expect(kill).toBeTruthy();
+    expect(spawn.log[spawn.log.indexOf(kill) + 1]).toMatchObject({ type: 'add_death', addId: kill.addId, playerIndex: 0 });
+  });
+
+  it('a replay takes the demon\'s crits from its rolls; a run draws them from the minion\'s lane', () => {
+    const scriptedCrit = demonRun({ party: [necro({ totalMinionCritChance: 50 }, [])], rolls: scripted({ minionBlock: () => false, minionCrit: (p, pct, ts) => ts % 1000 === 0 }) });
+    const swings = scriptedCrit.log.filter((t) => t.type === 'minion_hit' || t.type === 'minion_crit');
+    expect(swings.some((t) => t.type === 'minion_crit')).toBe(true);
+    for (const t of swings) expect(t.type, `at ${t.timestamp}`).toBe(t.timestamp % 1000 === 0 ? 'minion_crit' : 'minion_hit');
+  });
+
+  it('a demon block takes no damage; on Hard it pays 1.5 Block Fury', () => {
+    const normal = demonRun({ rolls: scripted({ minionBlock: (p, pct) => pct > 0 }) });
+    const blocked = rows(normal, 'minion_damaged').filter((t) => t.minionBlocked);
+    expect(blocked.length).toBeGreaterThan(0);
+    expect(blocked.every((t) => t.damage === 0)).toBe(true);
+    // Judgment Strike cannot be blocked
+    expect(rows(normal, 'minion_damaged').some((t) => !t.minionBlocked && bastionAt(normal, t))).toBe(true);
+    const hard = demonRun({ difficulty: 'HARD', level: 85, party: [necro({ totalHp: 5e9 })], rolls: scripted({ minionBlock: (p, pct) => pct > 0 }) });
+    const first = rows(hard, 'minion_damaged').find((t) => t.minionBlocked);
+    expect(first.blockFuryStacks).toBe(2); // 1.5, shown rounded
+  });
+
+  it('with the demon dead the owner is hit, and the demon returns after its respawn time', () => {
+    const r = demonRun({ party: [necro({ totalHp: 4000, totalMinionHealth: 0 }, [])] });
+    const dead = rows(r, 'minion_dead')[0];
+    expect(dead).toMatchObject({ minionRespawnMs: 10000 });
+    const hit = r.log.find((t) => t.timestamp > dead.timestamp && (t.type === 'boss_attack' || t.type === 'player_death'));
+    expect(hit.timestamp).toBeLessThan(dead.timestamp + 2000);
+    // the owner dies before the demon is back: its minion stays dead and the run is lost
+    expect(r.won).toBe(false);
+    const sturdy = demonRun({ party: [fighter({ totalHp: 4000, totalDominion: 1, totalAttack: 1, totalMissChance: 100 }, { class: 'NECROMANCER', spec: 'NECROMANCER_SUMMONER', level: 42, sigils: [], utility: { species: 'DREADGUARDS_PACT', level: 1 } })],
+      rolls: scripted({ minionBlock: () => false, avoid: () => true }) });
+    const again = rows(sturdy, 'minion_summoned')[1];
+    expect(again.timestamp).toBe(rows(sturdy, 'minion_dead')[0].timestamp + 10000);
+  });
+
+  it('logging off gives the same result, and a party without a minion keeps the old clock', () => {
+    const { log, ...summary } = demonRun();
+    expect(demonRun({ log: false })).toEqual(summary);
+    const plain = run({ party: [tank({ totalHp: 1e12 })], tankIndex: 0, rng: laneRng(1) });
+    expect(plain.summonWindowMs).toBeUndefined();
+    expect(rows(plain, 'burden_update')[0].timestamp).toBe(500);
+  });
+});

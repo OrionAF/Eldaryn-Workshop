@@ -314,10 +314,19 @@ export function damageMinion(m, amount, context = null, rng = null) {
   if (!(amount > 0)) return { dealt: 0, died: false, ...(blocked ? { blocked: true } : {}) };
   const thornsPct = (dominion?.thornsPercent ?? 0) + (bastion?.thornsPercent ?? 0);
   const thorns = thornsPct > 0 && !blocked && (context?.swing || context?.followUp) ? Math.round(amount * thornsPct / 100) : 0;
-  const extra = { ...(blocked ? { blocked: true } : {}), ...(thorns > 0 ? { thorns } : {}) };
+  return { ...takeMinionDamage(m, amount), ...(blocked ? { blocked: true } : {}), ...(thorns > 0 ? { thorns } : {}) };
+}
+
+/**
+ * The last step of damageMinion on its own: `amount` already mitigated, clamped to the minion's HP; on
+ * death the buffs end, the respawn timer starts and the Death Ward is set. Celestial uses it directly,
+ * because the Gatekeeper's Burden changes the demon's Block and DR before the hit (combat-pve.md §20).
+ */
+export function takeMinionDamage(m, amount) {
+  if (!m.alive || !(amount > 0)) return { dealt: 0, died: false };
   const dealt = Math.min(m.hp, amount);
   m.hp -= dealt;
-  if (m.hp > 0) return { dealt, died: false, ...extra };
+  if (m.hp > 0) return { dealt, died: false };
   endMinionEmpower(m);
   endMinionFrenzy(m);
   endMinionBastion(m);
@@ -326,7 +335,7 @@ export function damageMinion(m, amount, context = null, rng = null) {
   m.respawnMs = m.respawnCooldownMs;
   const ward = (m.deathWardPercent ?? 0) > 0 ? Math.max(1, Math.floor((m.maxHp * m.deathWardPercent) / 100)) : 0;
   if (ward > 0) m.deathWard = ward;
-  return { dealt, died: true, ...extra, ...(ward > 0 ? { deathWard: ward } : {}) };
+  return { dealt, died: true, ...(ward > 0 ? { deathWard: ward } : {}) };
 }
 
 // port of killMinion: instant kill with no respawn timer and no Death Ward (2.8.2 clears a pending one).

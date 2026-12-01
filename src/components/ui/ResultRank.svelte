@@ -116,7 +116,7 @@
           {@const eff = e.lead}
           {@const dep = e.dep}
           <div class="abl">
-            <span class="chg">{#if c.toLines}{c.label}:{#each c.toLines as line, li (li)}<span class="stone-line">{line}</span>{/each}{:else if c.moved}{c.label}: {c.moved}{:else}{c.label}: {c.from} <span class="arrow">→</span> <b>{c.to}</b>{/if}</span>
+            <span class="chg">{#if c.toStones}{c.label}:{#each c.toStones as s, si (si)}<span class="stone-line"><b>{s.slot}</b>: {s.head}</span>{#each s.lines as line, li (li)}<span class="stone-line">{line}</span>{/each}{/each}{:else if c.toLines}{c.label}:{#each c.toLines as line, li (li)}<span class="stone-line">{line}</span>{/each}{:else if c.moved}{c.label}: {c.moved}{:else}{c.label}: {c.from} <span class="to-line"><span class="arrow">→</span> <b>{c.to}</b></span>{/if}</span>
             <CIForest
               {domain}
               est={eff?.delta ?? null}
@@ -173,6 +173,8 @@
 <style>
   /* a stone change lists its stones one per line, with no "from" */
   .stone-line { display: block; }
+  /* the suggested replacement starts its own line, under what it replaces */
+  .to-line { display: block; }
   /* Results arrive in rank order (§2.13): the first rows step in, the rest come with the last step. */
   .rank { border-bottom: 1px solid var(--line-hairline); animation: rise-in var(--dur-2) var(--ease-out) backwards; animation-delay: calc(5 * var(--stagger)); }
   .rank:nth-child(1) { animation-delay: 0ms; }

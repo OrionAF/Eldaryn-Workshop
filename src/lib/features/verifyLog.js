@@ -10,10 +10,14 @@ import { replayCheck } from '../engine/pvp/replayCheck.js';
 import { dungeonReplayCheck } from '../engine/pve/dungeonReplay.js';
 import { fortressReplayCheck } from '../engine/pve/fortressReplay.js';
 import { worldBossReplayCheck, decodeWorldBossLog } from '../engine/pve/worldBossReplay.js';
+import { celestialMemberCheck } from '../engine/pve/celestialReplay.js';
+import { celestialBossStats, celestialAddStats } from '../engine/pve/celestial.js';
+import { crusadeReplay, crusadeResultOf, crusadeRows, crusadeSeats, crusadeDifficultyOf, loggedBossMaxHp } from '../engine/pve/crusadeReplay.js';
+import { crusadeBossEntity } from '../engine/pve/crusade.js';
 import { dungeonMobs, raidMobs, dungeonSteps, DUNGEON_IDS } from '../engine/pve/enemies.js';
 import { FORTRESS_BOSS_GROUPS } from '../engine/pve/fortressBoss.js';
 import { FORTRESS_BOSSES, RAIDS, raidById } from '../game/fortress.js';
-import { CLASSIC_DUNGEONS } from '../game/pveContent.js';
+import { CLASSIC_DUNGEONS, CRUSADE_HELL_BOSSES } from '../game/pveContent.js';
 import { WORLD_BOSS_AFFINITIES } from '../game/worldBoss.js';
 
 /** The fights a log can be checked for, in the order the picker lists them. */
@@ -23,6 +27,8 @@ export const FIGHT_KINDS = Object.freeze([
   { id: 'raid', label: 'Village Raid' },
   { id: 'worldBoss', label: 'World Boss' },
   { id: 'fortressBoss', label: 'Fortress Boss' },
+  { id: 'celestial', label: 'Celestial Trial' },
+  { id: 'crusade', label: 'Hell Crusade (solo)' },
 ]);
 const KIND_IDS = FIGHT_KINDS.map((k) => k.id);
 export const fightKindLabel = (id) => FIGHT_KINDS.find((k) => k.id === id)?.label ?? '';
@@ -43,6 +49,9 @@ export const STEP_OPTIONS = Object.freeze(numbered(dungeonSteps(DUNGEON_IDS[0]).
 export const AFFINITY_OPTIONS = Object.freeze(Object.values(WORLD_BOSS_AFFINITIES).map((a) => ({ value: a.id, label: a.name })));
 export const FORTRESS_OPTIONS = Object.freeze(FORTRESS_BOSS_GROUPS.map((g) => ({ value: g, label: FORTRESS_BOSSES[g]?.name ? `${FORTRESS_BOSSES[g].name} (${g})` : g })));
 
+/** The rows of a Celestial Trial response, or null. */
+const celestialTicks = (parsed) => (isObj(parsed.celestialResult) && Array.isArray(parsed.celestialResult.ticks) ? parsed.celestialResult.ticks : null);
+
 /** The rows of a `{result: {ticks}}` or `{ticks}` response, or null. */
 const tickRows = (parsed) => {
   const rows = (isObj(parsed.result) ? parsed.result : parsed).ticks;
@@ -54,10 +63,14 @@ const tickRows = (parsed) => {
  * A dungeon and a raid share one shape. Only a raid's rows go back to an earlier mob, because its other
  * mobs swing while the first is fought (Game/combat-pve.md §21.1); a raid log that never does reads as
  * a dungeon, which is why the Verify tab lets the user change the fight.
- * @returns {'arena'|'dungeon'|'raid'|'worldBoss'|'fortressBoss'|null}
+ * @returns {'arena'|'dungeon'|'raid'|'worldBoss'|'fortressBoss'|'celestial'|'crusade'|null}
  */
 export function detectFightKind(parsed) {
   if (!isObj(parsed)) return null;
+  // a finished Celestial Trial (`GET /crusade/<id>`): the fight is under `celestialResult`; a lobby has none
+  if (celestialTicks(parsed)) return 'celestial';
+  // a Hell Crusade (`POST /crusade/solo`): one fight per boss under `result.bossResults`
+  if (crusadeResultOf(parsed)) return 'crusade';
   const log = parsed.combatLog;
   // The Fortress sends its rows as they are; the World Boss sends them packed as `{v, types, ticks}`
   // (Game/combat-pve.md §17), which engine/pve/worldBossReplay.js decodes.
@@ -80,6 +93,8 @@ export function detectFightKind(parsed) {
 export function fightLogEvents(parsed) {
   if (!isObj(parsed)) return 0;
   // an array passes through the decoder unchanged, so this counts the Fortress's rows too
+  if (celestialTicks(parsed)) return celestialTicks(parsed).length;
+  if (crusadeResultOf(parsed)) return crusadeRows(crusadeResultOf(parsed)).length;
   if (parsed.combatLog !== undefined) return decodeWorldBossLog(parsed.combatLog)?.length ?? 0;
   return tickRows(parsed)?.length ?? 0;
 }
@@ -89,6 +104,8 @@ export function fortressGroupOf(parsed) {
   const name = isObj(parsed) ? parsed.bossName : null;
   return (typeof name === 'string' && FORTRESS_BOSS_GROUPS.find((g) => FORTRESS_BOSSES[g]?.name === name)) || null;
 }
+
+const DIFFICULTY_NAMES = { NORMAL: 'Normal', HARD: 'Hard', MYTHIC: 'Mythic' };
 
 /**
  * What the check was held against, in words, for the report's heading.
@@ -113,7 +130,181 @@ export function describeFight(kind, target = {}) {
     const b = FORTRESS_BOSSES[target.group];
     return b ? `Fortress Boss: ${b.name ?? target.group}` : 'Fortress Boss';
   }
+  if (kind === 'celestial') {
+    const d = DIFFICULTY_NAMES[target.difficulty];
+    return `Celestial Trial${d ? ` (${d})` : ''}${target.member ? `, as ${target.member}` : ''}`;
+  }
+  if (kind === 'crusade') {
+    const d = DIFFICULTY_NAMES[target.difficulty];
+    return `Hell Crusade (solo${d ? `, ${d}${target.mythicPlus > 0 ? `+${target.mythicPlus}` : ''}` : ''})`;
+  }
   return fightKindLabel(kind);
+}
+
+/**
+ * What a Hell Crusade response says about itself: `{difficulty, mythicPlus, seats}` (the difficulty is read
+ * from the first boss's HP, the response does not name it); nulls when it is not a Crusade.
+ */
+export function crusadeRunOf(parsed) {
+  const res = isObj(parsed) ? crusadeResultOf(parsed) : null;
+  if (!res) return { difficulty: null, mythicPlus: 0, seats: 0 };
+  const mythicPlus = Number.isInteger(parsed.mythicPlusLevel) && parsed.mythicPlusLevel > 0 ? parsed.mythicPlusLevel : 0;
+  const seats = crusadeSeats(res).length;
+  return { difficulty: crusadeDifficultyOf(res, { playerCount: Math.max(1, seats), mythicPlus }), mythicPlus, seats };
+}
+
+/**
+ * Which party member of a Celestial response the user is: the participant with the character's name,
+ * else the first. `{index, name, difficulty}`; nulls when the response is not a Celestial fight.
+ */
+export function celestialSeatOf(parsed, characterName = null) {
+  if (!isObj(parsed) || !celestialTicks(parsed)) return { index: null, name: null, difficulty: null };
+  const list = Array.isArray(parsed.participants) ? parsed.participants : [];
+  const want = String(characterName ?? '').trim().toLowerCase();
+  const hit = want ? list.findIndex((p) => String(p?.playerName ?? '').trim().toLowerCase() === want) : -1;
+  const index = hit >= 0 ? hit : 0;
+  return { index, name: typeof list[index]?.playerName === 'string' ? list[index].playerName : null, difficulty: typeof parsed.difficulty === 'string' ? parsed.difficulty : null };
+}
+
+/**
+ * The other members of a Celestial response: `[{index, playerId, name}]` (empty for a solo run or another
+ * kind of response). A saved opponent imported from that player (`imported.playerId`) gives the build to
+ * check their rows with.
+ */
+export function celestialPartnersOf(parsed, characterName = null) {
+  const seat = celestialSeatOf(parsed, characterName);
+  if (seat.index == null) return [];
+  return (Array.isArray(parsed.participants) ? parsed.participants : [])
+    .map((p, index) => ({ index, playerId: typeof p?.playerId === 'string' ? p.playerId : null, name: typeof p?.playerName === 'string' ? p.playerName : null }))
+    .filter((p) => p.index !== seat.index);
+}
+
+const rule = (name, checked, failed, note) => ({ rule: name, status: checked === 0 ? 'skipped' : failed > 0 ? 'fail' : 'pass', checked, failed, ...(note ? { note } : {}) });
+
+/**
+ * The Celestial Trial report. Enemy HP is checked from the log alone. With the user's Fighter, their own
+ * rows are replayed (engine/pve/celestialReplay.js `celestialMemberCheck`): the rest of the party is not
+ * known, so boss HP, add HP and the others' deaths are taken from the log.
+ */
+function celestialReport(parsed, attacker, characterName, partners = []) {
+  const cr = parsed.celestialResult;
+  const { index, difficulty } = celestialSeatOf(parsed, characterName);
+  const mismatches = [];
+  const rules = [];
+  let checked = 0, failed = 0;
+  try {
+    const boss = celestialBossStats(cr.highestLevel, difficulty);
+    const add = celestialAddStats(cr.highestLevel, difficulty);
+    const cmp = (what, got, want, at) => {
+      checked += 1;
+      if (got === want) return;
+      failed += 1;
+      mismatches.push({ rule: 'Enemy HP', index: at, message: `${what}: the log has ${got}, the app ${want}` });
+    };
+    if (typeof cr.bossMaxHp === 'number') cmp('boss max HP', cr.bossMaxHp, boss.hp, 0);
+    for (const t of cr.ticks) if (t.type === 'add_spawn' && typeof t.addMaxHp === 'number') cmp(`add ${t.addId} max HP`, t.addMaxHp, add.hp, t.timestamp);
+    rules.push(rule('Enemy HP', checked, failed, `Boss and add HP for level ${cr.highestLevel}.`));
+  } catch {
+    rules.push(rule('Enemy HP', 0, 0, 'The app has no enemy table for this difficulty.'));
+  }
+  // one seat's three rules: `who` is 'Your' or the partner's name, `fighter` null leaves them skipped
+  const seat = (who, fighter, at, notes, missing) => {
+    const names = [`${who} events`, `${who} damage`, `${who} HP`];
+    const skipAll = (note) => { for (const n of names) rules.push(rule(n, 0, 0, note)); };
+    if (!fighter) return skipAll(missing);
+    if (difficulty !== 'NORMAL' && difficulty !== 'HARD') return skipAll('Mythic is not simulated: the server applies rules the app does not have.');
+    const r = celestialMemberCheck(parsed, { fighter, index: at, difficulty, tactics: parsed.celestialTactics ?? undefined, maxMismatches: 40 });
+    if (r.skipped) return skipAll(`Not checked: ${r.reason}.`);
+    rules.push(rule(names[0], r.events.logged + r.events.extra, r.events.missing + r.events.extra, notes.events));
+    rules.push(rule(names[1], r.damage.checked, r.damage.failed, r.spellCrits ? `${r.spellCrits} spell and DoT crits are not compared: the log shows a crit only after the roll.` : ''));
+    rules.push(rule(names[2], r.hp.checked, r.hp.failed, notes.hp));
+    const RULE = { missing: names[0], extra: names[0], damage: names[1], hp: names[2] };
+    for (const m of r.mismatches) {
+      const what = `${m.type}${m.addId > 0 ? ` (add ${m.addId})` : ''}`;
+      mismatches.push({
+        rule: RULE[m.kind], index: m.timestamp,
+        message: m.kind === 'missing' ? `${what}: in the log, not produced by the app` : m.kind === 'extra' ? `${what}: produced by the app, not in the log`
+          : `${what}: the log has ${m.expected}, the app ${m.actual}`,
+      });
+    }
+    return null;
+  };
+  seat('Your', attacker, index, {
+    events: 'Each of your rows comes at the same tick, and the app adds none. Stuns, blinds and kills are left out: the rest of the party decides them.',
+    hp: 'Your HP after each of your rows.',
+  }, 'Needs one of your presets.');
+  // a partner whose build is saved (an opponent imported from that player) is checked from their own seat
+  for (const p of partners) {
+    if (!p?.fighter || !Number.isInteger(p.index) || p.index === index) continue;
+    const who = `${p.name || 'Partner'}'s`;
+    seat(who, p.fighter, p.index, {
+      events: `From ${p.name || 'the partner'}'s saved Rankings profile, which has their stats, sigils and glyphs but no talents: differences here can come from that.`,
+      hp: 'Their HP after each of their rows.',
+    }, '');
+  }
+  const totalMismatches = rules.reduce((n, r) => n + r.failed, 0);
+  return { ok: totalMismatches === 0, mismatches, rules, totalMismatches };
+}
+
+/**
+ * The Hell Crusade report (engine/pve/crusadeReplay.js). The bosses' HP is checked from the log alone.
+ * With the user's Fighter the whole run is replayed, the rolls taken from the log, and every row compared.
+ * Only a solo run: a party's other members are not known.
+ */
+function crusadeReport(parsed, attacker) {
+  const res = crusadeResultOf(parsed);
+  const { difficulty, mythicPlus, seats } = crusadeRunOf(parsed);
+  const mismatches = [];
+  const rules = [];
+  const REPLAY = ['Fights', 'Events', 'Damage', 'Boss HP', 'Your HP', 'Minion HP'];
+  const skipAll = (note) => { for (const n of REPLAY) rules.push(rule(n, 0, 0, note)); };
+  const done = () => {
+    const totalMismatches = rules.reduce((n, r) => n + r.failed, 0);
+    return { ok: totalMismatches === 0, mismatches, rules, totalMismatches };
+  };
+  if (!difficulty) {
+    rules.push(rule('Enemy HP', 0, 0, 'The bosses\' HP fits no single difficulty of the app\'s boss table.'));
+    skipAll('Needs the difficulty.');
+    return done();
+  }
+  let checked = 0, failed = 0;
+  res.bossResults.forEach((b, k) => {
+    const boss = CRUSADE_HELL_BOSSES[b.bossIndex ?? k];
+    if (!boss) return;
+    const got = loggedBossMaxHp(b.ticks);
+    if (got == null) return; // killed by its first row: the log does not show its max HP
+    const want = crusadeBossEntity(boss, Math.max(1, seats), difficulty, mythicPlus).maxHp;
+    checked += 1;
+    if (got === want) return;
+    failed += 1;
+    mismatches.push({ rule: 'Enemy HP', index: b.ticks?.[0]?.timestamp ?? 0, message: `boss ${k + 1} max HP: the log has ${got}, the app ${want}` });
+  });
+  rules.push(rule('Enemy HP', checked, failed, `The three bosses' HP on ${DIFFICULTY_NAMES[difficulty]}${mythicPlus > 0 ? `+${mythicPlus}` : ''} (read from the bosses' HP: the log does not name the difficulty).`));
+  if (seats !== 1) {
+    skipAll('Only a solo run is checked: the other members\' builds are not known.');
+    return done();
+  }
+  if (!attacker) {
+    skipAll('Needs one of your presets.');
+    return done();
+  }
+  const r = crusadeReplay(res, { party: [attacker], difficulty, mythicPlus, maxMismatches: 40 });
+  rules.push(rule(REPLAY[0], r.bosses.checked, r.bosses.failed, 'Each boss: its HP, whether it died and how long the fight took.'));
+  rules.push(rule(REPLAY[1], r.events.logged + r.events.extra, r.events.missing + r.events.extra, 'Every row comes at the same tick, and the app adds none. Crits, blocks, blinds and stuns are taken from the log.'));
+  rules.push(rule(REPLAY[2], r.damage.checked, r.damage.failed));
+  rules.push(rule(REPLAY[3], r.bossHp.checked, r.bossHp.failed));
+  rules.push(rule(REPLAY[4], r.hp.checked, r.hp.failed, 'Your HP after every row.'));
+  if (r.minionHp.checked > 0) rules.push(rule(REPLAY[5], r.minionHp.checked, r.minionHp.failed, 'Your minion\'s HP after every row.'));
+  const RULE = { boss: REPLAY[0], bossMaxHp: REPLAY[0], outcome: REPLAY[0], duration: REPLAY[0], missing: REPLAY[1], extra: REPLAY[1], damage: REPLAY[2], bossHp: REPLAY[3] };
+  for (const m of r.mismatches) {
+    const where = `boss ${m.boss + 1}`;
+    mismatches.push({
+      rule: RULE[m.kind] ?? (m.kind.startsWith('minionHp') ? REPLAY[5] : REPLAY[4]), index: m.timestamp ?? 0,
+      message: m.kind === 'missing' ? `${where}, ${m.type}: in the log, not produced by the app` : m.kind === 'extra' ? `${where}, ${m.type}: produced by the app, not in the log`
+        : `${where}, ${m.type ?? m.kind}: the log has ${m.expected}, the app ${m.actual}`,
+    });
+  }
+  return done();
 }
 
 /**
@@ -124,11 +315,14 @@ export function describeFight(kind, target = {}) {
  * @param {Object|null} [o.attacker]  arena: the duel attacker (features/duel.js `arrange`); every other
  *   kind: a Fighter (build/fighter.js `buildFighter`). Null leaves the sheet rules skipped.
  * @param {Object|null} [o.defender]  arena only
- * @param {{dungeon?: string, raid?: string, step?: number, affinity?: string, group?: string}} [o.target]
+ * @param {{dungeon?: string, raid?: string, step?: number, affinity?: string, group?: string, member?: string}} [o.target]
+ *   (`member`: Celestial, the character's name, which picks its seat in the party)
  *   what was fought; a part left out leaves the rules that need it skipped
+ * @param {Array<{index: number, name: string|null, fighter: Object}>} [o.partners]  Celestial: other members whose
+ *   build is known (celestialPartnersOf gives the seats); each is checked from their own seat
  * @returns {{ok: boolean, mismatches: Array<Object>, rules: Array<Object>, totalMismatches: number}}
  */
-export function verifyFightLog(parsed, { kind, attacker = null, defender = null, target = {} } = {}) {
+export function verifyFightLog(parsed, { kind, attacker = null, defender = null, target = {}, partners = [] } = {}) {
   switch (kind) {
     case 'arena':
       return replayCheck(parsed, attacker && defender ? { attacker, defender } : {});
@@ -140,6 +334,12 @@ export function verifyFightLog(parsed, { kind, attacker = null, defender = null,
       return worldBossReplayCheck(parsed, { attacker, affinity: target.affinity || null });
     case 'fortressBoss':
       return fortressReplayCheck(parsed, { attacker, group: target.group || null });
+    case 'celestial':
+      if (!celestialTicks(parsed)) throw new Error('this is not a finished Celestial Trial');
+      return celestialReport(parsed, attacker, target.member ?? null, Array.isArray(partners) ? partners : []);
+    case 'crusade':
+      if (!crusadeResultOf(parsed)) throw new Error('this is not a Hell Crusade result');
+      return crusadeReport(parsed, attacker);
     default:
       throw new Error(`unknown fight '${kind}'`);
   }

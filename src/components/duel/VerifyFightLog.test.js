@@ -13,6 +13,7 @@ import { gameProfileToCharacter } from '../../lib/model/gameProfile.js';
 import { buildFighter } from '../../lib/build/fighter.js';
 import { simulateWorldBoss, worldBossResponseOf } from '../../lib/engine/pve/worldBossReplay.js';
 import { laneRng } from '../../lib/engine/rng.js';
+import { simulateCrusade } from '../../lib/engine/pve/crusade.js';
 
 let view;
 afterEach(() => view?.done());
@@ -36,7 +37,7 @@ const text = (id) => view.q(`[data-testid="${id}"]`)?.textContent.replace(/\s+/g
 
 it('with no log it lists the fights, says why Campaign is not one, and cannot check', () => {
   view = setup(VerifyFightLog);
-  expect([...select('Fight').options].map((o) => o.textContent)).toEqual(['Arena duel', 'Dungeon', 'Village Raid', 'World Boss', 'Fortress Boss']);
+  expect([...select('Fight').options].map((o) => o.textContent)).toEqual(['Arena duel', 'Dungeon', 'Village Raid', 'World Boss', 'Fortress Boss', 'Celestial Trial', 'Hell Crusade (solo)']);
   expect(text('campaign-note')).toMatch(/Campaign is not listed/);
   expect(view.qa('button').find((b) => /Check log again/.test(b.textContent)).disabled).toBe(true);
   expect(text('replay-rules')).toBeNull();
@@ -114,4 +115,24 @@ it('picking another fight than the log shows says what the log looks like', () =
   expect(view.q('[data-testid="verify-setup"]').textContent).toContain('The log looks like Dungeon.');
   expect(select('Village Raid')).not.toBeNull();
   expect(select('Dungeon')).toBeNull();
+});
+
+it('a solo Hell Crusade: read from the log and replayed with the active preset at once', () => {
+  const character = characterOf(sentinel);
+  const r = simulateCrusade({ party: [buildFighter(character, character.activePresetId)], difficulty: 'NORMAL', rng: laneRng(4), log: true });
+  open({
+    result: {
+      success: r.success, totalDuration: r.totalDuration, playerMaxHps: [r.playerMaxHps[0], 0, 0], enchantStoneDrops: [],
+      bossResults: r.bossResults.map((b, k) => ({ bossIndex: k, success: b.success, ticks: b.ticks, totalDuration: b.totalDuration })),
+    },
+    realm: 'BASE', mythicPlusLevel: 0,
+  }, { character });
+  expect(select('Fight').value).toBe('crusade');
+  // nothing to pick: the difficulty comes from the first boss's HP, and the preset is used straight away
+  expect(view.q('[data-testid="verify-setup"] input[type="checkbox"]').checked).toBe(true);
+  expect(text('replay-checked')).toMatch(/^Checked as Hell Crusade \(solo, Normal\), against /);
+  expect(text('replay-verdict')).toBe('No rule failed');
+  expect(text('replay-skipped')).toBeNull();
+  expect(view.q('[data-testid="replay-check"] [role="status"]').textContent).toContain('replays the whole run with your preset');
+  expect([...view.qa('[data-testid="replay-rules"] tbody th')].map((x) => x.textContent.trim())).toEqual(['Enemy HP', 'Fights', 'Events', 'Damage', 'Boss HP', 'Your HP']);
 });

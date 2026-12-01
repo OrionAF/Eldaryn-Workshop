@@ -2,7 +2,7 @@
   /**
    * VerifyFightLog.svelte - the Verify tab (ia.md §3.4, §5.19): an exported server fight response
    * checked against the engine's rules for that fight (features/verifyLog.js: arena, dungeon, Village
-   * Raid, World Boss, Fortress Boss). The server's dice are not ours, so only what does not depend on
+   * Raid, World Boss, Fortress Boss, Celestial Trial, solo Hell Crusade). The server's dice are not ours, so only what does not depend on
    * them is compared exactly. Each rule reports pass, fail or skipped; a skipped rule compared nothing,
    * and the report says so rather than counting it as a pass.
    *
@@ -11,9 +11,10 @@
    */
   import {
     FIGHT_KINDS, DUNGEON_OPTIONS, RAID_OPTIONS, STEP_OPTIONS, AFFINITY_OPTIONS, FORTRESS_OPTIONS,
-    detectFightKind, verifyFightLog, describeFight, fightKindLabel, fortressGroupOf, isPveKind,
+    detectFightKind, verifyFightLog, describeFight, fightKindLabel, fortressGroupOf, isPveKind, celestialSeatOf, celestialPartnersOf, crusadeRunOf,
   } from '../../lib/features/verifyLog.js';
   import { buildFighter } from '../../lib/build/fighter.js';
+  import { opponentFighter, missingStats } from '../../lib/features/duel.js';
   import Panel from '../ui/Panel.svelte';
   import ImportPointer from '../import/ImportPointer.svelte';
   import Checkbox from '../ui/Checkbox.svelte';
@@ -36,6 +37,7 @@
   let target = $state({ dungeon: '', raid: '', step: '', affinity: '', group: '' });
   let report = $state(null);
   let checkedAs = $state(''); // what the shown report was held against
+  let partnerNames = $state([]); // Celestial: the partners whose saved build was checked
   let error = $state('');
 
   const STATUS = { pass: ['✓', 'Pass'], fail: ['✕', 'Fail'], skipped: ['–', 'Skipped'] };
@@ -73,12 +75,28 @@
       kind = detected ?? 'arena';
       const group = fortressGroupOf(parsed);
       if (group) target.group = group;
+      // a Celestial log is about the user's own rows: check it against their preset straight away
+      // (a solo Crusade too: the whole run is replayed with the preset)
+      if ((kind === 'celestial' || kind === 'crusade') && presets.length) useFighters = true;
     }
     try {
-      const picked = { dungeon: target.dungeon, raid: target.raid, step: Number(target.step) || 0, affinity: target.affinity, group: target.group };
+      const seat = kind === 'celestial' ? celestialSeatOf(parsed, character?.name) : null;
+      const run = kind === 'crusade' ? crusadeRunOf(parsed) : null;
+      const picked = {
+        dungeon: target.dungeon, raid: target.raid, step: Number(target.step) || 0, affinity: target.affinity, group: target.group,
+        ...(seat ? { member: seat.name ?? undefined, difficulty: seat.difficulty ?? undefined } : {}),
+        ...(run ? { difficulty: run.difficulty ?? undefined, mythicPlus: run.mythicPlus } : {}),
+      };
       const against = useFighters && canUseFighters;
       const sides = !against ? {} : pve ? { attacker: buildFighter(character, preset.id) } : { attacker: fighters.attacker, defender: fighters.defender };
-      report = verifyFightLog(parsed, { kind, target: picked, ...sides });
+      // Celestial: a partner saved as an opponent (imported from that player's Rankings profile) is checked too
+      const partners = kind !== 'celestial' ? [] : celestialPartnersOf(parsed, character?.name).map((p) => {
+        const o = p.playerId ? (character?.opponents ?? []).find((x) => x.imported?.playerId === p.playerId) : null;
+        const fighter = o ? opponentFighter(o) : null;
+        return fighter && missingStats(fighter).length === 0 ? { index: p.index, name: p.name ?? o.name, fighter } : null;
+      }).filter(Boolean);
+      partnerNames = partners.map((p) => p.name);
+      report = verifyFightLog(parsed, { kind, target: picked, partners, ...sides });
       checkedAs = `${describeFight(kind, picked)}${against ? `, against ${pve ? preset.name : fighters.label}` : ''}`;
     } catch (e) {
       error = `Could not check this log: ${e.message}`;
@@ -150,6 +168,18 @@
         <Banner variant="estimate">
           The game server runs the World Boss fight and not all of its rules are known. Where a rule's note says it used the app's model, a
           failure means the app's estimate differs from this log.
+        </Banner>
+      {/if}
+      {#if kind === 'celestial'}
+        <Banner variant="estimate">
+          The game server runs the Celestial Trial, and each member is checked from their own seat: boss HP, add HP and the other member's
+          fate are taken from the log. {partnerNames.length ? `${partnerNames.join(' and ')} is checked from the saved opponent of that name.` : 'Your partner is not checked: the app has no saved opponent imported from that player.'}
+        </Banner>
+      {/if}
+      {#if kind === 'crusade'}
+        <Banner variant="estimate">
+          The game server runs the Crusade. The app replays the whole run with your preset, taking each crit, block, blind and stun from
+          the log, and compares every row. Use the preset as it was in that run: a mount, gear or talent changed since shows up as differences.
         </Banner>
       {/if}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (a scrollable region must be keyboard reachable) -->
