@@ -412,6 +412,8 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
   while (alive.some(Boolean)) {
     finishMinionTick();
     elapsed += dtMs;
+    // a replay's scripted rng answers from the log's rows at this tick (crusadeReplay.js)
+    if (o.onTick) o.onTick(elapsed);
     if (elapsed > limit) break;
     tickEvents.length = 0;
     const logFrom = ticks.length;
@@ -923,7 +925,7 @@ export function simulateCrusade(o) {
     // every runtime's target side (Sunder / Siegebreaker) resets per boss; Bulwark / Elusive carry (L2238162-2238180)
     for (const st of party.stacks) st?.resetTarget();
     const windowMs = openingSummonWindowMs(s.minions.map((m, i) => (m && s.alive[i] && !m.alive ? m : null)));
-    const r = simulateBossFight(b, boss, s, { dtMs, elapsed, limit, party, focus, log }, rng);
+    const r = simulateBossFight(b, boss, s, { dtMs, elapsed, limit, party, focus, log, onTick: o.onTick }, rng);
     bossResults.push({ ...r, bossMaxHp: boss.maxHp, bossHpLeft: boss.hp, hpLeft: s.hps.slice() });
     elapsed += r.totalDuration;
     limit += windowMs;
