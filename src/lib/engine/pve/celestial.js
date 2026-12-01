@@ -223,7 +223,8 @@ export function defaultTankIndex(fighters) {
  * @property {Object} [rolls]  overrides celestialRolls(rng)
  * @property {boolean} [log=false]  keep the event log (server tick shape)
  * @property {{overloadEnd?: 'belowThreshold'|'never', overloadJudgment?: boolean}} [rules]
- * @property {(ts: number, state: Object) => void} [afterTick]  replay hook: may overwrite state
+ * @property {(ts: number, state: Object) => void} [afterTick]  replay hook: may overwrite state; a boss HP of 0 set here ends the fight
+ * @property {(ts: number, index: number, state: Object) => void} [beforeMember]  replay hook, before each living member's turn
  */
 
 /** Holds that `getCelestialMaxHoldCount` allows (L1159404-1159450). */
@@ -301,7 +302,7 @@ export function simulateCelestial(o) {
   const log = o.log === true;
   const overloadEndsBelow = (o.rules?.overloadEnd ?? 'belowThreshold') === 'belowThreshold';
   const overloadJudgment = o.rules?.overloadJudgment ?? true;
-  const { afterTick = null } = o;
+  const { afterTick = null, beforeMember = null } = o;
 
   const S = diff.spells;
   const HB = S.HALO_BREACH;
@@ -620,6 +621,11 @@ export function simulateCelestial(o) {
     emit({ type: kind === 'boss' ? 'boss_attack' : kind === 'judgment' ? 'judgment_strike' : 'add_attack', damage: dmg, playerIndex: t.i, addId });
   };
 
+  // the replay hooks may overwrite the shared state from a log (celestialReplay.js): boss HP, a member's
+  // HP or death, an add's HP, and an add another member killed
+  const hookState = (afterTick || beforeMember)
+    ? { members: M, adds, killAdd, get bossHp() { return bossHp; }, set bossHp(v) { bossHp = v; } } : null;
+
   while (ts < limitMs) {
     ts += CELESTIAL_TICK_MS;
     tickFrom = ticks.length;
@@ -661,6 +667,7 @@ export function simulateCelestial(o) {
     // 2. each member in party order: regen pulse, spell pass, auto-attack
     for (const m of M) {
       if (m.dead) continue;
+      if (beforeMember) beforeMember(ts, m.i, hookState);
       // 2a. regen: sheet max HP, Burden-drained, while below the cap
       if (ts % REGEN_GRID_MS === 0 && m.player.hpRegen > 0) {
         const cap = capOf(m);
@@ -904,7 +911,10 @@ export function simulateCelestial(o) {
       }
     }
     stampTick();
-    if (afterTick) afterTick(ts, { members: M, adds, get bossHp() { return bossHp; }, set bossHp(v) { bossHp = v; } });
+    if (afterTick) {
+      afterTick(ts, hookState);
+      if (bossHp <= 0) return bossDead();
+    }
 
     if (M.every((m) => m.dead)) return result(false, false);
   }

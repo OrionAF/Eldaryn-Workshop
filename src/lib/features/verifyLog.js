@@ -10,6 +10,8 @@ import { replayCheck } from '../engine/pvp/replayCheck.js';
 import { dungeonReplayCheck } from '../engine/pve/dungeonReplay.js';
 import { fortressReplayCheck } from '../engine/pve/fortressReplay.js';
 import { worldBossReplayCheck, decodeWorldBossLog } from '../engine/pve/worldBossReplay.js';
+import { celestialMemberCheck } from '../engine/pve/celestialReplay.js';
+import { celestialBossStats, celestialAddStats } from '../engine/pve/celestial.js';
 import { dungeonMobs, raidMobs, dungeonSteps, DUNGEON_IDS } from '../engine/pve/enemies.js';
 import { FORTRESS_BOSS_GROUPS } from '../engine/pve/fortressBoss.js';
 import { FORTRESS_BOSSES, RAIDS, raidById } from '../game/fortress.js';
@@ -23,6 +25,7 @@ export const FIGHT_KINDS = Object.freeze([
   { id: 'raid', label: 'Village Raid' },
   { id: 'worldBoss', label: 'World Boss' },
   { id: 'fortressBoss', label: 'Fortress Boss' },
+  { id: 'celestial', label: 'Celestial Trial' },
 ]);
 const KIND_IDS = FIGHT_KINDS.map((k) => k.id);
 export const fightKindLabel = (id) => FIGHT_KINDS.find((k) => k.id === id)?.label ?? '';
@@ -43,6 +46,9 @@ export const STEP_OPTIONS = Object.freeze(numbered(dungeonSteps(DUNGEON_IDS[0]).
 export const AFFINITY_OPTIONS = Object.freeze(Object.values(WORLD_BOSS_AFFINITIES).map((a) => ({ value: a.id, label: a.name })));
 export const FORTRESS_OPTIONS = Object.freeze(FORTRESS_BOSS_GROUPS.map((g) => ({ value: g, label: FORTRESS_BOSSES[g]?.name ? `${FORTRESS_BOSSES[g].name} (${g})` : g })));
 
+/** The rows of a Celestial Trial response, or null. */
+const celestialTicks = (parsed) => (isObj(parsed.celestialResult) && Array.isArray(parsed.celestialResult.ticks) ? parsed.celestialResult.ticks : null);
+
 /** The rows of a `{result: {ticks}}` or `{ticks}` response, or null. */
 const tickRows = (parsed) => {
   const rows = (isObj(parsed.result) ? parsed.result : parsed).ticks;
@@ -54,10 +60,12 @@ const tickRows = (parsed) => {
  * A dungeon and a raid share one shape. Only a raid's rows go back to an earlier mob, because its other
  * mobs swing while the first is fought (Game/combat-pve.md §21.1); a raid log that never does reads as
  * a dungeon, which is why the Verify tab lets the user change the fight.
- * @returns {'arena'|'dungeon'|'raid'|'worldBoss'|'fortressBoss'|null}
+ * @returns {'arena'|'dungeon'|'raid'|'worldBoss'|'fortressBoss'|'celestial'|null}
  */
 export function detectFightKind(parsed) {
   if (!isObj(parsed)) return null;
+  // a finished Celestial Trial (`GET /crusade/<id>`): the fight is under `celestialResult`; a lobby has none
+  if (celestialTicks(parsed)) return 'celestial';
   const log = parsed.combatLog;
   // The Fortress sends its rows as they are; the World Boss sends them packed as `{v, types, ticks}`
   // (Game/combat-pve.md §17), which engine/pve/worldBossReplay.js decodes.
@@ -80,6 +88,7 @@ export function detectFightKind(parsed) {
 export function fightLogEvents(parsed) {
   if (!isObj(parsed)) return 0;
   // an array passes through the decoder unchanged, so this counts the Fortress's rows too
+  if (celestialTicks(parsed)) return celestialTicks(parsed).length;
   if (parsed.combatLog !== undefined) return decodeWorldBossLog(parsed.combatLog)?.length ?? 0;
   return tickRows(parsed)?.length ?? 0;
 }
@@ -113,7 +122,78 @@ export function describeFight(kind, target = {}) {
     const b = FORTRESS_BOSSES[target.group];
     return b ? `Fortress Boss: ${b.name ?? target.group}` : 'Fortress Boss';
   }
+  if (kind === 'celestial') {
+    const d = { NORMAL: 'Normal', HARD: 'Hard', MYTHIC: 'Mythic' }[target.difficulty];
+    return `Celestial Trial${d ? ` (${d})` : ''}${target.member ? `, as ${target.member}` : ''}`;
+  }
   return fightKindLabel(kind);
+}
+
+/**
+ * Which party member of a Celestial response the user is: the participant with the character's name,
+ * else the first. `{index, name, difficulty}`; nulls when the response is not a Celestial fight.
+ */
+export function celestialSeatOf(parsed, characterName = null) {
+  if (!isObj(parsed) || !celestialTicks(parsed)) return { index: null, name: null, difficulty: null };
+  const list = Array.isArray(parsed.participants) ? parsed.participants : [];
+  const want = String(characterName ?? '').trim().toLowerCase();
+  const hit = want ? list.findIndex((p) => String(p?.playerName ?? '').trim().toLowerCase() === want) : -1;
+  const index = hit >= 0 ? hit : 0;
+  return { index, name: typeof list[index]?.playerName === 'string' ? list[index].playerName : null, difficulty: typeof parsed.difficulty === 'string' ? parsed.difficulty : null };
+}
+
+const rule = (name, checked, failed, note) => ({ rule: name, status: checked === 0 ? 'skipped' : failed > 0 ? 'fail' : 'pass', checked, failed, ...(note ? { note } : {}) });
+
+/**
+ * The Celestial Trial report. Enemy HP is checked from the log alone. With the user's Fighter, their own
+ * rows are replayed (engine/pve/celestialReplay.js `celestialMemberCheck`): the rest of the party is not
+ * known, so boss HP, add HP and the others' deaths are taken from the log.
+ */
+function celestialReport(parsed, attacker, characterName) {
+  const cr = parsed.celestialResult;
+  const { index, difficulty } = celestialSeatOf(parsed, characterName);
+  const mismatches = [];
+  const rules = [];
+  let checked = 0, failed = 0;
+  try {
+    const boss = celestialBossStats(cr.highestLevel, difficulty);
+    const add = celestialAddStats(cr.highestLevel, difficulty);
+    const cmp = (what, got, want, at) => {
+      checked += 1;
+      if (got === want) return;
+      failed += 1;
+      mismatches.push({ rule: 'Enemy HP', index: at, message: `${what}: the log has ${got}, the app ${want}` });
+    };
+    if (typeof cr.bossMaxHp === 'number') cmp('boss max HP', cr.bossMaxHp, boss.hp, 0);
+    for (const t of cr.ticks) if (t.type === 'add_spawn' && typeof t.addMaxHp === 'number') cmp(`add ${t.addId} max HP`, t.addMaxHp, add.hp, t.timestamp);
+    rules.push(rule('Enemy HP', checked, failed, `Boss and add HP for level ${cr.highestLevel}.`));
+  } catch {
+    rules.push(rule('Enemy HP', 0, 0, 'The app has no enemy table for this difficulty.'));
+  }
+  const names = ['Your events', 'Your damage', 'Your HP'];
+  const skipAll = (note) => { for (const n of names) rules.push(rule(n, 0, 0, note)); };
+  if (!attacker) skipAll('Needs one of your presets.');
+  else if (difficulty !== 'NORMAL' && difficulty !== 'HARD') skipAll('Mythic is not simulated: the server applies rules the app does not have.');
+  else {
+    const r = celestialMemberCheck(parsed, { fighter: attacker, index, difficulty, tactics: parsed.celestialTactics ?? undefined, maxMismatches: 40 });
+    if (r.skipped) skipAll(`Not checked: ${r.reason}.`);
+    else {
+      rules.push(rule('Your events', r.events.logged + r.events.extra, r.events.missing + r.events.extra, 'Each of your rows comes at the same tick, and the app adds none. Stuns, blinds and kills are left out: the rest of the party decides them.'));
+      rules.push(rule('Your damage', r.damage.checked, r.damage.failed, r.spellCrits ? `${r.spellCrits} spell and DoT crits are not compared: the log shows a crit only after the roll.` : ''));
+      rules.push(rule('Your HP', r.hp.checked, r.hp.failed, 'Your HP after each of your rows.'));
+      const RULE = { missing: 'Your events', extra: 'Your events', damage: 'Your damage', hp: 'Your HP' };
+      for (const m of r.mismatches) {
+        const what = `${m.type}${m.addId > 0 ? ` (add ${m.addId})` : ''}`;
+        mismatches.push({
+          rule: RULE[m.kind], index: m.timestamp,
+          message: m.kind === 'missing' ? `${what}: in the log, not produced by the app` : m.kind === 'extra' ? `${what}: produced by the app, not in the log`
+            : `${what}: the log has ${m.expected}, the app ${m.actual}`,
+        });
+      }
+    }
+  }
+  const totalMismatches = rules.reduce((n, r) => n + r.failed, 0);
+  return { ok: totalMismatches === 0, mismatches, rules, totalMismatches };
 }
 
 /**
@@ -124,7 +204,8 @@ export function describeFight(kind, target = {}) {
  * @param {Object|null} [o.attacker]  arena: the duel attacker (features/duel.js `arrange`); every other
  *   kind: a Fighter (build/fighter.js `buildFighter`). Null leaves the sheet rules skipped.
  * @param {Object|null} [o.defender]  arena only
- * @param {{dungeon?: string, raid?: string, step?: number, affinity?: string, group?: string}} [o.target]
+ * @param {{dungeon?: string, raid?: string, step?: number, affinity?: string, group?: string, member?: string}} [o.target]
+ *   (`member`: Celestial, the character's name, which picks its seat in the party)
  *   what was fought; a part left out leaves the rules that need it skipped
  * @returns {{ok: boolean, mismatches: Array<Object>, rules: Array<Object>, totalMismatches: number}}
  */
@@ -140,6 +221,9 @@ export function verifyFightLog(parsed, { kind, attacker = null, defender = null,
       return worldBossReplayCheck(parsed, { attacker, affinity: target.affinity || null });
     case 'fortressBoss':
       return fortressReplayCheck(parsed, { attacker, group: target.group || null });
+    case 'celestial':
+      if (!celestialTicks(parsed)) throw new Error('this is not a finished Celestial Trial');
+      return celestialReport(parsed, attacker, target.member ?? null);
     default:
       throw new Error(`unknown fight '${kind}'`);
   }

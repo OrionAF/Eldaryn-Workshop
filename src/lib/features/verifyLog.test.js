@@ -88,10 +88,10 @@ describe('describeFight', () => {
 });
 
 describe('verifyFightLog', () => {
-  it('lists the five fights, arena first, and the eight steps', () => {
-    expect(FIGHT_KINDS.map((k) => k.id)).toEqual(['arena', 'dungeon', 'raid', 'worldBoss', 'fortressBoss']);
+  it('lists the six fights, arena first, and the eight steps', () => {
+    expect(FIGHT_KINDS.map((k) => k.id)).toEqual(['arena', 'dungeon', 'raid', 'worldBoss', 'fortressBoss', 'celestial']);
     expect(STEP_OPTIONS.map((o) => o.value)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-    expect(FIGHT_KINDS.filter((k) => isPveKind(k.id)).map((k) => k.id)).toEqual(['dungeon', 'raid', 'worldBoss', 'fortressBoss']);
+    expect(FIGHT_KINDS.filter((k) => isPveKind(k.id)).map((k) => k.id)).toEqual(['dungeon', 'raid', 'worldBoss', 'fortressBoss', 'celestial']);
   });
 
   it('dungeon: the real run passes every rule with its sheet and step, and skips the sheet rules without them', () => {
