@@ -142,6 +142,19 @@ export function celestialSeatOf(parsed, characterName = null) {
   return { index, name: typeof list[index]?.playerName === 'string' ? list[index].playerName : null, difficulty: typeof parsed.difficulty === 'string' ? parsed.difficulty : null };
 }
 
+/**
+ * The other members of a Celestial response: `[{index, playerId, name}]` (empty for a solo run or another
+ * kind of response). A saved opponent imported from that player (`imported.playerId`) gives the build to
+ * check their rows with.
+ */
+export function celestialPartnersOf(parsed, characterName = null) {
+  const seat = celestialSeatOf(parsed, characterName);
+  if (seat.index == null) return [];
+  return (Array.isArray(parsed.participants) ? parsed.participants : [])
+    .map((p, index) => ({ index, playerId: typeof p?.playerId === 'string' ? p.playerId : null, name: typeof p?.playerName === 'string' ? p.playerName : null }))
+    .filter((p) => p.index !== seat.index);
+}
+
 const rule = (name, checked, failed, note) => ({ rule: name, status: checked === 0 ? 'skipped' : failed > 0 ? 'fail' : 'pass', checked, failed, ...(note ? { note } : {}) });
 
 /**
@@ -149,7 +162,7 @@ const rule = (name, checked, failed, note) => ({ rule: name, status: checked ===
  * rows are replayed (engine/pve/celestialReplay.js `celestialMemberCheck`): the rest of the party is not
  * known, so boss HP, add HP and the others' deaths are taken from the log.
  */
-function celestialReport(parsed, attacker, characterName) {
+function celestialReport(parsed, attacker, characterName, partners = []) {
   const cr = parsed.celestialResult;
   const { index, difficulty } = celestialSeatOf(parsed, characterName);
   const mismatches = [];
@@ -170,27 +183,40 @@ function celestialReport(parsed, attacker, characterName) {
   } catch {
     rules.push(rule('Enemy HP', 0, 0, 'The app has no enemy table for this difficulty.'));
   }
-  const names = ['Your events', 'Your damage', 'Your HP'];
-  const skipAll = (note) => { for (const n of names) rules.push(rule(n, 0, 0, note)); };
-  if (!attacker) skipAll('Needs one of your presets.');
-  else if (difficulty !== 'NORMAL' && difficulty !== 'HARD') skipAll('Mythic is not simulated: the server applies rules the app does not have.');
-  else {
-    const r = celestialMemberCheck(parsed, { fighter: attacker, index, difficulty, tactics: parsed.celestialTactics ?? undefined, maxMismatches: 40 });
-    if (r.skipped) skipAll(`Not checked: ${r.reason}.`);
-    else {
-      rules.push(rule('Your events', r.events.logged + r.events.extra, r.events.missing + r.events.extra, 'Each of your rows comes at the same tick, and the app adds none. Stuns, blinds and kills are left out: the rest of the party decides them.'));
-      rules.push(rule('Your damage', r.damage.checked, r.damage.failed, r.spellCrits ? `${r.spellCrits} spell and DoT crits are not compared: the log shows a crit only after the roll.` : ''));
-      rules.push(rule('Your HP', r.hp.checked, r.hp.failed, 'Your HP after each of your rows.'));
-      const RULE = { missing: 'Your events', extra: 'Your events', damage: 'Your damage', hp: 'Your HP' };
-      for (const m of r.mismatches) {
-        const what = `${m.type}${m.addId > 0 ? ` (add ${m.addId})` : ''}`;
-        mismatches.push({
-          rule: RULE[m.kind], index: m.timestamp,
-          message: m.kind === 'missing' ? `${what}: in the log, not produced by the app` : m.kind === 'extra' ? `${what}: produced by the app, not in the log`
-            : `${what}: the log has ${m.expected}, the app ${m.actual}`,
-        });
-      }
+  // one seat's three rules: `who` is 'Your' or the partner's name, `fighter` null leaves them skipped
+  const seat = (who, fighter, at, notes, missing) => {
+    const names = [`${who} events`, `${who} damage`, `${who} HP`];
+    const skipAll = (note) => { for (const n of names) rules.push(rule(n, 0, 0, note)); };
+    if (!fighter) return skipAll(missing);
+    if (difficulty !== 'NORMAL' && difficulty !== 'HARD') return skipAll('Mythic is not simulated: the server applies rules the app does not have.');
+    const r = celestialMemberCheck(parsed, { fighter, index: at, difficulty, tactics: parsed.celestialTactics ?? undefined, maxMismatches: 40 });
+    if (r.skipped) return skipAll(`Not checked: ${r.reason}.`);
+    rules.push(rule(names[0], r.events.logged + r.events.extra, r.events.missing + r.events.extra, notes.events));
+    rules.push(rule(names[1], r.damage.checked, r.damage.failed, r.spellCrits ? `${r.spellCrits} spell and DoT crits are not compared: the log shows a crit only after the roll.` : ''));
+    rules.push(rule(names[2], r.hp.checked, r.hp.failed, notes.hp));
+    const RULE = { missing: names[0], extra: names[0], damage: names[1], hp: names[2] };
+    for (const m of r.mismatches) {
+      const what = `${m.type}${m.addId > 0 ? ` (add ${m.addId})` : ''}`;
+      mismatches.push({
+        rule: RULE[m.kind], index: m.timestamp,
+        message: m.kind === 'missing' ? `${what}: in the log, not produced by the app` : m.kind === 'extra' ? `${what}: produced by the app, not in the log`
+          : `${what}: the log has ${m.expected}, the app ${m.actual}`,
+      });
     }
+    return null;
+  };
+  seat('Your', attacker, index, {
+    events: 'Each of your rows comes at the same tick, and the app adds none. Stuns, blinds and kills are left out: the rest of the party decides them.',
+    hp: 'Your HP after each of your rows.',
+  }, 'Needs one of your presets.');
+  // a partner whose build is saved (an opponent imported from that player) is checked from their own seat
+  for (const p of partners) {
+    if (!p?.fighter || !Number.isInteger(p.index) || p.index === index) continue;
+    const who = `${p.name || 'Partner'}'s`;
+    seat(who, p.fighter, p.index, {
+      events: `From ${p.name || 'the partner'}'s saved Rankings profile, which has their stats, sigils and glyphs but no talents: differences here can come from that.`,
+      hp: 'Their HP after each of their rows.',
+    }, '');
   }
   const totalMismatches = rules.reduce((n, r) => n + r.failed, 0);
   return { ok: totalMismatches === 0, mismatches, rules, totalMismatches };
@@ -207,9 +233,11 @@ function celestialReport(parsed, attacker, characterName) {
  * @param {{dungeon?: string, raid?: string, step?: number, affinity?: string, group?: string, member?: string}} [o.target]
  *   (`member`: Celestial, the character's name, which picks its seat in the party)
  *   what was fought; a part left out leaves the rules that need it skipped
+ * @param {Array<{index: number, name: string|null, fighter: Object}>} [o.partners]  Celestial: other members whose
+ *   build is known (celestialPartnersOf gives the seats); each is checked from their own seat
  * @returns {{ok: boolean, mismatches: Array<Object>, rules: Array<Object>, totalMismatches: number}}
  */
-export function verifyFightLog(parsed, { kind, attacker = null, defender = null, target = {} } = {}) {
+export function verifyFightLog(parsed, { kind, attacker = null, defender = null, target = {}, partners = [] } = {}) {
   switch (kind) {
     case 'arena':
       return replayCheck(parsed, attacker && defender ? { attacker, defender } : {});
@@ -223,7 +251,7 @@ export function verifyFightLog(parsed, { kind, attacker = null, defender = null,
       return fortressReplayCheck(parsed, { attacker, group: target.group || null });
     case 'celestial':
       if (!celestialTicks(parsed)) throw new Error('this is not a finished Celestial Trial');
-      return celestialReport(parsed, attacker, target.member ?? null);
+      return celestialReport(parsed, attacker, target.member ?? null, Array.isArray(partners) ? partners : []);
     default:
       throw new Error(`unknown fight '${kind}'`);
   }
