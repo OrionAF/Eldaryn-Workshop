@@ -18,6 +18,7 @@ import { dungeonMobs, raidMobs, dungeonSteps, DUNGEON_IDS } from '../engine/pve/
 import { FORTRESS_BOSS_GROUPS } from '../engine/pve/fortressBoss.js';
 import { FORTRESS_BOSSES, RAIDS, raidById } from '../game/fortress.js';
 import { CLASSIC_DUNGEONS, CRUSADE_HELL_BOSSES } from '../game/pveContent.js';
+import { presetDuelFighter, opponentFighter, missingStats, arrange } from './duel.js';
 import { WORLD_BOSS_AFFINITIES } from '../game/worldBoss.js';
 
 /** The fights a log can be checked for, in the order the picker lists them. */
@@ -305,6 +306,42 @@ function crusadeReport(parsed, attacker) {
     });
   }
   return done();
+}
+
+/**
+ * The saved opponent an Arena log was fought against, or null. The response does not name the opponent;
+ * a log from the live feed carries `opponentId` (the game id, added from the request), and an opponent
+ * imported from that player's Rankings profile has it as `imported.playerId`.
+ */
+export function arenaOpponentOf(parsed, opponents = []) {
+  const id = isObj(parsed) && typeof parsed.opponentId === 'string' ? parsed.opponentId : null;
+  return id ? (opponents ?? []).find((o) => o?.imported?.playerId === id) ?? null : null;
+}
+
+/**
+ * An Arena log checked against one opponent with each of the character's presets, best first: the game
+ * fights with the preset active there, which the log does not name and which need not be the one the Duel
+ * tab has picked. Fewest differences wins, then the most rules compared, then `prefer` (a preset id), then
+ * the character's active preset. Null when the opponent's sheet cannot fight.
+ * @param {Object} parsed
+ * @param {{character: Object, opponent: Object, prefer?: string|null}} o
+ * @returns {{presetId: string, report: Object, tried: Array<{presetId: string, differences: number, compared: number}>}|null}
+ */
+export function bestArenaCheck(parsed, { character, opponent, prefer = null }) {
+  const theirs = opponent ? opponentFighter(opponent) : null;
+  if (!theirs || missingStats(theirs).length) return null;
+  const tried = [];
+  for (const p of character?.presets ?? []) {
+    const mine = presetDuelFighter(character, p.id);
+    if (missingStats(mine).length) continue;
+    const sides = arrange(mine, theirs, 'attacker');
+    const report = replayCheck(parsed, { attacker: sides.attacker, defender: sides.defender });
+    tried.push({ presetId: p.id, report, differences: report.totalMismatches, compared: report.rules.filter((r) => r.status !== 'skipped').length });
+  }
+  if (!tried.length) return null;
+  const rank = (x) => (x.presetId === prefer ? 0 : x.presetId === character.activePresetId ? 1 : 2);
+  tried.sort((a, b) => a.differences - b.differences || b.compared - a.compared || rank(a) - rank(b));
+  return { presetId: tried[0].presetId, report: tried[0].report, tried: tried.map(({ presetId, differences, compared }) => ({ presetId, differences, compared })) };
 }
 
 /**

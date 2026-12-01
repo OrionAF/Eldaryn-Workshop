@@ -177,3 +177,34 @@ describe('Celestial Trial in Verify: a Necromancer tank and its demon', () => {
     expect(byRule(report)["Me's events"].status).toBe('pass');
   });
 });
+
+// A holder that dodges (server log 2026-12-01, a Sentinel holding on Normal): the boss's avoided swing is a
+// player_miss row, an add's is add_block. Both members carry a DoT, whose ticks are logged after every
+// member's turn with the boss's HP at the end of the tick.
+describe('Celestial Trial in Verify: a holder with miss chance, both members with a DoT', () => {
+  const bleed = [{ species: 'HEMORRHAGE', level: 3 }];
+  const dealer = { ...me, sigils: bleed };
+  const dodger = { ...mate, stats: sheet({ totalHp: 4e10, totalAttack: 9e6, totalBlockChance: 0, totalMissChance: 35, totalDamageReduction: 30 }), sigils: bleed };
+  const fight = response([dealer, dodger], ['Me', 'Dodger'], { difficulty: 'NORMAL', tactics: { focus: 'SPAWN', holdCount: 2 } });
+  fight.celestialTactics = { focus: 'SPAWN', holdCount: 2 };
+  const ticks = fight.celestialResult.ticks;
+
+  it('the boss\'s avoided swings are player_miss rows, never player_block', () => {
+    expect(ticks.filter((t) => t.type === 'player_miss' && t.playerIndex === 1).length).toBeGreaterThan(5);
+    expect(ticks.some((t) => t.type === 'player_block')).toBe(false);
+    expect(ticks.some((t) => t.type === 'add_miss')).toBe(false);
+    expect(ticks.some((t) => t.type === 'spell_debuff_tick')).toBe(true);
+  });
+
+  it.each([['the holder', dodger, 'Dodger'], ['the other member', dealer, 'Me']])('%s replays clean from its own seat', (_n, fighter, member) => {
+    const report = verifyFightLog(fight, { kind: 'celestial', attacker: fighter, target: { member } });
+    expect(report.mismatches).toEqual([]);
+    expect(byRule(report)['Your events'].checked).toBeGreaterThan(100);
+  });
+
+  it('a blocker in the same seat still logs player_block', () => {
+    const blocker = response([dealer, mate], ['Me', 'Mate'], { difficulty: 'NORMAL' }).celestialResult.ticks;
+    expect(blocker.some((t) => t.type === 'player_block')).toBe(true);
+    expect(blocker.some((t) => t.type === 'player_miss')).toBe(false);
+  });
+});
