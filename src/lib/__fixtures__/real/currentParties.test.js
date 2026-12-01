@@ -35,8 +35,9 @@ describe('the current profiles', () => {
   it('the tank\'s Rankings profile carries no identity either, and imports as an opponent that can fight', () => {
     for (const k of ['playerId', 'name', 'server', 'clanId', 'clanAbbreviation', 'avatarId']) expect(tank, k).not.toHaveProperty(k);
     expect([tank.class, tank.level, tank.activeSpec]).toEqual(['WARRIOR', 93, 'WARRIOR_TANK']);
-    const o = opponentFromRankingsProfile(tank, { now: NOW });
-    expect(o.stats.totalHp).toBe(tank.computedStats.totalHp);
+    const f = opponentFighter(opponentFromRankingsProfile(tank, { now: NOW }));
+    expect(missingStats(f)).toEqual([]);
+    expect(f.stats.totalHp).toBe(tank.computedStats.totalHp);
   });
 
   it('carry no identity: a made-up name and only the four player fields', () => {
