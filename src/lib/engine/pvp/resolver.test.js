@@ -384,3 +384,25 @@ describe('simulateArenaPvP: control hold windows (symmetricControl, combat-pvp.m
     expect(() => bare(sheet(), sheet(), { rng: noCrit, balance: { ...LEGACY_PVP_BALANCE, ccDiminishing: {} } })).toThrow(/ccDiminishing/);
   });
 });
+
+describe('PVP minion HP cap (balance.minionHpMultiplierCap, combat-pvp.md §3; game 2.10.1)', () => {
+  const summonRow = (balance) => runDuel({ attacker: necro, defender: warrior, rng: mulberry32(7), log: true, balance })
+    .log.find((e) => e.type === 'attacker_minion_summoned');
+
+  it('DEFAULT caps it at 12, LEGACY has none', () => {
+    expect(DEFAULT_PVP_BALANCE.minionHpMultiplierCap).toBe(12);
+    expect(LEGACY_PVP_BALANCE.minionHpMultiplierCap).toBeNull();
+  });
+
+  it('a minion of an owner on the x24 pool has the HP of a x12 pool', () => {
+    const capped = summonRow(DEFAULT_PVP_BALANCE).minionMaxHp;
+    const free = summonRow({ ...DEFAULT_PVP_BALANCE, minionHpMultiplierCap: null }).minionMaxHp;
+    expect(capped).toBeGreaterThan(0);
+    expect(Math.abs(capped * 2 - free)).toBeLessThanOrEqual(1); // each is floored once
+  });
+
+  it('a pool at or under the cap is left alone (flat x8)', () => {
+    const flat = { ...DEFAULT_PVP_BALANCE, hpMultiplier: { kind: 'flat', value: 8 } };
+    expect(summonRow(flat).minionMaxHp).toBe(summonRow({ ...flat, minionHpMultiplierCap: null }).minionMaxHp);
+  });
+});

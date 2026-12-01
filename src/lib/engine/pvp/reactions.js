@@ -104,11 +104,23 @@ export function initEntityShield(entity, cfg) {
  * @param {() => number} a.rng
  * @returns {DuelState}
  */
+// port of capSummon, 2.10.1 L1727831-1727869 (Game/combat-pvp.md §3, "Minion HP cap"): a summon inherits at
+// most `cap` times the owner's displayed HP, whatever PVP HP multiplier the owner's pool got. The operation
+// order `(hpPercent * cap) / ratio` is the client's. Returns the same object when nothing is capped.
+export function capSummon(entity, summon, cap) {
+  if (!summon) return null;
+  if (cap == null || !(entity.rawMaxHp > 0)) return summon;
+  const ratio = entity.maxHp / entity.rawMaxHp;
+  if (ratio <= cap) return summon;
+  return { ...summon, hpPercent: (summon.hpPercent * cap) / ratio };
+}
+
 export function createDuelState(a) {
   const attacker = createPlayerEntity(a.attackerStats);
   const defender = createPlayerEntity(a.defenderStats);
-  const attackerMinion = createMinion(a.attackerSummon ?? null, attacker, a.attackerStats, 'PVP');
-  const defenderMinion = createMinion(a.defenderSummon ?? null, defender, a.defenderStats, 'PVP');
+  const cap = a.minionHpMultiplierCap ?? null; // balance.minionHpMultiplierCap; null = no cap (LEGACY)
+  const attackerMinion = createMinion(capSummon(attacker, a.attackerSummon ?? null, cap), attacker, a.attackerStats, 'PVP');
+  const defenderMinion = createMinion(capSummon(defender, a.defenderSummon ?? null, cap), defender, a.defenderStats, 'PVP');
   initEntityShield(attacker, a.attackerShield);
   initEntityShield(defender, a.defenderShield);
   const attackerStack = createStackCombat(a.attackerEquipped, true, a.attackerGlyphCombat?.stack, a.attackerStackCtx);
