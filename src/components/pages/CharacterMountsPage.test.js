@@ -271,3 +271,33 @@ it('the Show filter finds not-socketed and inert glyphs, with counts', () => {
   pick(show(), 'all');
   expect(ids()).toHaveLength(3);
 });
+
+it('marks a glyph no build can use as Surplus, counts them and filters to them', () => {
+  addGlyphUi({ tier: 'major', glyphType: 'sg-warborn-cd', rarity: 'Rare' });
+  addGlyphUi({ tier: 'major', glyphType: 'sg-warborn-cd', rarity: 'Epic' });
+  const [rare, epic] = rosterStore.current.glyphs;
+  const card = (id) => target.querySelector(`[data-glyph-id="${id}"]`);
+  expect(card(rare.id).querySelector('[data-testid="glyph-verdict"]').textContent).toContain('Surplus');
+  expect(card(epic.id).querySelector('[data-testid="glyph-verdict"]')).toBeNull();
+  expect(target.querySelector('[data-testid="surplus-hint"]').textContent.replace(/\s+/g, ' ')).toContain('1 glyph is surplus');
+  expect([...byLabel('Show').options].map((o) => o.textContent)).toContain('Surplus (never used) (1)');
+  pick(byLabel('Show'), 'surplus');
+  expect([...target.querySelectorAll('[data-glyph-id]')].map((e) => e.dataset.glyphId)).toEqual([rare.id]);
+});
+
+it('says how often saved Optimiser results picked a glyph, and filters to the never picked', () => {
+  addGlyphUi({ tier: 'major', glyphType: 'sg-warborn-cd', rarity: 'Rare' });
+  addGlyphUi({ tier: 'major', glyphType: 'sg-warborn-cd', rarity: 'Epic' });
+  const [rare, epic] = rosterStore.current.glyphs;
+  const usage = (id) => target.querySelector(`[data-glyph-id="${id}"] [data-testid="glyph-usage"]`);
+  expect(usage(epic.id)).toBeNull();
+  expect(target.querySelector('[data-testid="usage-hint"]').textContent).toContain('No saved Optimiser result has searched glyphs yet');
+  const run = (id, kind) => ({ id, kind: 'optimise', schema: 2, headline: {}, target: { kind }, glyphsUsed: { minor: null, major: [epic.id] } });
+  rosterStore.addRun(run('r1', 'pvp'));
+  rosterStore.addRun(run('r2', 'worldBoss'));
+  flushSync();
+  expect(usage(epic.id).textContent.replace(/\s+/g, ' ').trim()).toBe('Picked in 2 of 2 results');
+  expect(usage(rare.id).textContent.replace(/\s+/g, ' ').trim()).toBe('Never picked in 2 results');
+  pick(byLabel('Show'), 'unpicked');
+  expect([...target.querySelectorAll('[data-glyph-id]')].map((e) => e.dataset.glyphId)).toEqual([rare.id]);
+});
