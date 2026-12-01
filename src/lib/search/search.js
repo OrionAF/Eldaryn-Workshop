@@ -37,6 +37,11 @@ import {
 
 /** The joint space is raced exhaustively at or below this many builds (a strategy switch, not a cap). */
 export const EXHAUSTIVE_MAX = 50_000;
+/**
+ * Finalists Minimise takes on a win-rate style objective (deltaKind 'absolute'): every optimum, then the best
+ * contenders up to this many in all. Other objectives take every finalist (simulation.md §Search, Finalists).
+ */
+export const FINALIST_MAX = 8;
 /** Seeded random legal starts of the local strategy. */
 export const RANDOM_STARTS = 3;
 /** First look per Effort level (fights per arm, per lane). */
@@ -76,7 +81,10 @@ export function resolveEffort(raw, objective) {
   // win rate's tie look (both benchmarks only; not Effort controls)
   // batchDrop: false restores the one-at-a-time Minimise (benchmarks only; simulation.md §Minimise and confirm)
   // rerace: false restores one visit per block and pass (benchmarks only; simulation.md §Search, local strategy)
-  return { level, delta, deltaKind, alpha: ALPHA, n0, maxN, randomStarts, futility: o.futility !== false, tieLook: o.tieLook !== false, batchDrop: o.batchDrop !== false, rerace: o.rerace !== false, budgetMs, reserve };
+  // maxFinalists: how many finalists Minimise takes; an override is for benchmarks only (simulation.md §Search, Finalists)
+  const finalistsSet = o.maxFinalists === Infinity || (Number.isInteger(o.maxFinalists) && o.maxFinalists >= 1);
+  const maxFinalists = finalistsSet ? o.maxFinalists : deltaKind === 'absolute' ? FINALIST_MAX : Infinity;
+  return { level, delta, deltaKind, alpha: ALPHA, n0, maxN, randomStarts, futility: o.futility !== false, tieLook: o.tieLook !== false, batchDrop: o.batchDrop !== false, rerace: o.rerace !== false, maxFinalists, finalistsSet, budgetMs, reserve };
 }
 
 /** Phase seeds (I4: the data that decides is never the data reported). */
@@ -156,7 +164,7 @@ export function prepare(request) {
     ...(override ? { residualKey: metricKey('residual', residual) } : {}),
     seed, seeds, effort: { level: effort.level, delta: effort.delta, deltaKind: effort.deltaKind, alpha: effort.alpha, n0: effort.n0, maxN: effort.maxN, ...(effort.budgetMs ? { budgetMs: effort.budgetMs } : {}) }, characterKey,
   };
-  const requestKey = metricKey('optimise-request', { ...requestEcho, characterKey: undefined, randomStarts: effort.randomStarts, ...(warmStarts.length ? { warmStarts: warmStarts.map(space.key) } : {}), ...(effort.futility ? {} : { futility: false }), ...(effort.tieLook ? {} : { tieLook: false }), ...(effort.batchDrop ? {} : { batchDrop: false }), ...(effort.rerace ? {} : { rerace: false }) });
+  const requestKey = metricKey('optimise-request', { ...requestEcho, characterKey: undefined, randomStarts: effort.randomStarts, ...(warmStarts.length ? { warmStarts: warmStarts.map(space.key) } : {}), ...(effort.futility ? {} : { futility: false }), ...(effort.tieLook ? {} : { tieLook: false }), ...(effort.batchDrop ? {} : { batchDrop: false }), ...(effort.rerace ? {} : { rerace: false }), ...(effort.finalistsSet ? { maxFinalists: String(effort.maxFinalists) } : {}) });
   return { character, partner, preset, target, realm, mode, objective, effort, seed, seeds, warnings, space, characterKey, requestEcho, requestKey, warmStarts };
 }
 
@@ -1202,11 +1210,29 @@ export async function optimize(request, hooks = {}) {
           : `The search stopped early after ${formatFlat(st.evaluated.size)} builds: it found a build that ${won}, and no build can do better. Every result shown is still checked on its own fights.`,
       });
     }
+    // every optimum, then the contenders that did best on their search fights, up to effort.maxFinalists in all
+    // (simulation.md §Search, Finalists): the tail of a long tie list is near-copies that each cost a full Minimise
     const fmap = new Map();
-    for (const a of [...searchOut.optima, ...searchOut.contenders]) {
+    const take = (a) => {
+      if (!a || a.key === B.key) return null;
+      const F = searchOut.canonArm(a);
+      if (F.key === B.key || fmap.has(F.key)) return null;
+      fmap.set(F.key, F);
+      return F;
+    };
+    for (const a of searchOut.optima) take(a);
+    const close = new Map();
+    for (const a of searchOut.contenders) {
       if (!a || a.key === B.key) continue;
       const F = searchOut.canonArm(a);
-      if (F.key !== B.key && !fmap.has(F.key)) fmap.set(F.key, F);
+      if (F.key === B.key || fmap.has(F.key) || close.has(F.key)) continue;
+      const set = await run.heldSet(a, S1);
+      const est = set ? objective.estimate(set, { alpha: ALPHA }).value.est : null;
+      close.set(F.key, { a, score: !Number.isFinite(est) ? -Infinity : objective.higherIsBetter === false ? -est : est });
+    }
+    for (const { a } of [...close.values()].sort((p, q) => (q.score > p.score) - (q.score < p.score))) {
+      if (fmap.size >= effort.maxFinalists) break;
+      take(a);
     }
     finals = [...fmap.values()];
     st.provisional = null;
