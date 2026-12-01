@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { optimize, optimizeMore, prepare, resolveEffort, EXHAUSTIVE_MAX } from './search.js';
+import { optimize, optimizeMore, prepare, resolveEffort, EXHAUSTIVE_MAX, FINALIST_MAX } from './search.js';
 import { BLOCKS, createBuildSpace } from './space.js';
 import { changesOf, writesOf } from './effect.js';
 import { rowViolations } from './result.js';
@@ -497,5 +497,29 @@ describe('optimize: a block that accepts is raced again at once (simulation.md �
     // pet is visited once per pass; every accept of relics adds a visit of relics before pet is reached
     expect(visitsOf(on, 'relics')).toBeGreaterThan(visitsOf(on, 'pet'));
     expect(visitsOf(off, 'relics')).toBe(visitsOf(off, 'pet'));
+  });
+});
+
+describe('optimize: Minimise takes a limited number of finalists (simulation.md §Search, Finalists)', { timeout: 120000 }, () => {
+  const character = edit((raw) => {
+    addNearEqualGlyphs(raw);
+  });
+  // δ = 0 keeps a near-equal glyph row open, so the search ends with its optimum and one contender
+  const req = { character, presetId: 'p1', target: SHORT, space: only('minorGlyphs'), effort: { ...TINY, delta: 0 }, seed: 3 };
+
+  it('a win-rate style objective defaults to FINALIST_MAX and any other to no limit; an override is a benchmark switch and changes the run key', () => {
+    expect(resolveEffort({ level: 'quick' }, { deltaKind: 'absolute' }).maxFinalists).toBe(FINALIST_MAX);
+    expect(resolveEffort({ level: 'quick' }, { deltaKind: 'relative' }).maxFinalists).toBe(Infinity);
+    expect(resolveEffort({ level: 'quick', maxFinalists: Infinity }, { deltaKind: 'absolute' }).maxFinalists).toBe(Infinity);
+    for (const bad of [0, -1, 2.5, '3', null]) expect(resolveEffort({ level: 'quick', maxFinalists: bad }, { deltaKind: 'absolute' }).maxFinalists).toBe(FINALIST_MAX);
+    expect(prepare({ ...req, effort: { ...req.effort, maxFinalists: 3 } }).requestKey).not.toBe(prepare(req).requestKey);
+  });
+
+  it('the optimum always goes through; contenders past the limit are left out', async () => {
+    const all = await optimize(req);
+    const one = await optimize({ ...req, effort: { ...req.effort, maxFinalists: 1 } });
+    expect(all.rows.map((x) => x.vsBaseline.verdict)).toEqual(['better', 'unresolved']);
+    expect(one.rows.map((x) => x.key)).toEqual([all.rows[0].key]);
+    expect(one.phases.find((p) => p.id === 'minimise').fights).toBeLessThanOrEqual(all.phases.find((p) => p.id === 'minimise').fights);
   });
 });
