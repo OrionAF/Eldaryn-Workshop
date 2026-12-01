@@ -1,7 +1,7 @@
 // store/runs.js - optimiser run history mutators (F2a). The facade (rosterStore.svelte.js) spreads the
 // returned object into the public store. Runs are plain data recorded from an OptimiserResult
 // (model/runs.js runFromResult); every mutator ends in persist() through ctx.edit.
-import { runFromResult, sortRuns, compactRuns, enforceRunsBudget, normaliseRun } from '../model/runs.js';
+import { runFromResult, sortRuns, compactRuns, enforceRunsBudget, normaliseRun, glyphsUsedOf } from '../model/runs.js';
 
 export function createRunsStore(ctx) {
   /**
@@ -12,7 +12,7 @@ export function createRunsStore(ctx) {
     return ctx.edit((c) => {
       const run = resultOrRun && resultOrRun.kind === 'optimise' && resultOrRun.headline
         ? normaliseRun(resultOrRun)
-        : runFromResult(resultOrRun, fields);
+        : runFromResult(resultOrRun, { glyphsUsed: glyphsUsedOf(c, resultOrRun), ...fields });
       if (!run) return null;
       const next = [run, ...(c.runs ?? []).filter((r) => r.id !== run.id)];
       c.runs = enforceRunsBudget(compactRuns(sortRuns(next)));

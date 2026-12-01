@@ -8,6 +8,9 @@
    * - Major glyphs carry no stat. They retune one sigil, so the card says which sigil, and warns when no preset
    *   equips it (the glyph is inert unless the sigil is equipped and the glyph is on the ridden mount, §10).
    * - `score` (features/glyphScore.js, scored for `specName`) grades a minor glyph's roll and stat.
+   * - `verdict` (features/glyphVerdict.js) marks a glyph no build can use: free to ascend or reforge away.
+   * - `usage` ({picked, results}, each {all, pvp, pve}; glyphVerdict.js glyphUsage) says in how many saved Optimiser
+   *   results the best build used this glyph. Null until a result has searched the glyph's tier.
    * The stat and value controls carry no visible label (the select names the stat, the box shows the value); a
    * meter shows where the value sits in the stat's full range. Mark sealed and Remove are a footer pinned to the
    * card's bottom, so the cards in a row end level.
@@ -22,7 +25,7 @@
   import RangeMeter from '../ui/RangeMeter.svelte';
   import { TIER_LABELS, glyphText, majorText, rarityClass, secondaryUnit, secondaryDisplayValue, secondaryInputValue, statLabel } from './mountsView.js';
 
-  let { glyph, playerClass = null, mountName = null, inertIn = [], score = null, specName = '', onUpdate, onRemove } = $props();
+  let { glyph, playerClass = null, mountName = null, inertIn = [], score = null, verdict = null, usage = null, specName = '', onUpdate, onRemove } = $props();
   const pct = (f) => formatRate(f, 0);
   const scoreTitle = $derived(
     !score
@@ -30,6 +33,27 @@
       : score.grade
         ? `Scored for ${specName}. Stat ${pct(score.fit)}: its priority against the spec's best stat. Roll ${pct(score.roll)}: where it sits in the ${glyph.rarity} roll band.`
         : `Where the roll sits in the ${glyph.rarity} roll band. No stat priorities for this class, so no score.`,
+  );
+
+  const verdictText = $derived(
+    !verdict
+      ? ''
+      : verdict.tier === 'minor'
+        ? `${verdict.ahead} ${statLabel(verdict.stat)} glyphs are as strong or stronger`
+        : 'A copy of the same or higher rarity is owned',
+  );
+  const verdictTitle = $derived(
+    !verdict
+      ? ''
+      : verdict.tier === 'minor'
+        ? 'No build can use this glyph: a mount has three minor sockets, a row uses the strongest glyphs of a stat, and one glyph can sit on every mount. It is free to ascend or reforge away.'
+        : 'No build can use this glyph: only the highest rarity of a major glyph is active, and one glyph can sit on every mount. It is free to ascend or reforge away.',
+  );
+
+  const usageTitle = $derived(
+    !usage
+      ? ''
+      : `In the best build of ${usage.picked.pvp} of ${usage.results.pvp} PVP results and ${usage.picked.pve} of ${usage.results.pve} PVE results. Counted from saved Optimiser results that searched these glyphs; it only covers the targets you have run.`,
   );
 
   const info = $derived(glyphTypeInfo(glyph.glyphType));
@@ -94,6 +118,15 @@
     <p class="effect">{glyphText(glyph)}</p>
   {/if}
 
+  {#if verdict}
+    <p class="verdict" title={verdictTitle} data-testid="glyph-verdict"><span class="verdict-tag">Surplus</span> {verdictText}</p>
+  {/if}
+  {#if usage}
+    <p class="usage" class:never={usage.picked.all === 0} title={usageTitle} data-testid="glyph-usage">
+      {#if usage.picked.all === 0}Never picked in{:else}Picked in <span class="num">{usage.picked.all}</span> of{/if}
+      <span class="num">{usage.results.all}</span> {usage.results.all === 1 ? 'result' : 'results'}
+    </p>
+  {/if}
   {#if mountName}<p class="where">On {mountName}</p>{/if}
   <div class="card-foot">
     {#if (info?.tier === 'minor' || info?.tier === 'major') && !glyph.sealed}
@@ -130,6 +163,18 @@
   .effect { margin: 0; font-size: var(--fs-12); color: var(--text-soft); }
   .sealed { color: var(--status-warn); }
   .warn { margin: 0; font-size: var(--fs-11); color: var(--status-warn); }
+  .verdict { margin: 0; font-size: var(--fs-11); color: var(--text-muted); }
+  .verdict-tag {
+    padding: 0 var(--sp-1);
+    border: 1px solid var(--line-control);
+    border-radius: var(--r-pill);
+    color: var(--status-warn);
+    font-weight: var(--fw-bold);
+    letter-spacing: var(--track-label);
+    text-transform: uppercase;
+  }
+  .usage { margin: 0; font-size: var(--fs-11); color: var(--text-muted); }
+  .usage.never { color: var(--status-warn); }
   .where { margin: 0; font-size: var(--fs-11); color: var(--text-muted); }
   .glyph-score { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-11); color: var(--text-muted); }
   .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; color: var(--text-ink); }
