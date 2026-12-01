@@ -34,13 +34,32 @@ export function stoneText(stone) {
   return `${name} · ${details.join(', ')}`;
 }
 
-/** The short form a stone change reads in: "Q51 Verdant Wardstone · Disruption +0.2%, HP Regen +1.6%". */
+// "+5 Q100 Mythic Soulstone": the Amplify level leads when the stone has one.
+function stoneHead(stone) {
+  const name = STONE_TYPES.find((type) => type.enum === stone.type)?.name ?? 'Stone';
+  const amp = stone.amplifyLevel > 0 ? `+${stone.amplifyLevel} ` : '';
+  const tier = stone.quality != null ? `Q${stone.quality} ` : stone.oblivionLevel != null ? `Grade ${stone.oblivionLevel} ` : '';
+  return `${amp}${tier}${name}`;
+}
+
+/** The short form a stone change reads in: "+2 Q51 Verdant Wardstone · Disruption +0.2%, HP Regen +1.6%". */
 export function stoneLine(stone) {
   if (!stone) return 'Empty';
-  const name = STONE_TYPES.find((type) => type.enum === stone.type)?.name ?? 'Stone';
-  const tier = stone.quality != null ? `Q${stone.quality} ` : stone.oblivionLevel != null ? `Grade ${stone.oblivionLevel} ` : '';
   const stats = stoneStatLines(stone).join(', ');
-  return `${tier}${name}${stats ? ` · ${stats}` : ''}`;
+  return `${stoneHead(stone)}${stats ? ` · ${stats}` : ''}`;
+}
+
+/**
+ * A stone as a block for a change list: its head, then one stat per line, the PVP ratings sharing the
+ * first ("PVP Attack +33 | PVP Defense +23").
+ * @returns {{head: string, lines: string[]}}
+ */
+export function stoneBlock(stone) {
+  if (!stone) return { head: 'Empty', lines: [] };
+  const stats = stone.stats ?? [];
+  const line = (s) => statLine(s.type, stoneStatValue(stone, s));
+  const ratings = stats.filter((s) => RATINGS.has(s.type)).map(line).join(' | ');
+  return { head: stoneHead(stone), lines: [...(ratings ? [ratings] : []), ...stats.filter((s) => !RATINGS.has(s.type)).map(line)] };
 }
 
 const POOL_LABEL = new Map(SECONDARY_STAT_POOL.map((s) => [s.type, s.label]));

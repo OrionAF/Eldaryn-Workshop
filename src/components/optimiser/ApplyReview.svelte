@@ -39,7 +39,7 @@
             <ScopeChip scope={g.scope} target={g.title} sideEffects={g.sideEffects.map((s) => s.name)} />
             <ul class="changes">
               {#each changesOfGroup(row, g) as c (c.id)}
-                <li>{#if c.toLines}{c.label}:{#each c.toLines as line, li (li)}<span class="stone-line">{line}</span>{/each}{:else if c.moved}{c.label}: {c.moved}{:else}{c.label}: {c.from} <span class="arrow">→</span> <b>{c.to}</b>{/if}
+                <li>{#if c.toStones}{c.label}:{#each c.toStones as s, si (si)}<span class="stone-line"><b>{s.slot}</b>: {s.head}</span>{#each s.lines as line, li (li)}<span class="stone-line">{line}</span>{/each}{/each}{:else if c.toLines}{c.label}:{#each c.toLines as line, li (li)}<span class="stone-line">{line}</span>{/each}{:else if c.moved}{c.label}: {c.moved}{:else}{c.label}: {c.from} <span class="arrow">→</span> <b>{c.to}</b>{/if}
                   {#if c.medalCost}<p class="note num">{medalCostText(c.medalCost)}</p>{/if}
                   {#if c.costNote}<p class="note num">{c.costNote}</p>{/if}
                 </li>
