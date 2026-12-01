@@ -8,7 +8,9 @@
    * to the character's class and spec. Game facts: Game/mounts-glyphs.md.
    *
    * Minor glyphs are graded (features/glyphScore.js) on the same leaderboard stat priorities and spec
-   * choice as gear and Pet Cores (uiState.js coreScoreSpec); "Best grade" sorts by it.
+   * choice as gear and Pet Cores (uiState.js coreScoreSpec); "Best grade" sorts by it. Glyphs no build can use
+   * are marked Surplus (features/glyphVerdict.js) and have their own Show filter. Each usable glyph also says in how
+   * many saved Optimiser results the best build used it (glyphUsage over character.runs).
    */
   import { untrack } from 'svelte';
   import { rosterStore } from '../../lib/rosterStore.svelte.js';
@@ -29,6 +31,7 @@
   import { mountsUnlocked, UNLOCK_LEVELS } from '../../lib/model/legality.js';
   import { coreScoreBasis } from '../../lib/features/coreScore.js';
   import { glyphScore } from '../../lib/features/glyphScore.js';
+  import { glyphVerdicts, glyphUsage } from '../../lib/features/glyphVerdict.js';
   import { loadUi, saveUi } from '../../lib/uiState.js';
 
   let { setStatus = () => {}, onNavigate = () => {}, tab = null } = $props();
@@ -70,12 +73,23 @@
   /** 'Night Wolf, Scorpion Hound' or null when empty. */
   const mountList = (list) => (list.length ? list.map((m) => mountName(m.id)).join(', ') : null);
 
+  const verdicts = $derived(glyphVerdicts(glyphs, mounts));
+  const usage = $derived(glyphUsage(character?.runs));
+  const ZERO = { all: 0, pvp: 0, pve: 0 };
+  /** {picked, results} for a glyph the results could have picked (unsealed, its tier searched at least once), else null. */
+  const usageOf = (g) => {
+    const results = usage.results[glyphTier(g.glyphType)];
+    if (g.sealed || !results || results.all === 0 || (glyphTier(g.glyphType) === 'minor' && !g.secondary)) return null;
+    return { picked: usage.picked.get(g.id) ?? ZERO, results };
+  };
   const FILTERS = {
     all: () => true,
     usable: (g) => !g.sealed,
     sealed: (g) => g.sealed,
     unsocketed: (g) => mountsOfGlyph(g.id).length === 0,
     inert: (g) => (inert.get(g.id) ?? []).length > 0,
+    surplus: (g) => verdicts.has(g.id),
+    unpicked: (g) => usageOf(g)?.picked.all === 0,
   };
   const SHOW = $derived(
     [
@@ -84,11 +98,14 @@
       ['sealed', 'Sealed'],
       ['unsocketed', 'Not socketed'],
       ['inert', 'Inert in a preset'],
+      ['surplus', 'Surplus (never used)'],
+      ['unpicked', 'Never picked by the Optimiser'],
     ].map(([value, label]) => ({ value, label: `${label} (${glyphs.filter(FILTERS[value]).length})` })),
   );
 
   const scores = $derived(new Map(glyphs.map((g) => [g.id, glyphScore(g, basis?.weights ?? null)])));
   const scoreValue = (g) => scores.get(g.id)?.score ?? scores.get(g.id)?.roll ?? -1;
+  const pickedValue = (g) => usageOf(g)?.picked.all ?? -1;
   const byRarity = (a, b) => FREE_GLYPH_RARITIES.indexOf(b.rarity) - FREE_GLYPH_RARITIES.indexOf(a.rarity);
   const groups = $derived(
     ['minor', 'major', 'mythic']
@@ -97,7 +114,13 @@
         items: glyphs
           .filter((g) => glyphTier(g.glyphType) === tier)
           .filter(FILTERS[show] ?? FILTERS.all)
-          .toSorted((a, b) => (tier === 'minor' && sortBy === 'grade' ? scoreValue(b) - scoreValue(a) || byRarity(a, b) : byRarity(a, b))),
+          .toSorted((a, b) =>
+            sortBy === 'picked'
+              ? pickedValue(b) - pickedValue(a) || byRarity(a, b)
+              : tier === 'minor' && sortBy === 'grade'
+                ? scoreValue(b) - scoreValue(a) || byRarity(a, b)
+                : byRarity(a, b),
+          ),
       }))
       .filter((g) => g.items.length > 0),
   );
@@ -167,12 +190,26 @@
           <div class="filters">
             <div class="filter"><Select label="Show" options={SHOW} bind:value={show} /></div>
             <div class="filter">
-              <Select label="Sort minor glyphs" options={[{ value: 'rarity', label: 'Rarity' }, { value: 'grade', label: 'Best grade' }]} bind:value={sortBy} />
+              <Select label="Sort glyphs" options={[{ value: 'rarity', label: 'Rarity' }, { value: 'grade', label: 'Best grade (minor)' }, { value: 'picked', label: 'Most picked' }]} bind:value={sortBy} />
             </div>
             {#if specOptions.length}
               <div class="filter"><Select label="Score for" options={specOptions} value={basis.spec.spec} onchange={pickSpec} /></div>
             {/if}
           </div>
+          {#if verdicts.size}
+            <p class="hint" data-testid="surplus-hint">
+              <span class="mono">{verdicts.size}</span> {verdicts.size === 1 ? 'glyph is' : 'glyphs are'} surplus: no build can use {verdicts.size === 1 ? 'it' : 'them'}, so {verdicts.size === 1 ? 'it is' : 'they are'} free to ascend or reforge away.
+            </p>
+          {/if}
+          <p class="hint" data-testid="usage-hint">
+            {#if usage.results.minor.all + usage.results.major.all === 0}
+              No saved Optimiser result has searched glyphs yet. Once one has, each glyph says how often the best build picked it.
+            {:else}
+              Each glyph says how often the best build of a saved Optimiser result picked it:
+              <span class="mono">{usage.results.minor.all}</span> {usage.results.minor.all === 1 ? 'result' : 'results'} searched minor glyphs,
+              <span class="mono">{usage.results.major.all}</span> major. It covers only the targets you have run.
+            {/if}
+          </p>
           {#if basis}
             <p class="hint">
               {#if basis.weights}
@@ -194,6 +231,8 @@
                   mountName={mountList(mountsOfGlyph(glyph.id))}
                   inertIn={inert.get(glyph.id) ?? []}
                   score={scores.get(glyph.id)}
+                  verdict={verdicts.get(glyph.id) ?? null}
+                  usage={usageOf(glyph)}
                   specName={basis?.spec.specName ?? ''}
                   onUpdate={(patch) => rosterStore.updateGlyph(glyph.id, patch)}
                   onRemove={() => rosterStore.removeGlyph(glyph.id)}

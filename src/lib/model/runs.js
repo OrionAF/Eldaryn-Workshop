@@ -30,6 +30,10 @@
 //     check (no search). A Push run's is its first optimised rung's search (`rung`, `evaluated` = its builds)
 //   debug: {level, phases, blocks, totals}   optional: the debug log's summary (model/debugLog.js); only on a
 //     run made with the debug log on (simulation.md §Debug log)
+//   glyphsUsed: {minor: id[]|null, major: id[]|null}   optional: the glyphs socketed in the best build's ridden
+//     mount, per tier the run searched (null: that tier was not searched). Recorded when the run is saved
+//     (glyphsUsedOf); the glyph inventory counts them (features/glyphVerdict.js glyphUsage). A run saved before the
+//     field existed gets it on load when its best row set the sockets itself (candidate.mountGlyphs); else absent
 //   RunEntry = {rank, isBaseline, key, candidate, value, lo, hi, n, score, vsBaseline, changes, lines}
 //
 // Schema 2 (`schema: 2`, redesign plan U8) records an 'optimiser-result/2' result (docs/Reference/simulation.md
@@ -303,10 +307,39 @@ function normalisePushDetail(p) {
   return { rungs: p.rungs.filter(isObj).map((r) => ({ index: int(r.index) ?? 0, label: str(r.label), current: outcome(r.current), build: outcome(r.build) })) };
 }
 
+const GLYPH_USE_TIERS = ['minor', 'major'];
+function normaliseGlyphsUsed(g) {
+  if (!isObj(g)) return null;
+  const out = Object.fromEntries(GLYPH_USE_TIERS.map((t) => [t, Array.isArray(g[t]) ? [...new Set(g[t].filter((id) => typeof id === 'string' && id))] : null]));
+  return GLYPH_USE_TIERS.some((t) => out[t]) ? out : null;
+}
+
+/**
+ * The glyphs the best build of an 'optimiser-result/2' result rides with, per tier the run could change (the
+ * mount block searches both rows, simulation.md §Search, compound blocks): `{minor, major}` of glyph ids, a tier
+ * null when the run did not search it; null when it searched neither. The best build is the first row, else the
+ * baseline (nothing beat it). Sockets the build does not set are the mount's own on `character`.
+ */
+export function glyphsUsedOf(character, result) {
+  const space = result?.request?.space ?? {};
+  const searched = { minor: !!(space.mount || space.minorGlyphs), major: !!(space.mount || space.majorGlyphs) };
+  const cand = (result?.rows?.[0] ?? result?.baseline)?.candidate;
+  if (!isObj(cand) || !(searched.minor || searched.major)) return null;
+  const sockets = cand.mountId ? cand.mountGlyphs ?? (character?.mounts ?? []).find((m) => m.id === cand.mountId)?.glyphs ?? {} : {};
+  return normaliseGlyphsUsed(Object.fromEntries(GLYPH_USE_TIERS.map((t) => [t, searched[t] ? (sockets[t] ?? []).filter(Boolean) : null])));
+}
+
+/** A run saved before `glyphsUsed`: readable only when its best row carries its own sockets (no character needed). */
+function glyphsUsedOfSavedRun(raw) {
+  const cand = raw.schema === 2 && isObj(raw.detail) ? raw.detail.rows?.[0]?.candidate : null;
+  return isObj(cand) && cand.mountId && isObj(cand.mountGlyphs) ? glyphsUsedOf(null, { request: { space: raw.space }, rows: [{ candidate: cand }] }) : null;
+}
+
 /** One raw run -> a valid run, or null when it has no usable id. */
 export function normaliseRun(raw) {
   if (!isObj(raw) || typeof raw.id !== 'string' || !raw.id) return null;
   const schema = raw.schema === 2 ? 2 : 1;
+  const glyphsUsed = normaliseGlyphsUsed(raw.glyphsUsed) ?? glyphsUsedOfSavedRun(raw);
   const applied = isObj(raw.applied) && str(raw.applied.at) ? { at: str(raw.applied.at), rank: num(raw.applied.rank) } : null;
   return {
     id: raw.id,
@@ -333,6 +366,7 @@ export function normaliseRun(raw) {
     headline: normaliseHeadline(raw.headline),
     ...(normaliseSteps(raw.steps) ? { steps: normaliseSteps(raw.steps) } : {}),
     ...(normaliseCost(raw.cost) ? { cost: normaliseCost(raw.cost) } : {}),
+    ...(glyphsUsed ? { glyphsUsed } : {}),
     // a run made with the debug log on keeps its per-phase / per-block summary, never its rows
     ...(normaliseDebugSummary(raw.debug) ? { debug: normaliseDebugSummary(raw.debug) } : {}),
     detail: normaliseDetail(raw.detail, schema),
@@ -408,6 +442,7 @@ function runFromResultV2(result, fields) {
     applied: fields.applied ?? null,
     steps: result.search?.steps ?? null,
     cost: costOf(result),
+    glyphsUsed: fields.glyphsUsed ?? null,
     debug: result.debug?.summary ?? null,
     headline: {
       unit, higherIsBetter: result.objective?.higherIsBetter, tier: 2, aborted: false,
