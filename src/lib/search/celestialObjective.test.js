@@ -16,6 +16,7 @@ import { resolveTarget, makeObjective, objectiveKindsFor, goalRetired, FASTEST_C
 import { targetOut } from './result.js';
 import {
   resolveRosterPartner, rosterPartnerFor, celestialRunner, celestialFightScore, celestialClearTime, defaultCelestialTactics, ME, PARTNER,
+  celestialHoldTime,
 } from './celestialObjective.js';
 import { prepare, optimize } from './search.js';
 import { BLOCKS } from './space.js';
@@ -84,7 +85,7 @@ describe('Celestial target spec', () => {
   });
 
   it('is scored by the win-rate family, Push and Fastest clear; dps is refused', () => {
-    expect(objectiveKindsFor('celestial')).toEqual(['win-chance', 'win-rate', 'push', 'fastest-clear']);
+    expect(objectiveKindsFor('celestial')).toEqual(['win-chance', 'win-rate', 'push', 'fastest-clear', 'hold-time']);
     expect(goalRetired('celestial', 'fastest-clear')).toBe(false);
     expect(goalRetired('dungeon', 'fastest-clear')).toBe(true);
     expect(goalRetired('celestial', 'push')).toBe(false);
@@ -256,6 +257,39 @@ describe('Celestial objective', () => {
     expect(o.estimate(fast).aux.winRate.est).toBe(1);
   });
 
+  it('Hold the line: my build alone as the tank, the partner left out; the score is the mean time held', () => {
+    const t = resolveHard({ tank: 'partner' });
+    const o = makeObjective({ kind: 'hold-time' }, t);
+    expect(o.spec).toEqual({ kind: 'hold-time' });
+    expect(o).toMatchObject({ unit: 'ms', higherIsBetter: true, statistic: 'mean', deltaKind: 'relative', window: 360 });
+    expect(() => makeObjective({ kind: 'hold-time' }, resolveTarget({ kind: 'dungeon', id: 'dungeon_1', step: 1 }))).toThrow(/cannot score/);
+    // the sample: fight i on fightRng(seed, i), solo with me as the tank whatever the target's tank is
+    const got = o.sample(myFighter, { seed: 7, from: 0, to: 4 }).main[0];
+    const want = [0, 1, 2, 3].map((i) => celestialHoldTime(simulateCelestial({
+      difficulty: 'HARD', party: [myFighter], level: 85, tankIndex: 0,
+      tactics: defaultCelestialTactics('HARD'), stackPlayerIndex: 0, stackSigils: [true], rng: fightRng(7, i),
+    }), 360000));
+    expect(got).toEqual(want);
+    for (const ms of got) expect(ms).toBeGreaterThan(0);
+    // the outcome: the time of death; the whole limit when it outlasts it or kills the boss; less an opening summon
+    expect(celestialHoldTime({ won: false, timedOut: false, timeMs: 41230 }, 360000)).toBe(41230);
+    expect(celestialHoldTime({ won: false, timedOut: true, timeMs: 360000 }, 360000)).toBe(360000);
+    expect(celestialHoldTime({ won: true, timedOut: false, timeMs: 90000 }, 360000)).toBe(360000);
+    expect(celestialHoldTime({ won: false, timedOut: false, timeMs: 41500, summonWindowMs: 1500 }, 360000)).toBe(40000);
+    // a build that holds longer ranks better, and the estimate says how often it lasted the whole limit
+    const set = (xs) => ({ main: [xs], side: {}, n: xs.length });
+    const long = set(Array.from({ length: 200 }, (_, i) => (i % 4 === 0 ? 360000 : 60000 + (i % 20) * 100)));
+    const short = set(long.main[0].map((v) => Math.min(v, 50000)));
+    const c = o.contrast(long, short, { alpha: 0.05 });
+    expect(c.delta).toBeGreaterThan(0);
+    expect(c.lo).toBeGreaterThan(0);
+    expect(o.score(long)).toBeGreaterThan(o.score(short));
+    expect(o.estimate(long).aux.heldAll.est).toBe(0.25);
+    // a saved setup keeps the goal on Celestial only
+    expect(normaliseSetup({ target: hard(), objective: { kind: 'hold-time' } }, me, 'standard', roster).objective).toEqual({ kind: 'hold-time' });
+    expect(normaliseSetup({ target: { kind: 'dungeon', id: 'dungeon_1', step: 1 }, objective: { kind: 'hold-time' } }, me).objective.kind).not.toBe('hold-time');
+  });
+
   it('a saved Fastest clear setup keeps its tries, and drops a bad value', () => {
     expect(normaliseSetup({ target: hard(), objective: { kind: 'fastest-clear', tries: 5 } }, me, 'standard', roster).objective).toEqual({ kind: 'fastest-clear', tries: 5 });
     expect(normaliseSetup({ target: hard(), objective: { kind: 'fastest-clear', tries: 0 } }, me, 'standard', roster).objective).toEqual({ kind: 'fastest-clear' });
@@ -298,6 +332,15 @@ describe('Celestial optimise run (real fixtures)', () => {
     });
     expect(res.status).toBe('done');
     expect(res.objective).toMatchObject({ kind: 'fastest-clear', unit: 'ms', higherIsBetter: false });
+    expect(typeof res.headline.text).toBe('string');
+  }, 60_000);
+
+  it('a bounded mount-only Hold the line run returns a valid result: a time held, at most the limit', async () => {
+    const res = await optimize({ ...optimiseRequest('mount', { level: 'quick', n0: 8, maxN: 16 }), objective: { kind: 'hold-time' } });
+    expect(res.status).toBe('done');
+    expect(res.objective).toMatchObject({ kind: 'hold-time', unit: 'ms', higherIsBetter: true });
+    expect(res.baseline.value.est).toBeGreaterThan(0);
+    expect(res.baseline.value.est).toBeLessThanOrEqual(360000);
     expect(typeof res.headline.text).toBe('string');
   }, 60_000);
 });

@@ -21,6 +21,7 @@
 // {kind: 'win-rate', target?: 0.01..1} (the fewest changes that clear it at least that often; default 0.95) or
 // {kind: 'push', target?: 0.1..1} (the deepest rung of the target's ladder cleared at that rate; search/push.js runs it) or
 // {kind: 'fastest-clear', tries?: 2..100} (Celestial only: the clear time beaten about once in `tries` fights).
+// {kind: 'hold-time'} (Celestial only: the mean time my build holds the boss and the adds alone, the partner left out).
 // {kind: 'stones'} (Crusade only: the expected enchant stones per run).
 import { fightRng } from '../engine/rng.js';
 import {
@@ -42,11 +43,12 @@ import { setOf, fightTrace } from './sampler.js';
 import { resolvePvpTarget, makePvpObjective, PVP_TARGET_KIND, PVP_OBJECTIVE_KIND } from './pvpObjective.js';
 import {
   resolveCelestialTarget, celestialRunner, celestialFightScore, celestialClearTime, CELESTIAL_TARGET_KIND,
+  celestialHoldRunner, celestialHoldTime,
 } from './celestialObjective.js';
 import { resolveCrusadeTarget, crusadeRunner, crusadeFightScore, crusadeStoneScore, CRUSADE_TARGET_KIND } from './crusadeObjective.js';
 
 // The PVE kinds. The PVP pair is kept apart: it is only valid together and needs the character's opponents.
-export const OBJECTIVE_KINDS = ['dps', 'survival', 'win-chance', 'win-rate', 'push', 'fastest-clear', 'stones'];
+export const OBJECTIVE_KINDS = ['dps', 'survival', 'win-chance', 'win-rate', 'push', 'fastest-clear', 'stones', 'hold-time'];
 
 /** The two win-rate goals (simulation.md §Win rate): 'win-chance' maximises the clear rate, 'win-rate' reaches a target. */
 export const isWinRateKind = (kind) => kind === 'win-chance' || kind === 'win-rate';
@@ -63,7 +65,7 @@ const COMPAT = {
   fortressBoss: ['dps'],
   custom: ['dps', 'win-chance', 'win-rate', 'survival'],
   [PVP_TARGET_KIND]: [PVP_OBJECTIVE_KIND],
-  [CELESTIAL_TARGET_KIND]: ['win-chance', 'win-rate', 'push', 'fastest-clear'],
+  [CELESTIAL_TARGET_KIND]: ['win-chance', 'win-rate', 'push', 'fastest-clear', 'hold-time'],
   [CRUSADE_TARGET_KIND]: ['win-chance', 'win-rate', 'stones'],
 };
 
@@ -343,8 +345,7 @@ function fortressSampler(target, seconds) {
  * The Celestial sampler (simulation.md §Celestial Trial): fight i is the party fight with rng
  * fightRng(seed, i), the partner fixed; the outcome is celestialFightScore (the party clear in time).
  */
-function celestialSampler(target, outcome = celestialFightScore) {
-  const runner = celestialRunner(target);
+function celestialSampler(target, outcome = celestialFightScore, runner = celestialRunner(target)) {
   return (fighter, { seed, from = 0, to, signal, trace }) => {
     const { fight } = runner(fighter);
     const out = [];
@@ -598,7 +599,7 @@ export function makeObjective(raw = { kind: 'dps' }, target = resolveTarget({ ki
     throw new Error(`objective 'survival' cannot score '${target.label}': it deals no damage`);
   }
   const enemyView = asArray(target.enemy)[0];
-  const screen = kind === 'survival' ? (stats) => ehpProxy(stats) : (stats) => closedFormDps(stats, enemyView);
+  const screen = kind === 'survival' || kind === 'hold-time' ? (stats) => ehpProxy(stats) : (stats) => closedFormDps(stats, enemyView);
   const common = { kind, lanes: 1, screen, tier0: screen };
 
   if (kind === 'dps') {
@@ -651,6 +652,30 @@ export function makeObjective(raw = { kind: 'dps' }, target = resolveTarget({ ki
       estimate(s, { alpha = 0.05 } = {}) {
         const m = meanInterval(s.main[0], { alpha });
         return { value: { est: m.est, lo: m.lo, hi: m.hi, n: s.n, level: level(alpha), alphaAdj: alpha, method: 't' }, aux: {} };
+      },
+      contrast(x, y, { alpha = 0.05 } = {}) {
+        return { ...pairedT(x.main[0], y.main[0], { alpha }), method: 'paired-t', ref: meanInterval(y.main[0]).est };
+      },
+      score: (s) => meanInterval(s.main[0]).est ?? 0,
+    });
+  }
+
+  if (kind === 'hold-time') {
+    // Hold the line (simulation.md §Celestial Trial): the mean time the build holds alone, capped at the time limit
+    const limitMs = target.maxMs;
+    return withLegacy({
+      ...common, key: stableStringify({ kind }), spec: { kind },
+      label: 'Hold the line (time held alone)', unit: 'ms', higherIsBetter: true, statistic: 'mean', q: null,
+      deltaKind: 'relative', window: target.seconds || null,
+      sample: celestialSampler(target, (r) => celestialHoldTime(r, limitMs), celestialHoldRunner(target)),
+      estimate(s, { alpha = 0.05 } = {}) {
+        const m = meanInterval(s.main[0], { alpha });
+        const full = s.main[0].map((t) => (t >= limitMs ? 1 : 0));
+        return {
+          value: { est: m.est, lo: m.lo, hi: m.hi, n: s.n, level: level(alpha), alphaAdj: alpha, method: 't' },
+          // how often the build outlasts the whole time limit
+          aux: { heldAll: proportionEstimate(full, alpha) },
+        };
       },
       contrast(x, y, { alpha = 0.05 } = {}) {
         return { ...pairedT(x.main[0], y.main[0], { alpha }), method: 'paired-t', ref: meanInterval(y.main[0]).est };
