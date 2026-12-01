@@ -116,7 +116,7 @@
           {@const eff = e.lead}
           {@const dep = e.dep}
           <div class="abl">
-            <span class="chg">{#if c.toLines}{c.label}:{#each c.toLines as line, li (li)}<span class="stone-line">{line}</span>{/each}{:else if c.moved}{c.label}: {c.moved}{:else}{c.label}: {c.from} <span class="arrow">→</span> <b>{c.to}</b>{/if}</span>
+            <span class="chg">{#if c.toStones}{c.label}:{#each c.toStones as s, si (si)}<span class="stone-line"><b>{s.slot}</b>: {s.head}</span>{#each s.lines as line, li (li)}<span class="stone-line">{line}</span>{/each}{/each}{:else if c.toLines}{c.label}:{#each c.toLines as line, li (li)}<span class="stone-line">{line}</span>{/each}{:else if c.moved}{c.label}: {c.moved}{:else}{c.label}: {c.from} <span class="arrow">→</span> <b>{c.to}</b>{/if}</span>
             <CIForest
               {domain}
               est={eff?.delta ?? null}

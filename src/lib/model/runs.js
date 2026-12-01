@@ -129,6 +129,8 @@ function normaliseChange(c) {
     ...(c.free === true ? { free: true } : {}),
     ...(typeof c.moved === 'string' && c.moved ? { moved: c.moved } : {}),
     ...(Array.isArray(c.toLines) && c.toLines.length && c.toLines.every((l) => typeof l === 'string') ? { toLines: [...c.toLines] } : {}),
+    ...(Array.isArray(c.toStones) && c.toStones.length && c.toStones.every((s) => isObj(s) && typeof s.slot === 'string' && typeof s.head === 'string')
+      ? { toStones: c.toStones.map((s) => ({ slot: s.slot, head: s.head, lines: (Array.isArray(s.lines) ? s.lines : []).filter((l) => typeof l === 'string') })) } : {}),
     ...(typeof c.costNote === 'string' && c.costNote ? { costNote: c.costNote } : {}),
     ...(isObj(c.medalCost) && ['bronze', 'silver', 'gold'].includes(c.medalCost.tier) && Number.isSafeInteger(c.medalCost.amount) && c.medalCost.amount >= 0
       ? { medalCost: { tier: c.medalCost.tier, amount: c.medalCost.amount, estimated: true } } : {}),

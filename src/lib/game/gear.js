@@ -37,8 +37,10 @@ export function slotsForRealm(realm) {
   return SLOTS_BY_REALM[realm] ?? SLOTS_BY_REALM.base;
 }
 export const SLOT_DISPLAY_NAMES = gearData.slotDisplayNames;
+// WEAPON and OFFHAND have no entry (they are named per class, below): "Weapon", "Offhand", never the raw key.
 export function slotDisplayName(slot) {
-  return SLOT_DISPLAY_NAMES[slot] ?? slot;
+  const s = String(slot ?? '');
+  return SLOT_DISPLAY_NAMES[s] ?? s.split('_').map((w) => w.charAt(0) + w.slice(1).toLowerCase()).join(' ');
 }
 
 // gear.md §1: WEAPON and OFFHAND are named per class
