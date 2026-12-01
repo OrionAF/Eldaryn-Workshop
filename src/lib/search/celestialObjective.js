@@ -201,6 +201,32 @@ export function celestialRunner(target) {
   };
 }
 
+/**
+ * The Hold the line runner: my build alone as the one the enemies attack, the partner left out (a tank
+ * cannot count on a stranger's damage). Same difficulty, scaling level and tactics as the target.
+ * @returns {(fighter: Object) => {fight: (rng: () => number) => import('../engine/pve/celestial.js').CelestialResult}}
+ */
+export function celestialHoldRunner(target) {
+  const { difficulty, level, tactics } = target.celestial;
+  return (fighter) => {
+    const party = [prepareCelestialMember(fighter)];
+    return {
+      party,
+      fight: (rng) => simulateCelestial({ difficulty, party, level, tankIndex: ME, stackPlayerIndex: ME, stackSigils: [true], tactics, rng }),
+    };
+  };
+}
+
+/**
+ * One Hold the line fight's outcome: how long the build held, in ms from the fight's start (after an
+ * opening summon), at most the difficulty's time limit. Outlasting the limit, or killing the boss alone,
+ * scores the whole limit.
+ */
+export function celestialHoldTime(r, limitMs) {
+  if (r.won || r.timedOut) return limitMs;
+  return Math.max(0, Math.min(limitMs, r.timeMs - (r.summonWindowMs ?? 0)));
+}
+
 /** One Celestial fight's Fastest clear outcome: the party's clear time in ms, or Infinity when it did not clear. */
 export const celestialClearTime = (r) => (r.won ? r.timeMs : Infinity);
 

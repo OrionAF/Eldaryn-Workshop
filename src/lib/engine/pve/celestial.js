@@ -689,7 +689,8 @@ export function simulateCelestial(o) {
         spellInput.spellCritChance = m.player.spellCritChance;
         spellInput.critDamage = m.player.critDamage;
         spellInput.spellVamp = m.player.spellVamp;
-        spellInput.healingMult = healMult();
+        // the spell pass heals at full value (its rows show a spell vamp heal uncut, server log 2026-12-01);
+        // the Burden's healing cut is applied once, to the HP gained, below
         spellInput.minionAlive = isMinionAlive(m.minion);
         const res = processSpellsTick(m.spells, spellInput, rng);
         const minionEvents = m.minion ? routeSpellHealToMinion(m.minion, res, baseMax(m)) : null;
@@ -709,7 +710,10 @@ export function simulateCelestial(o) {
         if (res.newDebuffs) for (const spec of res.newDebuffs) {
           applied.push(spec.type === 'ATTACK_DOWN'
             ? applyDebuff(bossAttackDown, spec, ts, { partySlot: m.i })
-            : applyDebuff(m.debuffs, spec, ts));
+            // one instance per debuff type on the boss for the whole party: a second member's bleed stacks
+            // onto the first's, which keeps ticking under the member who applied it first (server log
+            // 2026-12-01, combat-pve.md §20.12)
+            : applyDebuff((M.find((x) => x.debuffs.some((d) => d.type === spec.type)) ?? m).debuffs, spec, ts, { partySlot: m.i }));
         }
         if (log) {
           for (const a of applied) {

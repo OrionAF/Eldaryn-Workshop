@@ -39,6 +39,7 @@ export const OBJECTIVE_LABEL = Object.freeze({
   push: 'Push (deepest step)',
   'fastest-clear': 'Fastest clear (rankings)',
   stones: 'Expected enchant stones per run',
+  'hold-time': 'Hold the line (tank, no partner)',
   'pvp-winrate': 'PVP win rate',
   // retired 2026-11-26 (game 2.9.9: Arena rank no longer comes from Influence); the label stays for saved runs and goals
   'arena-reward': 'Arena Influence from wins',
@@ -431,7 +432,7 @@ export function bestLine(progress) {
 /** The numbers an effort level means for an objective, as printed on the Effort control. */
 export function effortPlan(level, objective, target) {
   // the objectives whose deltaKind is 'relative' (objectives.js makeObjective)
-  const relative = objective?.kind === 'dps' || objective?.kind === 'fastest-clear';
+  const relative = objective?.kind === 'dps' || objective?.kind === 'fastest-clear' || objective?.kind === 'hold-time';
   const e = resolveEffort(level, { deltaKind: relative ? 'relative' : 'absolute' });
   const zone = relative ? `${+(e.delta * 100).toFixed(2)}%`
     // the stones objective's absolute zone is in stones per run, not in probability points
