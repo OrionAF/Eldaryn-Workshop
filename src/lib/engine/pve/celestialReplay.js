@@ -36,11 +36,15 @@ export function celestialLogRolls(celestialResult) {
     double: (p, _pct, ts) => rows(p, ts).some((t) => t.doubleHit === true),
     blind: (p, _pct, ts) => rows(p, ts).some((t) => t.type === 'boss_blinded'),
     paralyze: (p, _pct, ts) => rows(p, ts).some((t) => t.type === 'boss_paralyzed'),
-    avoid: (p, _pct, ts, addId) => rows(p, ts).some((t) => (addId > 0
+    // a swing the engine aims at a member with no living demon, where the log shows that member's demon
+    // blocking it (a stand-in in a one-seat check): 'minion', so the engine pays the demon's Block Fury
+    avoid: (p, _pct, ts, addId) => (rows(p, ts).some((t) => (addId > 0
       ? t.type === 'add_block' && t.addId === addId
-      : t.type === 'player_block' && t.addId === -1)),
+      : t.type === 'player_block' && t.addId === -1))
+      || (rows(p, ts).some((t) => t.type === 'minion_damaged' && t.minionBlocked === true && t.addId === addId) ? 'minion' : false)),
     addPhase: (addId, ts) => (firstSwing.has(addId) && spawnAt.has(addId) ? firstSwing.get(addId) - spawnAt.get(addId) : 1000),
     minionBlock: (p, _pct, ts, addId) => rows(p, ts).some((t) => t.type === 'minion_damaged' && t.minionBlocked === true && t.addId === addId),
+    minionCrit: (p, _pct, ts) => rows(p, ts).some((t) => t.type === 'minion_crit'),
   };
 }
 
@@ -243,10 +247,11 @@ export function celestialMemberCheck(fight, o) {
   const me = o.index;
   const size = Math.max(me + 1, Array.isArray(cr.playerMaxHps) ? cr.playerMaxHps.length : 1);
   const empty = { events: { logged: 0, matched: 0, missing: 0, extra: 0 }, damage: { checked: 0, failed: 0 }, hp: { checked: 0, failed: 0 }, spellCrits: 0, mismatches: [] };
-  // another member's summon delays the whole fight; a stand-in has none
-  const window = cr.summonWindowMs ?? 0;
+  // another member's summon delays the whole fight, and a stand-in has none: the window is taken from the
+  // log's opening summon rows (an engine fight carries it on the result)
   const mine = (cr.playerMinionMaxes?.[me] ?? 0) > 0;
-  if (window > 0 && !mine) return { ...empty, skipped: true, reason: 'another member\'s summon delays this fight, which the check cannot rebuild without that member\'s build' };
+  const window = mine ? undefined
+    : Math.max(cr.summonWindowMs ?? 0, ...cr.ticks.filter((t) => t.type === 'minion_summoned' && t.timestamp === 0).map((t) => t.summonReadyMs ?? 0));
 
   const lastRowAt = new Map();
   const rowsAt = new Map();
@@ -273,6 +278,7 @@ export function celestialMemberCheck(fight, o) {
   const sim = simulateCelestial({
     party, difficulty: o.difficulty, level: cr.highestLevel, tankIndex: cr.tankIndex, tactics: o.tactics,
     stackSigils: party.map((_, i) => i === me), rolls: celestialLogRolls(cr), log: true,
+    ...(window > 0 ? { summonWindowMs: window } : {}),
     // members act in party order, so what the ones before this member did to the adds and the boss this
     // tick is taken from the log before its own turn; everything else after the tick
     beforeMember: (ts, i, state) => {

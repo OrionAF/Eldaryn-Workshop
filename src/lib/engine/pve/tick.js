@@ -531,16 +531,19 @@ export function bystanderSwing(player, mob, atkHp, atkShield, minion, timestamp,
  * @param {Object|null} minion
  * @param {Object} ev  processSpellsTick result
  * @param {number} ownerMaxHp
+ * @param {number} [healMult=1]  a cut applied to each scaled heal, floored (Celestial)
  * @returns {Array<Object>}
  */
-export function routeSpellHealToMinion(minion, ev, ownerMaxHp) {
+export function routeSpellHealToMinion(minion, ev, ownerMaxHp, healMult = 1) {
   if (!minion) return [];
   const soulLink = ev.buffModifiers?.soulLink ?? 0;
   if (soulLink !== (minion.soulLinkBonus ?? 0)) minion.soulLinkBonus = soulLink;
   const emp = ev.ownerMinionEmpower;
   if (!ev.ownerMinionHeal && !emp) return [];
   const out = [];
-  const share = (v) => (ownerMaxHp > 0 ? Math.max(1, Math.floor((v * minion.maxHp) / ownerMaxHp)) : v);
+  const whole = (v) => (ownerMaxHp > 0 ? Math.max(1, Math.floor((v * minion.maxHp) / ownerMaxHp)) : v);
+  // Celestial cuts the scaled heal by the Gatekeeper's Burden (combat-pve.md §20.11)
+  const share = healMult === 1 ? whole : (v) => Math.floor(whole(v) * healMult);
   if (emp && minion.alive) {
     for (const h of emp.heals) {
       const healed = healMinion(minion, share(h.value));

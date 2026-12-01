@@ -167,7 +167,7 @@
       {#if kind === 'celestial'}
         <Banner variant="estimate">
           The game server runs the Celestial Trial, and each member is checked from their own seat: boss HP, add HP and the other member's
-          fate are taken from the log. {partnerNames.length ? ` is checked from the saved opponent of that name.` : 'Your partner is not checked: the app has no saved opponent imported from that player.'}
+          fate are taken from the log. {partnerNames.length ? `${partnerNames.join(' and ')} is checked from the saved opponent of that name.` : 'Your partner is not checked: the app has no saved opponent imported from that player.'}
         </Banner>
       {/if}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (a scrollable region must be keyboard reachable) -->
