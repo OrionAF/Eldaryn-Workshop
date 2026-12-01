@@ -474,3 +474,28 @@ describe('prepare: residual override (Drop Check deep check)', () => {
     expect(given.requestKey).not.toBe(own.requestKey);
   });
 });
+
+describe('optimize: a block that accepts is raced again at once (simulation.md §Search, local strategy)', { timeout: 120000 }, () => {
+  const req = { character: relicless(), presetId: 'p1', target: SHORT, space: only('talents', 'relics', 'pet'), effort: TINY, seed: 4 };
+  const visitsOf = (r, id) => r.search.steps.find((s) => s.id === id).pass;
+
+  it('resolveEffort re-races by default; rerace: false is the benchmark switch and changes the run key', () => {
+    expect(resolveEffort({ level: 'quick' }, { deltaKind: 'relative' }).rerace).toBe(true);
+    expect(resolveEffort({ level: 'quick', rerace: false }, { deltaKind: 'relative' }).rerace).toBe(false);
+    expect(prepare({ ...req, effort: { ...TINY, rerace: false } }).requestKey).not.toBe(prepare(req).requestKey);
+  });
+
+  it('the block that accepts (relics) gets more visits than one that never does (pet); with rerace: false they match', async () => {
+    const on = await optimize(req);
+    const off = await optimize({ ...req, effort: { ...TINY, rerace: false } });
+    for (const r of [on, off]) {
+      expect(r.search.strategy).toBe('local');
+      expect(r.search.stopped).toBe('converged');
+      expect(r.search.steps.find((s) => s.id === 'relics').improved).toBe(true);
+      expect(r.search.steps.find((s) => s.id === 'pet').improved).toBe(false);
+    }
+    // pet is visited once per pass; every accept of relics adds a visit of relics before pet is reached
+    expect(visitsOf(on, 'relics')).toBeGreaterThan(visitsOf(on, 'pet'));
+    expect(visitsOf(off, 'relics')).toBe(visitsOf(off, 'pet'));
+  });
+});
