@@ -18,7 +18,13 @@ import { CHRONO_FLUX, clampChronoFlux, chronoFluxGainDivisor } from '../core/chr
 import { applyCombatCeiling, ceilingFor } from '../core/caps.js';
 import { PARALYZE_DURATION_MS } from '../core/rolls.js';
 import { lane } from '../rng.js';
+import {
+  isMinionAlive, summonMinion, advanceMinionRespawn, openingSummonWindowMs, openingSwingTimerStart, minionSummonMeta,
+  minionSwing, mitigateMinionHit, healMinionLifesteal, soulLinkHeal, rollMinionReap, takeMinionDamage, killMinion, minionDeathMeta,
+  REAP_STUN_SOURCE,
+} from '../core/minions.js';
 import { preparePveFighter } from './fight.js';
+import { routeSpellHealToMinion } from './tick.js';
 import { EngineInputError } from '../validate.js';
 import { celestialDifficulty, CELESTIAL_CONSTANTS, CELESTIAL_TACTICS } from '../../game/celestial.js';
 
@@ -81,7 +87,7 @@ export const CELESTIAL_ASSUMPTIONS = Object.freeze({
   enemyTactics: note('celestial-enemy-tactics', 'The boss and the adds attack the tank (the logged tactics); the "adds target everyone" tactic is not modelled.'),
   stances: note('celestial-stances', 'Warrior stances use the shared combat rules here. Their timing in Celestial has not been checked against a server log. Shield Bash requires zero Miss Chance because the combined avoid roll labels other avoids as misses.'),
   attackDown: note('celestial-attack-down', 'Attack Down uses the shared party debuff rules against the boss and Judgment Strike. This Celestial timing has not been checked against a server log.'),
-  minions: note('celestial-minions', 'Summoned minions are not simulated in Celestial. Since game 2.10.1 a Necromancer can tank on Hard and Mythic with its demon taking the hits; that is not simulated either, so a Necromancer tank is simulated without its demon. Necromancer summon builds need server evidence before their Celestial results can be treated as reliable.'),
+  minions: note('celestial-minions', 'A Necromancer\'s minion fights and, when its owner is the one the enemies attack, takes every boss and add hit while it lives. Read from one Normal server log (2026-12-01): the Burden raises the damage it takes and cuts its Block and damage reduction as for a hero, but does not drain its max HP. Assumed, never seen in a log: damage beyond its HP is lost, it returns after its respawn time, its Death Ward does nothing here, its heals are not cut by the Burden, and on Hard a demon block gives 1.5 Block Fury (the client\'s value).'),
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -170,6 +176,8 @@ export function celestialRolls(rng) {
     paralyze: (p, pct) => chance(`p${p}:paralyze`, pct),
     /** The target avoids a boss (`addId` -1) or add swing. */
     avoid: (p, pct) => chance(`p${p}:avoid`, pct),
+    /** Member `p`'s minion blocks a swing aimed at it. */
+    minionBlock: (p, pct) => chance(`p${p}:minion-block`, pct),
     /** ms from an add's spawn to its first swing: 10..1000 on the 10 ms grid. */
     addPhase: () => CELESTIAL_TICK_MS * (1 + Math.floor(lane(rng, 'add:phase')() * (ADD_SWING_MS / CELESTIAL_TICK_MS))),
   };
@@ -352,11 +360,21 @@ export function simulateCelestial(o) {
       bm: null,
       view: f.player,
       buffHpPct: 0,
+      // a Necromancer's minion (core/minions.js), unsummoned; `dealt` is this tick's damage for its Soul Link
+      minion: f.minion ?? null,
+      dealt: 0,
     };
   });
+  const minionsOn = M.some((m) => m.minion != null);
+  // the opening summon (combat-pve.md §20): the clock, the first add and the time limit all wait for it
+  const summonWindowMs = minionsOn ? openingSummonWindowMs(M.map((m) => m.minion)) : 0;
+  const minionMaxes = M.map(() => 0);
+  const minionBlockFury = per('minionBlockFury');
 
   // --- shared state
-  let ts = CELESTIAL_START_MS;
+  let ts = minionsOn ? 0 : CELESTIAL_START_MS;
+  const startMs = CELESTIAL_START_MS + summonWindowMs;
+  const limitMs = timeLimit + summonWindowMs;
   let bossHp = bossStats.hp;
   let bossTimer = 0;
   const bossAttackDown = initDebuffState();
@@ -367,7 +385,7 @@ export function simulateCelestial(o) {
   let fury = 0;
   let overload = false;
   let overloadMs = null;
-  let nextSpawn = CELESTIAL_START_MS + HB.intervalMs;
+  let nextSpawn = startMs + HB.intervalMs;
   let addSeq = 0;
   let addsKilled = 0;
   const adds = []; // living adds, oldest first: {id, hp, nextSwingMs}
@@ -391,6 +409,36 @@ export function simulateCelestial(o) {
   const target = () => {
     if (!M[tankIndex].dead) return M[tankIndex];
     return M.find((m) => !m.dead) ?? null;
+  };
+  // a swing aimed at member `t` lands on its living minion instead. Returns false when it has none.
+  const swingAtMinion = (t, A, kind, add) => {
+    const mn = t.minion;
+    if (!isMinionAlive(mn)) return false;
+    const addId = add ? add.id : -1;
+    const block = applyCombatCeiling((mn.bastion?.blockChance ?? 0) + (mn.dominion?.blockChance ?? 0), C_BLOCK) * (1 - blockChancePerAdd * n());
+    if (kind !== 'judgment' && block > 0 && rolls.minionBlock(t.i, block, ts, addId)) {
+      if (t.i === tankIndex && furyOn) fury = Math.min(maxBlockStacks, fury + minionBlockFury);
+      emit({ type: 'minion_damaged', damage: 0, playerIndex: t.i, addId, minionBlocked: true });
+      return true;
+    }
+    const dr = applyCombatCeiling((mn.bastion?.damageReduction ?? 0) + (mn.dominion?.damageReduction ?? 0), C_DR) * (1 - damageReductionPerAdd * n());
+    const mult = kind === 'judgment' ? JS.attackMultiplier : 1;
+    const ovl = overload && (kind === 'boss' || (kind === 'judgment' && overloadJudgment)) ? ovlMult : 1;
+    // the Burden's damage taken first, rounded, then the demon's DR (the log's order: 6578 x 3 x 1.2 = 23681,
+    // then x 0.826 = 19561)
+    const dmg = mitigateMinionHit(Math.round(A * mult * (1 + damageTakenPerAdd * n()) * ovl), dr);
+    const r = takeMinionDamage(mn, dmg);
+    if (r.died) mn.deathWard = 0; // no shield pool in Celestial: the ward is not modelled
+    emit({ type: 'minion_damaged', damage: r.dealt, playerIndex: t.i, addId });
+    if (r.died) emit({ type: 'minion_dead', damage: 0, playerIndex: t.i, addId: -1, ...minionDeathMeta(mn) });
+    const thornsPct = (mn.dominion?.thornsPercent ?? 0) + (mn.bastion?.thornsPercent ?? 0);
+    if (kind !== 'judgment' && thornsPct > 0 && r.dealt > 0 && bossHp > 0) {
+      const before = bossHp;
+      bossHp = Math.max(0, bossHp - Math.round((r.dealt * thornsPct) / 100));
+      t.dealt += before - bossHp;
+      emit({ type: 'minion_thorns', damage: before - bossHp, playerIndex: t.i, addId: -1 });
+    }
+    return true;
   };
 
   // the view a member swings, casts and defends with: buffs, then the stack player's Elusive stacks
@@ -428,6 +476,10 @@ export function simulateCelestial(o) {
       playerMaxHps: M.map((m) => m.sheetHp), hpLeft: M.map((m) => (m.dead ? 0 : Math.max(0, m.hp))), deathMs: M.map((m) => m.deathMs), tankIndex, level,
       addsSpawned: addSeq, addsKilled, overloadMs, mode: 'celestial',
     };
+    if (minionsOn) {
+      out.summonWindowMs = summonWindowMs;
+      out.playerMinionMaxes = minionMaxes.slice();
+    }
     if (log) out.log = ticks;
     return out;
   };
@@ -449,7 +501,9 @@ export function simulateCelestial(o) {
   const snapOf = (m) => (m?.stacks ? m.stacks.snapshot() : EMPTY_SNAP);
   const perSlotOut = perSlot && M.some((m) => m.stacks != null);
   const stampTick = () => {
+    if (minionsOn) for (const m of M) if (m.minion && m.minion.maxHp > minionMaxes[m.i] && m.minion.alive) minionMaxes[m.i] = m.minion.maxHp;
     if (!log) return;
+    const minionHps = minionsOn ? M.map((m) => m.minion?.hp ?? 0) : null;
     const snap = snapOf(legacySlot >= 0 ? M[legacySlot] : null);
     const flux = M.map((m) => (m.chrono ? m.chrono.flux : 0));
     const snaps = perSlotOut ? M.map(snapOf) : null;
@@ -461,10 +515,23 @@ export function simulateCelestial(o) {
         ticks[k].playerSunderStacks = snaps.map((x) => x.sunderStacks);
       }
       ticks[k].chronoFlux = flux;
+      if (minionHps) ticks[k].playerMinionHps = minionHps;
     }
   };
 
-  // --- opening (500 ms): the Burden starts at 0 adds
+  // --- opening: a minion is summoned at 0 and the fight waits out its cast (server log 2026-12-01); then
+  // (500 ms after it) the Burden starts at 0 adds
+  if (minionsOn) {
+    for (const m of M) {
+      if (!m.minion) continue;
+      summonMinion(m.minion);
+      emit({ type: 'minion_summoned', damage: 0, playerIndex: m.i, addId: -1, ...minionSummonMeta(m.minion, summonWindowMs) });
+      m.minion.timer = openingSwingTimerStart(Math.round(1000 / m.minion.attackSpeed), summonWindowMs, m.minion.timer);
+    }
+    stampTick();
+    ts = startMs;
+    tickFrom = ticks.length;
+  }
   for (const m of M) refreshView(m);
   burdenUpdate();
   tickFrom = ticks.length;
@@ -502,6 +569,7 @@ export function simulateCelestial(o) {
       emit({ type: 'add_paralyze', damage: 0, playerIndex: t.i, addId });
       return;
     }
+    if (t.minion && swingAtMinion(t, A, kind, add)) return;
     if (kind !== 'judgment') {
       const v = t.view;
       const avoid = (applyCombatCeiling(v.blockChance, C_BLOCK) + applyCombatCeiling(v.missChance, C_MISS))
@@ -552,9 +620,17 @@ export function simulateCelestial(o) {
     emit({ type: kind === 'boss' ? 'boss_attack' : kind === 'judgment' ? 'judgment_strike' : 'add_attack', damage: dmg, playerIndex: t.i, addId });
   };
 
-  while (ts < timeLimit) {
+  while (ts < limitMs) {
     ts += CELESTIAL_TICK_MS;
     tickFrom = ticks.length;
+    if (minionsOn) {
+      for (const m of M) {
+        m.dealt = 0;
+        if (!m.dead && m.minion && advanceMinionRespawn(m.minion, CELESTIAL_TICK_MS)) {
+          emit({ type: 'minion_summoned', damage: 0, playerIndex: m.i, addId: -1, ...minionSummonMeta(m.minion) });
+        }
+      }
+    }
 
     // 0. clocks: Block Fury decay, boss paralysis, Judgment timer (frozen while paralyzed)
     if (furyOn) fury = Math.max(0, fury - furyDecay);
@@ -607,13 +683,19 @@ export function simulateCelestial(o) {
         spellInput.critDamage = m.player.critDamage;
         spellInput.spellVamp = m.player.spellVamp;
         spellInput.healingMult = healMult();
+        spellInput.minionAlive = isMinionAlive(m.minion);
         const res = processSpellsTick(m.spells, spellInput, rng);
+        const minionEvents = m.minion ? routeSpellHealToMinion(m.minion, res, baseMax(m)) : null;
         m.bm = res.buffModifiers;
         m.buffHpPct = m.bm.hpPercent;
         const totalHpPct = m.buffHpPct + stackHpPct(m);
         if (res.ownerHpDelta > 0) m.hp = Math.min(capOf(m), m.hp + res.ownerHpDelta * healMult());
         if (totalHpPct <= 0 && m.hp > baseMax(m)) m.hp = baseMax(m);
-        if (res.targetHpDelta < 0) bossHp = Math.max(0, bossHp + res.targetHpDelta);
+        if (res.targetHpDelta < 0) {
+          const before = bossHp;
+          bossHp = Math.max(0, bossHp + res.targetHpDelta);
+          m.dealt += before - bossHp;
+        }
         if (res.targetParalyzeMs && bossHp > 0) paralyzedMs = Math.max(paralyzedMs, res.targetParalyzeMs);
         if (res.targetBlinded && bossHp > 0) bossBlinded = true;
         const applied = [];
@@ -633,6 +715,9 @@ export function simulateCelestial(o) {
           for (const ev of res.events) {
             emit({ type: ev.type, damage: ev.value, playerIndex: m.i, addId: -1, spell: ev.spell, ...(ev.isCrit ? { isCrit: true } : {}) });
           }
+          if (minionEvents) for (const ev of minionEvents) {
+            emit({ type: ev.type, damage: ev.healed, playerIndex: m.i, addId: -1, spell: ev.spell, ...(ev.minionMaxHp !== undefined ? { minionMaxHp: ev.minionMaxHp } : {}) });
+          }
         }
         refreshView(m);
         if (bossHp <= 0) return bossDead();
@@ -640,9 +725,10 @@ export function simulateCelestial(o) {
         refreshView(m);
       }
       // 2c. auto-attack
+      attack: {
       const interval = Math.round(1000 / m.view.attackSpeed);
       m.timer += CELESTIAL_TICK_MS;
-      if (m.timer < interval) continue;
+      if (m.timer < interval) break attack;
       m.timer -= interval;
       const v = m.view;
       const A = Math.round(v.attack * attackMult());
@@ -652,6 +738,7 @@ export function simulateCelestial(o) {
         : tactics.focus === 'SPAWN' ? adds[0] ?? null
           : n() > tactics.holdCount ? adds[0] : null;
       if (add) {
+        m.dealt += Math.min(add.hp, first);
         add.hp = Math.max(0, add.hp - first);
         emit({ type: crit ? 'player_crit_add' : 'player_attack_add', damage: first, playerIndex: m.i, addId: add.id, isCrit: crit, addHpAfter: add.hp });
         lifesteal(m, first);
@@ -664,15 +751,17 @@ export function simulateCelestial(o) {
             emit({ type: 'add_dazed', damage: 0, playerIndex: m.i, addId: add.id, dazeMs: daze.durationMs });
           }
         }
-        continue;
+        break attack;
       }
       const dbl = rolls.double(m.i, v.doubleHit, ts);
+      m.dealt += Math.min(bossHp, first);
       bossHp = Math.max(0, bossHp - first);
       emit({ type: crit ? 'player_crit' : 'player_attack', damage: first, playerIndex: m.i, addId: -1, isCrit: crit });
       lifesteal(m, first);
       m.fluxHits += 1;
       if (m.stacks) m.stacks.onHitLanded();
       if (dbl && bossHp > 0) {
+        m.dealt += Math.min(bossHp, A);
         bossHp = Math.max(0, bossHp - A);
         emit({ type: 'player_attack', damage: A, playerIndex: m.i, addId: -1, doubleHit: true });
         lifesteal(m, A);
@@ -693,6 +782,24 @@ export function simulateCelestial(o) {
         bossDazedMs = daze.dazedMs;
         emit({ type: 'boss_dazed', damage: 0, playerIndex: m.i, addId: -1, dazeMs: daze.durationMs });
       }
+      }
+      // 2d. the member's minion swings at the boss (the Crusade's order: after its owner); Reap after a hit
+      // the boss survives
+      if (isMinionAlive(m.minion)) {
+        const ML = lane(rng, `p${m.i}:minion`);
+        const sw = minionSwing(m.minion, CELESTIAL_TICK_MS, ML);
+        if (sw) {
+          bossHp = Math.max(0, bossHp - sw.damage);
+          healMinionLifesteal(m.minion, sw.damage);
+          emit({ type: sw.isCrit ? 'minion_crit' : 'minion_hit', damage: sw.damage, playerIndex: m.i, addId: -1 });
+          if (bossHp <= 0) return bossDead();
+          const reap = rollMinionReap(m.minion, lane(ML, 'reap'));
+          if (reap > 0) {
+            paralyzedMs = Math.max(paralyzedMs, reap);
+            emit({ type: 'boss_paralyzed', damage: 0, playerIndex: m.i, addId: -1, paralyzeMs: reap, stunSource: REAP_STUN_SOURCE });
+          }
+        }
+      }
     }
 
     // 3. DoTs on the boss, per owner
@@ -706,7 +813,11 @@ export function simulateCelestial(o) {
     for (const m of M) {
       if (m.debuffs.length === 0) continue;
       const d = processDebuffsTick(m.debuffs, CELESTIAL_TICK_MS, ts, rng);
-      if (d.targetHpDelta < 0) bossHp = Math.max(0, bossHp + d.targetHpDelta);
+      if (d.targetHpDelta < 0) {
+        const before = bossHp;
+        bossHp = Math.max(0, bossHp + d.targetHpDelta);
+        m.dealt += before - bossHp;
+      }
       if (log) {
         for (const ev of d.events) {
           emit({
@@ -784,6 +895,14 @@ export function simulateCelestial(o) {
       }
     }
     for (const m of M) if (m.stacks) m.stacks.tick(CELESTIAL_TICK_MS);
+    if (minionsOn) {
+      for (const m of M) {
+        if (!m.minion) continue;
+        const heal = soulLinkHeal(m.minion, m.dealt);
+        if (heal > 0) emit({ type: 'minion_heal', damage: heal, playerIndex: m.i, addId: -1 });
+        if (m.dead && killMinion(m.minion)) emit({ type: 'minion_dead', damage: 0, playerIndex: m.i, addId: -1 });
+      }
+    }
     stampTick();
     if (afterTick) afterTick(ts, { members: M, adds, get bossHp() { return bossHp; }, set bossHp(v) { bossHp = v; } });
 
