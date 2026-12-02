@@ -12,12 +12,12 @@ import { fortressReplayCheck } from '../engine/pve/fortressReplay.js';
 import { worldBossReplayCheck, decodeWorldBossLog } from '../engine/pve/worldBossReplay.js';
 import { celestialMemberCheck } from '../engine/pve/celestialReplay.js';
 import { celestialBossStats, celestialAddStats } from '../engine/pve/celestial.js';
-import { crusadeReplay, crusadeResultOf, crusadeRows, crusadeSeats, crusadeDifficultyOf, loggedBossMaxHp } from '../engine/pve/crusadeReplay.js';
+import { crusadeReplay, crusadeMemberCheck, crusadeResultOf, crusadeRows, crusadeSeats, crusadeDifficultyOf, loggedBossMaxHp } from '../engine/pve/crusadeReplay.js';
 import { crusadeBossEntity } from '../engine/pve/crusade.js';
 import { dungeonMobs, raidMobs, dungeonSteps, DUNGEON_IDS } from '../engine/pve/enemies.js';
 import { FORTRESS_BOSS_GROUPS } from '../engine/pve/fortressBoss.js';
 import { FORTRESS_BOSSES, RAIDS, raidById } from '../game/fortress.js';
-import { CLASSIC_DUNGEONS, CRUSADE_HELL_BOSSES } from '../game/pveContent.js';
+import { CLASSIC_DUNGEONS, CRUSADE_HELL_BOSSES, CRUSADE_DIFFICULTIES } from '../game/pveContent.js';
 import { presetDuelFighter, opponentFighter, missingStats, arrange } from './duel.js';
 import { WORLD_BOSS_AFFINITIES } from '../game/worldBoss.js';
 
@@ -29,7 +29,7 @@ export const FIGHT_KINDS = Object.freeze([
   { id: 'worldBoss', label: 'World Boss' },
   { id: 'fortressBoss', label: 'Fortress Boss' },
   { id: 'celestial', label: 'Celestial Trial' },
-  { id: 'crusade', label: 'Hell Crusade (solo)' },
+  { id: 'crusade', label: 'Hell Crusade' },
 ]);
 const KIND_IDS = FIGHT_KINDS.map((k) => k.id);
 export const fightKindLabel = (id) => FIGHT_KINDS.find((k) => k.id === id)?.label ?? '';
@@ -70,7 +70,8 @@ export function detectFightKind(parsed) {
   if (!isObj(parsed)) return null;
   // a finished Celestial Trial (`GET /crusade/<id>`): the fight is under `celestialResult`; a lobby has none
   if (celestialTicks(parsed)) return 'celestial';
-  // a Hell Crusade (`POST /crusade/solo`): one fight per boss under `result.bossResults`
+  // a Hell Crusade (`POST /crusade/solo`, or a party's `GET /crusade/<id>`): one fight per boss under
+  // `result.bossResults`
   if (crusadeResultOf(parsed)) return 'crusade';
   const log = parsed.combatLog;
   // The Fortress sends its rows as they are; the World Boss sends them packed as `{v, types, ticks}`
@@ -137,21 +138,54 @@ export function describeFight(kind, target = {}) {
   }
   if (kind === 'crusade') {
     const d = DIFFICULTY_NAMES[target.difficulty];
-    return `Hell Crusade (solo${d ? `, ${d}${target.mythicPlus > 0 ? `+${target.mythicPlus}` : ''}` : ''})`;
+    const size = target.seats > 1 ? `party of ${target.seats}` : 'solo';
+    return `Hell Crusade (${size}${d ? `, ${d}${target.mythicPlus > 0 ? `+${target.mythicPlus}` : ''}` : ''})${target.seats > 1 && target.member ? `, as ${target.member}` : ''}`;
   }
   return fightKindLabel(kind);
 }
 
 /**
- * What a Hell Crusade response says about itself: `{difficulty, mythicPlus, seats}` (the difficulty is read
- * from the first boss's HP, the response does not name it); nulls when it is not a Crusade.
+ * What a Hell Crusade response says about itself: `{difficulty, mythicPlus, seats}`. A party's response
+ * names the difficulty; a solo one does not, so it is read from the bosses' HP. Nulls when it is not a Crusade.
  */
 export function crusadeRunOf(parsed) {
   const res = isObj(parsed) ? crusadeResultOf(parsed) : null;
   if (!res) return { difficulty: null, mythicPlus: 0, seats: 0 };
   const mythicPlus = Number.isInteger(parsed.mythicPlusLevel) && parsed.mythicPlusLevel > 0 ? parsed.mythicPlusLevel : 0;
   const seats = crusadeSeats(res).length;
-  return { difficulty: crusadeDifficultyOf(res, { playerCount: Math.max(1, seats), mythicPlus }), mythicPlus, seats };
+  const named = CRUSADE_DIFFICULTIES.includes(parsed.difficulty) ? parsed.difficulty : null;
+  return { difficulty: named ?? crusadeDifficultyOf(res, { playerCount: Math.max(1, seats), mythicPlus }), mythicPlus, seats };
+}
+
+const nameOf = (p) => (typeof p?.playerName === 'string' ? p.playerName : null);
+/** The seat of the participant with the character's name, else the first. */
+function seatByName(parsed, characterName) {
+  const list = Array.isArray(parsed.participants) ? parsed.participants : [];
+  const want = String(characterName ?? '').trim().toLowerCase();
+  const hit = want ? list.findIndex((p) => String(p?.playerName ?? '').trim().toLowerCase() === want) : -1;
+  const index = hit >= 0 ? hit : 0;
+  return { index, name: nameOf(list[index]) };
+}
+/** Every participant but the one at `index`: `[{index, playerId, name}]`. */
+const othersOf = (parsed, index) => (Array.isArray(parsed.participants) ? parsed.participants : [])
+  .map((p, i) => ({ index: i, playerId: typeof p?.playerId === 'string' ? p.playerId : null, name: nameOf(p) }))
+  .filter((p) => p.index !== index);
+
+/**
+ * Which member of a Hell Crusade response the user is (the participant with the character's name, else the
+ * first): `{index, name}`; nulls when the response is not a Crusade. A solo response lists no one: seat 0.
+ */
+export function crusadeSeatOf(parsed, characterName = null) {
+  if (!isObj(parsed) || !crusadeResultOf(parsed)) return { index: null, name: null };
+  return seatByName(parsed, characterName);
+}
+
+/** The other members of a party Hell Crusade: `[{index, playerId, name}]` (empty for a solo run). */
+export function crusadePartnersOf(parsed, characterName = null) {
+  const seat = crusadeSeatOf(parsed, characterName);
+  if (seat.index == null) return [];
+  const living = new Set(crusadeSeats(crusadeResultOf(parsed)));
+  return othersOf(parsed, seat.index).filter((p) => living.has(p.index));
 }
 
 /**
@@ -160,11 +194,7 @@ export function crusadeRunOf(parsed) {
  */
 export function celestialSeatOf(parsed, characterName = null) {
   if (!isObj(parsed) || !celestialTicks(parsed)) return { index: null, name: null, difficulty: null };
-  const list = Array.isArray(parsed.participants) ? parsed.participants : [];
-  const want = String(characterName ?? '').trim().toLowerCase();
-  const hit = want ? list.findIndex((p) => String(p?.playerName ?? '').trim().toLowerCase() === want) : -1;
-  const index = hit >= 0 ? hit : 0;
-  return { index, name: typeof list[index]?.playerName === 'string' ? list[index].playerName : null, difficulty: typeof parsed.difficulty === 'string' ? parsed.difficulty : null };
+  return { ...seatByName(parsed, characterName), difficulty: typeof parsed.difficulty === 'string' ? parsed.difficulty : null };
 }
 
 /**
@@ -175,9 +205,7 @@ export function celestialSeatOf(parsed, characterName = null) {
 export function celestialPartnersOf(parsed, characterName = null) {
   const seat = celestialSeatOf(parsed, characterName);
   if (seat.index == null) return [];
-  return (Array.isArray(parsed.participants) ? parsed.participants : [])
-    .map((p, index) => ({ index, playerId: typeof p?.playerId === 'string' ? p.playerId : null, name: typeof p?.playerName === 'string' ? p.playerName : null }))
-    .filter((p) => p.index !== seat.index);
+  return othersOf(parsed, seat.index);
 }
 
 const rule = (name, checked, failed, note) => ({ rule: name, status: checked === 0 ? 'skipped' : failed > 0 ? 'fail' : 'pass', checked, failed, ...(note ? { note } : {}) });
@@ -249,10 +277,11 @@ function celestialReport(parsed, attacker, characterName, partners = []) {
 
 /**
  * The Hell Crusade report (engine/pve/crusadeReplay.js). The bosses' HP is checked from the log alone.
- * With the user's Fighter the whole run is replayed, the rolls taken from the log, and every row compared.
- * Only a solo run: a party's other members are not known.
+ * A solo run is replayed whole with the user's Fighter, the rolls taken from the log, and every row compared.
+ * A party run is checked one seat at a time (`crusadeMemberCheck`): the user's, and each partner whose build
+ * is saved; what the rest of the party decides is taken from the log.
  */
-function crusadeReport(parsed, attacker) {
+function crusadeReport(parsed, attacker, characterName = null, partners = []) {
   const res = crusadeResultOf(parsed);
   const { difficulty, mythicPlus, seats } = crusadeRunOf(parsed);
   const mismatches = [];
@@ -282,7 +311,42 @@ function crusadeReport(parsed, attacker) {
   });
   rules.push(rule('Enemy HP', checked, failed, `The three bosses' HP on ${DIFFICULTY_NAMES[difficulty]}${mythicPlus > 0 ? `+${mythicPlus}` : ''} (read from the bosses' HP: the log does not name the difficulty).`));
   if (seats !== 1) {
-    skipAll('Only a solo run is checked: the other members\' builds are not known.');
+    const mine = crusadeSeatOf(parsed, characterName).index;
+    // one seat's rules: `who` is 'Your' or the partner's name; `fighter` null leaves them skipped
+    const seat = (who, fighter, index, notes, missing) => {
+      const names = [`${who} events`, `${who} damage`, `${who} HP`, `${who} minion HP`];
+      if (!fighter) {
+        for (const n of names.slice(0, 3)) rules.push(rule(n, 0, 0, missing));
+        return;
+      }
+      const r = crusadeMemberCheck(res, { fighter, index, difficulty, mythicPlus, maxMismatches: 40 });
+      rules.push(rule(names[0], r.events.logged + r.events.extra, r.events.missing + r.events.extra, `${notes.events}${r.sharedDots ? ' DoT rows are left out too: another member\'s DoTs stack onto the same one.' : ''}`));
+      rules.push(rule(names[1], r.damage.checked, r.damage.failed, notes.damage));
+      rules.push(rule(names[2], r.hp.checked, r.hp.failed, notes.hp));
+      if (r.minionHp.checked > 0) rules.push(rule(names[3], r.minionHp.checked, r.minionHp.failed));
+      const RULE = { missing: names[0], extra: names[0], damage: names[1], hp: names[2], minionHp: names[3] };
+      for (const m of r.mismatches) {
+        const where = `boss ${m.boss + 1}, ${m.type}`;
+        mismatches.push({
+          rule: RULE[m.kind], index: m.timestamp,
+          message: m.kind === 'missing' ? `${where}: in the log, not produced by the app` : m.kind === 'extra' ? `${where}: produced by the app, not in the log`
+            : `${where}: the log has ${m.expected}, the app ${m.actual}`,
+        });
+      }
+    };
+    seat('Your', attacker, mine, {
+      events: 'Each of your rows comes at the same tick, and the app adds none. The boss\'s stuns, blinds and lost swings are left out: the whole party decides them.',
+      damage: 'What you deal, and what the boss deals to you (a partner\'s weakening debuff is not known and shows up here).',
+      hp: 'Your HP after each of your rows.',
+    }, 'Needs one of your presets.');
+    for (const p of partners) {
+      if (!p?.fighter || !Number.isInteger(p.index) || p.index === mine) continue;
+      seat(`${p.name || 'Partner'}'s`, p.fighter, p.index, {
+        events: `From ${p.name || 'the partner'}'s saved Rankings profile, which has their stats, sigils and glyphs but no talents: differences here can come from that.`,
+        damage: '',
+        hp: 'Their HP after each of their rows.',
+      }, '');
+    }
     return done();
   }
   if (!attacker) {
@@ -353,10 +417,11 @@ export function bestArenaCheck(parsed, { character, opponent, prefer = null }) {
  *   kind: a Fighter (build/fighter.js `buildFighter`). Null leaves the sheet rules skipped.
  * @param {Object|null} [o.defender]  arena only
  * @param {{dungeon?: string, raid?: string, step?: number, affinity?: string, group?: string, member?: string}} [o.target]
- *   (`member`: Celestial, the character's name, which picks its seat in the party)
+ *   (`member`: Celestial or a party Crusade, the character's name, which picks its seat in the party)
  *   what was fought; a part left out leaves the rules that need it skipped
- * @param {Array<{index: number, name: string|null, fighter: Object}>} [o.partners]  Celestial: other members whose
- *   build is known (celestialPartnersOf gives the seats); each is checked from their own seat
+ * @param {Array<{index: number, name: string|null, fighter: Object}>} [o.partners]  Celestial or a party Crusade:
+ *   other members whose build is known (celestialPartnersOf / crusadePartnersOf give the seats); each is
+ *   checked from their own seat
  * @returns {{ok: boolean, mismatches: Array<Object>, rules: Array<Object>, totalMismatches: number}}
  */
 export function verifyFightLog(parsed, { kind, attacker = null, defender = null, target = {}, partners = [] } = {}) {
@@ -376,7 +441,7 @@ export function verifyFightLog(parsed, { kind, attacker = null, defender = null,
       return celestialReport(parsed, attacker, target.member ?? null, Array.isArray(partners) ? partners : []);
     case 'crusade':
       if (!crusadeResultOf(parsed)) throw new Error('this is not a Hell Crusade result');
-      return crusadeReport(parsed, attacker);
+      return crusadeReport(parsed, attacker, target.member ?? null, Array.isArray(partners) ? partners : []);
     default:
       throw new Error(`unknown fight '${kind}'`);
   }

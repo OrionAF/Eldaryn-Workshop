@@ -367,11 +367,12 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
   // --- opening (L2231876-2232101): only with a minion in the party. A living minion is carried in (its
   // buffs end, soul-link bonus 0, HP and timer reset), a dead one is summoned and its unspent death ward
   // leaves the owner's shield (2.8.2); the summon window delays everyone's first swing
-  let windowMs = 0;
   let bossTimer = 0;
+  const summons = minionsOn ? s.minions.map((m, i) => (m && alive[i] && !m.alive ? m : null)) : [];
+  let windowMs = openingSummonWindowMs(summons);
+  // a one-seat check takes the window from the log: another member's summon delays everyone (crusadeReplay.js)
+  if (o.openingWindowMs) windowMs = o.openingWindowMs(bossIndex, windowMs);
   if (minionsOn) {
-    const summons = s.minions.map((m, i) => (m && alive[i] && !m.alive ? m : null));
-    windowMs = openingSummonWindowMs(summons);
     openMinionTick();
     for (let i = 0; i < n; i++) {
       const m = s.minions[i];
@@ -385,6 +386,8 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
       }
     }
     finishMinionTick();
+  }
+  if (minionsOn || windowMs > 0) {
     elapsed += windowMs;
     for (let i = 0; i < n; i++) swingT[i] = openingSwingTimerStart(Math.round(1000 / s.entities[i].attackSpeed), windowMs, swingT[i]);
     bossTimer = openingSwingTimerStart(bossInterval0, windowMs, 0);
@@ -434,6 +437,11 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
     // --- the seats, in order (L2232461-2235917)
     for (let i = 0; i < n; i++) {
       if (!alive[i]) continue;
+      // a one-seat check takes what the seats before this one did to the boss from the log (crusadeReplay.js)
+      if (o.beforeSeat) {
+        o.beforeSeat(elapsed, i, boss);
+        if (boss.hp <= 0) return bossDied();
+      }
       const base = s.entities[i];
       const maxHp = s.maxHps[i];
       swingT[i] += dtMs;
@@ -669,19 +677,18 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
     const bossAttack = weakenedAttack(boss.attack, debuffs);
     bossTimer += dtMs;
     let statusSwing = false;
-    if (bossTimer >= bossInterval) {
-      bossTimer -= bossInterval;
-      const target = focus && alive[focus.index] === true ? focus.index : highestHp(hps, alive);
+    // a one-seat check scripts the boss's swing from the log (crusadeReplay.js): `null` no swing this tick,
+    // else `{target, status}` with status a lost swing's row type or null for a hit
+    const scripted = o.bossSwing ? o.bossSwing(elapsed) : undefined;
+    if (scripted !== undefined ? scripted !== null : bossTimer >= bossInterval) {
+      if (scripted === undefined) bossTimer -= bossInterval;
+      const target = scripted ? scripted.target : focus && alive[focus.index] === true ? focus.index : highestHp(hps, alive);
       if (target === -1) break;
-      if (boss.paralyzedMs > 0) {
-        emit({ timestamp: elapsed, type: 'boss_paralyze', damage: 0, playerIndex: target });
-        statusSwing = true;
-      } else if (boss.fearedMs > 0) {
-        emit({ timestamp: elapsed, type: 'boss_fear', damage: 0, playerIndex: target });
-        statusSwing = true;
-      } else if (boss.blinded) {
-        boss.blinded = false;
-        emit({ timestamp: elapsed, type: 'boss_blind', damage: 0, playerIndex: target });
+      const status = scripted ? scripted.status
+        : boss.paralyzedMs > 0 ? 'boss_paralyze' : boss.fearedMs > 0 ? 'boss_fear' : boss.blinded ? 'boss_blind' : null;
+      if (status) {
+        if (status === 'boss_blind') boss.blinded = false;
+        emit({ timestamp: elapsed, type: status, damage: 0, playerIndex: target });
         statusSwing = true;
       } else {
         let hit = target;
@@ -692,7 +699,7 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
         const dmgOn = (v) => (v.damageReduction > 0 ? Math.max(1, Math.round(bossAttack * (1 - v.damageReduction / 100))) : bossAttack);
         // the focus holder's lethal hit goes to the next-highest living seat instead (party only,
         // L2236253-2236392)
-        if (!negated && minionTarget === -1 && focus && focus.lethalRedirect === 'always' && target === focus.index &&
+        if (!scripted && !negated && minionTarget === -1 && focus && focus.lethalRedirect === 'always' && target === focus.index &&
           hps[target] - absorbWithShield(s.shieldCur[target] ?? 0, dmgOn(view)).hpDamage <= 0) {
           const alt = highestHp(hps, alive, target);
           if (alt !== -1) {
@@ -826,6 +833,8 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
         for (let k = logFrom; k < ticks.length; k++) ticks[k].playerShieldHps = sh;
       }
     }
+    // a one-seat check takes what the rest of the party decided this tick from the log (crusadeReplay.js)
+    if (o.afterTick) o.afterTick(elapsed, boss, s);
     if (!(boss.hp > 0)) break;
   }
   return end(boss.hp <= 0);
@@ -857,7 +866,7 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
  * @param {{party: Array<Object>, difficulty: 'NORMAL'|'HARD'|'MYTHIC', mythicPlus?: number, playerCount?: number,
  *   stackPlayerIndex?: number, stackSigils?: Array<boolean|null|undefined>,
  *   focus?: {index: number, lethalRedirect: string}|null, bosses?: Array<Object>, rng: () => number, log?: boolean,
- *   dtMs?: number}} o  `stackSigils`: per seat, the member carries its own stack sigils (2.9.2 per-slot path,
+ *   dtMs?: number, hooks?: Object}} o  `stackSigils`: per seat, the member carries its own stack sigils (2.9.2 per-slot path,
  *   resolvePartyStacks); without it the stack player's runtime is the only one (legacy)
  * @returns {CrusadeResult}
  */
@@ -899,6 +908,8 @@ export function simulateCrusade(o) {
   // the run's stack runtimes and Iron Bastion glyph thorns, by seat (L2237849-2237866, 2.9.2)
   const party = resolvePartyStacks(members, { stackPlayerIndex, stackSigils: o.stackSigils });
   const focus = o.focus && members[o.focus.index] ? o.focus : null;
+  // a one-seat replay's hooks (crusadeReplay.js crusadeMemberCheck): openingWindowMs, beforeSeat, bossSwing, afterTick
+  const hooks = o.hooks ?? {};
 
   const bossResults = [];
   let elapsed = 0;
@@ -924,8 +935,9 @@ export function simulateCrusade(o) {
     const boss = crusadeBossEntity(bosses[b], playerCount, difficulty, mythicPlus);
     // every runtime's target side (Sunder / Siegebreaker) resets per boss; Bulwark / Elusive carry (L2238162-2238180)
     for (const st of party.stacks) st?.resetTarget();
-    const windowMs = openingSummonWindowMs(s.minions.map((m, i) => (m && s.alive[i] && !m.alive ? m : null)));
-    const r = simulateBossFight(b, boss, s, { dtMs, elapsed, limit, party, focus, log, onTick: o.onTick }, rng);
+    let windowMs = openingSummonWindowMs(s.minions.map((m, i) => (m && s.alive[i] && !m.alive ? m : null)));
+    if (hooks.openingWindowMs) windowMs = hooks.openingWindowMs(b, windowMs);
+    const r = simulateBossFight(b, boss, s, { dtMs, elapsed, limit, party, focus, log, onTick: o.onTick, ...hooks }, rng);
     bossResults.push({ ...r, bossMaxHp: boss.maxHp, bossHpLeft: boss.hp, hpLeft: s.hps.slice() });
     elapsed += r.totalDuration;
     limit += windowMs;

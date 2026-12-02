@@ -42,7 +42,7 @@ const text = (id) => view.q(`[data-testid="${id}"]`)?.textContent.replace(/\s+/g
 
 it('with no log it lists the fights, says why Campaign is not one, and cannot check', () => {
   view = setup(VerifyFightLog);
-  expect([...select('Fight').options].map((o) => o.textContent)).toEqual(['Arena duel', 'Dungeon', 'Village Raid', 'World Boss', 'Fortress Boss', 'Celestial Trial', 'Hell Crusade (solo)']);
+  expect([...select('Fight').options].map((o) => o.textContent)).toEqual(['Arena duel', 'Dungeon', 'Village Raid', 'World Boss', 'Fortress Boss', 'Celestial Trial', 'Hell Crusade']);
   expect(text('campaign-note')).toMatch(/Campaign is not listed/);
   expect(view.qa('button').find((b) => /Check log again/.test(b.textContent)).disabled).toBe(true);
   expect(text('replay-rules')).toBeNull();
@@ -140,6 +140,35 @@ it('a solo Hell Crusade: read from the log and replayed with the active preset a
   expect(text('replay-skipped')).toBeNull();
   expect(view.q('[data-testid="replay-check"] [role="status"]').textContent).toContain('replays the whole run with your preset');
   expect([...view.qa('[data-testid="replay-rules"] tbody th')].map((x) => x.textContent.trim())).toEqual(['Enemy HP', 'Fights', 'Events', 'Damage', 'Boss HP', 'Your HP']);
+});
+
+it('a party Hell Crusade: your seat is checked with the active preset, a saved partner from their saved build', () => {
+  const w = characterOf(warrior);
+  const foe = { ...cloneAsOpponent(w, w.presets.find((p) => p.name === 'TANK').id, 'WARRIOR_TANK', 'Tin Can'), id: 'opp-1', imported: { playerId: 'a'.repeat(24), level: 73 } };
+  const base = characterOf(sentinel);
+  const mine = buildFighter(base, base.activePresetId);
+  const r = simulateCrusade({ party: [opponentFighter(foe), mine], difficulty: 'NORMAL', rng: laneRng(9), log: true, stackSigils: [true, true] });
+  const run = {
+    id: 'c1', crusadeType: 'HELL', difficulty: 'NORMAL', mythicPlusLevel: 0, isSolo: false,
+    participants: [{ playerId: 'a'.repeat(24), playerName: 'Tin Can' }, { playerId: 'b'.repeat(24), playerName: base.name }],
+    result: {
+      success: r.success, totalDuration: r.totalDuration, playerMaxHps: [...r.playerMaxHps, 0], enchantStoneDrops: [],
+      bossResults: r.bossResults.map((b, k) => ({ bossIndex: k, success: b.success, ticks: b.ticks, totalDuration: b.totalDuration })),
+    },
+  };
+  open(run, { character: base });
+  expect(select('Fight').value).toBe('crusade');
+  expect(text('replay-checked')).toContain(`Checked as Hell Crusade (party of 2, Normal), as ${base.name}, against `);
+  expect(text('replay-verdict')).toBe('No rule failed');
+  expect(text('crusade-party')).toContain('Your partners are not checked');
+  const rules = () => [...view.qa('[data-testid="replay-rules"] tbody th')].map((x) => x.textContent.trim());
+  expect(rules().slice(0, 4)).toEqual(['Enemy HP', 'Your events', 'Your damage', 'Your HP']);
+  expect(rules().some((x) => x.startsWith('Tin Can'))).toBe(false);
+
+  open(run, { character: { ...base, opponents: [foe] } });
+  expect(text('replay-verdict')).toBe('No rule failed');
+  expect(text('crusade-party')).toContain('Tin Can is checked from the saved opponent of that name.');
+  expect(rules()).toEqual(expect.arrayContaining(["Tin Can's events", "Tin Can's damage", "Tin Can's HP"]));
 });
 
 // An Arena log: the tab picks the opponent fought (when the log names a saved one) and the preset that fits.
