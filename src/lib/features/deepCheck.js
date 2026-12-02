@@ -19,6 +19,8 @@ import { residualFor, resolveTarget, makeObjective } from '../search/objectives.
 import { BLOCKS, SPACE_DEFAULTS } from '../search/space.js';
 import { computePresetStats } from '../build/stats.js';
 import { equipSetKey } from '../build/presetInputs.js';
+import { buildFighter } from '../build/fighter.js';
+import { withPickedHolds } from '../search/celestialObjective.js';
 import { hashSeed } from '../engine/rng.js';
 import { runSwapMetrics, verdictFor, withItem } from './swap.js';
 
@@ -101,10 +103,16 @@ export async function deepCheck(request, { signal, onProgress, phaseScope } = {}
       sc?.close();
     }
   };
-  const { character, presetId, drop, goal, guards = [], seed = 1, precision = 'standard', reuse = null } = request ?? {};
-  if (!character || !presetId || !drop?.item || !drop.slot || !goal) throw new Error('deepCheck: character, presetId, drop and goal are required');
+  const { character, presetId, drop, seed = 1, precision = 'standard', reuse = null } = request ?? {};
+  if (!character || !presetId || !drop?.item || !drop.slot || !request.goal) throw new Error('deepCheck: character, presetId, drop and goal are required');
   const preset = character.presets.find((p) => p.id === presetId);
   if (!preset) throw new Error(`deepCheck: unknown preset ${presetId}`);
+  // A Celestial goal on Hold gets its hold count here, once, from the preset as it is without the drop
+  // (celestialObjective.js pickCelestialHold). Left to each phase, the two searches would each pick their own
+  // (the second with the drop on) and the confirmation would run on the game's estimate: three fights that
+  // are not the same fight. With the number in the target every phase, and both sides of every contrast,
+  // hold the same adds.
+  const [goal, ...guards] = withPickedHolds([request.goal, ...(request.guards ?? [])], { character, fighter: buildFighter(character, presetId) });
   const realm = drop.realm === 'oblivion' ? 'oblivion' : 'base';
   const setKey = equipSetKey(preset, realm);
   const withDrop = withItem(character, setKey, drop.slot, drop.item);
