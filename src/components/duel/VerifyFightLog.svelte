@@ -11,7 +11,7 @@
    */
   import {
     FIGHT_KINDS, DUNGEON_OPTIONS, RAID_OPTIONS, STEP_OPTIONS, AFFINITY_OPTIONS, FORTRESS_OPTIONS,
-    detectFightKind, verifyFightLog, describeFight, fightKindLabel, fortressGroupOf, isPveKind, celestialSeatOf, celestialPartnersOf, crusadeRunOf,
+    detectFightKind, verifyFightLog, describeFight, fightKindLabel, fortressGroupOf, isPveKind, celestialSeatOf, celestialPartnersOf, crusadeRunOf, arenaOpponentOf, bestArenaCheck,
   } from '../../lib/features/verifyLog.js';
   import { buildFighter } from '../../lib/build/fighter.js';
   import { opponentFighter, missingStats } from '../../lib/features/duel.js';
@@ -22,8 +22,13 @@
   import Button from '../ui/Button.svelte';
   import Banner from '../ui/Banner.svelte';
 
-  /** @type {{fighters?: {attacker: Object, defender: Object, label: string}|null, handoff?: {text: string, n: number}|null, pickOne?: boolean, character?: Object|null}} */
-  let { fighters = null, handoff = null, pickOne = false, character = null } = $props();
+  /**
+   * `duel`: what the Duel tab has picked (`{presetId, opponent}`, the opponent null when it is "All opponents").
+   * An Arena log is checked against the opponent it was fought with when that one is saved, else the tab's,
+   * and against whichever of the character's presets fits it: the game fights with the preset active there.
+   * @type {{fighters?: {attacker: Object, defender: Object, label: string}|null, handoff?: {text: string, n: number}|null, pickOne?: boolean, character?: Object|null, duel?: {presetId: string, opponent: Object|null}|null}}
+   */
+  let { fighters = null, handoff = null, pickOne = false, character = null, duel = null } = $props();
 
   const NOT_SET = { value: '', label: 'Not set' };
   const withNotSet = (options) => [NOT_SET, ...options];
@@ -38,6 +43,7 @@
   let report = $state(null);
   let checkedAs = $state(''); // what the shown report was held against
   let partnerNames = $state([]); // Celestial: the partners whose saved build was checked
+  let arenaInfo = $state(null); // Arena: which preset and opponent the check picked, and why
   let error = $state('');
 
   const STATUS = { pass: ['✓', 'Pass'], fail: ['✕', 'Fail'], skipped: ['–', 'Skipped'] };
@@ -55,9 +61,12 @@
   const fightersLabel = $derived(
     pve
       ? preset ? 'Check against one of my presets' : 'Check against one of my presets (no character is selected)'
-      : fighters ? `Check against these fighters: ${fighters.label}` : pickOne ? 'Check against the duel fighters (pick one opponent first)' : 'Check against the duel fighters (set up a duel first)',
+      : arenaAuto ? (pickOne ? 'Check against my presets and the opponent fought (a saved one, or pick one opponent first)' : 'Check against my presets and the opponent fought')
+        : fighters ? `Check against these fighters: ${fighters.label}` : pickOne ? 'Check against the duel fighters (pick one opponent first)' : 'Check against the duel fighters (set up a duel first)',
   );
-  const canUseFighters = $derived(pve ? !!preset : !!fighters);
+  // an Arena log picks its own sides when the character has a preset and an opponent to try
+  const arenaAuto = $derived(!!character && presets.length > 0 && (character.opponents ?? []).length > 0);
+  const canUseFighters = $derived(pve ? !!preset : arenaAuto || !!fighters);
 
   /** @param {boolean} fresh  a newly loaded log: read the fight (and the fortress) from it first */
   function check(source = text, fresh = false) {
@@ -79,7 +88,25 @@
       // (a solo Crusade too: the whole run is replayed with the preset)
       if ((kind === 'celestial' || kind === 'crusade') && presets.length) useFighters = true;
     }
+    arenaInfo = null;
     try {
+      if (kind === 'arena' && arenaAuto) {
+        const fought = arenaOpponentOf(parsed, character.opponents);
+        const opp = fought ?? duel?.opponent ?? null;
+        if (fresh && opp) useFighters = true;
+        const best = useFighters && opp ? bestArenaCheck(parsed, { character, opponent: opp, prefer: duel?.presetId ?? null }) : null;
+        if (best) {
+          const nameOf = (id) => presets.find((p) => p.id === id)?.name ?? 'a preset';
+          arenaInfo = {
+            preset: nameOf(best.presetId), opponent: opp.name || 'Opponent', known: !!fought, named: typeof parsed.opponentId === 'string',
+            tab: duel?.presetId && duel.presetId !== best.presetId ? nameOf(duel.presetId) : '',
+            others: best.tried.filter((x) => x.presetId !== best.presetId).map((x) => `${nameOf(x.presetId)}: ${x.differences} difference${x.differences === 1 ? '' : 's'}`),
+          };
+          report = best.report;
+          checkedAs = `${describeFight(kind, {})}, against ${arenaInfo.preset} vs ${arenaInfo.opponent}`;
+          return;
+        }
+      }
       const seat = kind === 'celestial' ? celestialSeatOf(parsed, character?.name) : null;
       const run = kind === 'crusade' ? crusadeRunOf(parsed) : null;
       const picked = {
@@ -174,6 +201,22 @@
         <Banner variant="estimate">
           The game server runs the Celestial Trial, and each member is checked from their own seat: boss HP, add HP and the other member's
           fate are taken from the log. {partnerNames.length ? `${partnerNames.join(' and ')} is checked from the saved opponent of that name.` : 'Your partner is not checked: the app has no saved opponent imported from that player.'}
+        </Banner>
+      {/if}
+      {#if arenaInfo}
+        <Banner variant={arenaInfo.known ? 'info' : 'estimate'}>
+          <span data-testid="arena-sides">
+            {#if arenaInfo.known}
+              This fight was against {arenaInfo.opponent}, one of your saved opponents.
+            {:else if arenaInfo.named}
+              The opponent of this fight is not among your saved opponents, so it is checked against {arenaInfo.opponent}, the Duel tab's
+              pick. Unless that is who you fought, differences are expected: open the opponent in Rankings to save their build.
+            {:else}
+              The log does not say who was fought, so it is checked against {arenaInfo.opponent}, the Duel tab's pick. Unless that is who
+              you fought, differences are expected.
+            {/if}
+            The game fights with the preset active there; of yours, {arenaInfo.preset} fits this log best{arenaInfo.others.length ? ` (${arenaInfo.others.join('; ')})` : ''}.{arenaInfo.tab ? ` The Duel tab has ${arenaInfo.tab} picked.` : ''}
+          </span>
         </Banner>
       {/if}
       {#if kind === 'crusade'}

@@ -27,6 +27,8 @@ describe.each(CELESTIAL_LOGS.map((l) => [l.id, l]))('Celestial replay: %s', (id,
   const report = celestialReplay(L.fight, {
     party: L.party(), difficulty: L.difficulty, tactics: L.tactics, stackPlayerIndex: L.stackPlayerIndex,
     resync: L.resync, maxMismatches: 100,
+    // the five logs are 2.7.3 captures: a dodge was still a player_block row then
+    rules: { missRows: false },
   });
   const exp = EXPECT[id];
   const known = KNOWN[id] ?? [];

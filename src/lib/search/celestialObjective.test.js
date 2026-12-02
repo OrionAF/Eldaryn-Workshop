@@ -361,6 +361,8 @@ describe.skipIf(!process.env.CELESTIAL_E2E)('Celestial optimise run, sigils only
 });
 
 // The hold count is not the user's to set: a run picks it once, with the starting build.
+// (This party is from October 2026: a level 85 Sentinel with a level 73 Warrior tank, weak for the level. What
+// a party of today's level does is in __fixtures__/real/currentParties.test.js.)
 describe('picking the hold count', () => {
   const ctx = (objective = { kind: 'win-chance' }) => ({ character: me, partner: rosterPartner, fighter: myFighter, objective });
   const safe = pickCelestialHold(hard({ level: 85 }), ctx());

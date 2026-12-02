@@ -223,7 +223,9 @@ export function defaultTankIndex(fighters) {
  * @property {() => number} [rng]
  * @property {Object} [rolls]  overrides celestialRolls(rng)
  * @property {boolean} [log=false]  keep the event log (server tick shape)
- * @property {{overloadEnd?: 'belowThreshold'|'never', overloadJudgment?: boolean}} [rules]
+ * @property {{overloadEnd?: 'belowThreshold'|'never', overloadJudgment?: boolean, missRows?: boolean}} [rules]
+ *   missRows (default true): a member with miss chance logs the boss's avoided swing as player_miss, as the
+ *   server did on 2026-12-01 (2.10.1, NORMAL); false keeps player_block, as it did on 2026-10-15 (2.7.3, HARD)
  * @property {(ts: number, state: Object) => void} [afterTick]  replay hook: may overwrite state; a boss HP of 0 set here ends the fight
  * @property {(ts: number, index: number, state: Object) => void} [beforeMember]  replay hook, before each living member's turn
  */
@@ -361,6 +363,7 @@ export function simulateCelestial(o) {
   const log = o.log === true;
   const overloadEndsBelow = (o.rules?.overloadEnd ?? 'belowThreshold') === 'belowThreshold';
   const overloadJudgment = o.rules?.overloadJudgment ?? true;
+  const missRows = o.rules?.missRows ?? true;
   const { afterTick = null, beforeMember = null } = o;
 
   const S = diff.spells;
@@ -663,7 +666,10 @@ export function simulateCelestial(o) {
       if (avoided) {
         // (a one-seat replay answers 'minion' for a block the log gives to a stand-in's demon: its Fury)
         if (t.i === tankIndex && furyOn) fury = Math.min(maxBlockStacks, fury + (avoided === 'minion' ? minionBlockFury : 1));
-        emit({ type: add ? 'add_block' : 'player_block', damage: 0, playerIndex: t.i, addId });
+        // a member with miss chance avoids the boss's swing as a miss (the Crusade's rule, crusade.js); an add's
+        // avoided swing is add_block either way (server log 2026-12-01: a Sentinel holding, 32 player_miss, 2
+        // add_block). The 2.7.3 logs of October name it player_block (rules.missRows; combat-pve.md §20.12)
+        emit({ type: add ? 'add_block' : missRows && v.missChance > 0 ? 'player_miss' : 'player_block', damage: 0, playerIndex: t.i, addId });
         if (t.stacks) {
           t.thorns += t.stacks.blockReflect(0);
           t.stacks.onEvaded();
