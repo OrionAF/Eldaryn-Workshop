@@ -178,7 +178,7 @@ export function saturatedPerBuild(objective, effort, races) {
   if (typeof objective?.rateTieN !== 'function') return null;
   if ((effort.deltaKind ?? objective.deltaKind) !== 'absolute' || !(effort.delta > 0)) return null;
   const at = (arms) => {
-    const o = { n0: effort.n0, maxN: effort.maxN, alpha: effort.alpha / arms, delta: effort.delta, deltaKind: effort.deltaKind, tieLook: effort.tieLook };
+    const o = { n0: effort.n0, maxN: effort.maxN, alpha: effort.alpha / arms, delta: effort.delta, deltaKind: effort.deltaKind, tieLook: effort.tieLook, fineLooks: effort.fineLooks };
     const looks = looksFor(objective, o);
     const n = objective.rateTieN({ alpha: o.alpha / looks.length, delta: effort.delta });
     return looks.find((m) => m >= n) ?? effort.maxN;

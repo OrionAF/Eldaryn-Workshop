@@ -81,10 +81,14 @@ export function resolveEffort(raw, objective) {
   // win rate's tie look (both benchmarks only; not Effort controls)
   // batchDrop: false restores the one-at-a-time Minimise (benchmarks only; simulation.md §Minimise and confirm)
   // rerace: false restores one visit per block and pass (benchmarks only; simulation.md §Search, local strategy)
+  // fineLooks: looks between the doublings, on for a PVP win rate, where races run deep (simulation.md §Sequential
+  // comparator, Finer looks); an override is for benchmarks only
+  const fineSet = typeof o.fineLooks === 'boolean';
+  const fineLooks = fineSet ? o.fineLooks : objective.kind === 'pvp-winrate'; // pvpObjective.js PVP_OBJECTIVE_KIND
   // maxFinalists: how many finalists Minimise takes; an override is for benchmarks only (simulation.md §Search, Finalists)
   const finalistsSet = o.maxFinalists === Infinity || (Number.isInteger(o.maxFinalists) && o.maxFinalists >= 1);
   const maxFinalists = finalistsSet ? o.maxFinalists : deltaKind === 'absolute' ? FINALIST_MAX : Infinity;
-  return { level, delta, deltaKind, alpha: ALPHA, n0, maxN, randomStarts, futility: o.futility !== false, tieLook: o.tieLook !== false, batchDrop: o.batchDrop !== false, rerace: o.rerace !== false, maxFinalists, finalistsSet, budgetMs, reserve };
+  return { level, delta, deltaKind, alpha: ALPHA, n0, maxN, randomStarts, futility: o.futility !== false, tieLook: o.tieLook !== false, batchDrop: o.batchDrop !== false, rerace: o.rerace !== false, fineLooks, fineSet, maxFinalists, finalistsSet, budgetMs, reserve };
 }
 
 /** Phase seeds (I4: the data that decides is never the data reported). */
@@ -164,7 +168,7 @@ export function prepare(request) {
     ...(override ? { residualKey: metricKey('residual', residual) } : {}),
     seed, seeds, effort: { level: effort.level, delta: effort.delta, deltaKind: effort.deltaKind, alpha: effort.alpha, n0: effort.n0, maxN: effort.maxN, ...(effort.budgetMs ? { budgetMs: effort.budgetMs } : {}) }, characterKey,
   };
-  const requestKey = metricKey('optimise-request', { ...requestEcho, characterKey: undefined, randomStarts: effort.randomStarts, ...(warmStarts.length ? { warmStarts: warmStarts.map(space.key) } : {}), ...(effort.futility ? {} : { futility: false }), ...(effort.tieLook ? {} : { tieLook: false }), ...(effort.batchDrop ? {} : { batchDrop: false }), ...(effort.rerace ? {} : { rerace: false }), ...(effort.finalistsSet ? { maxFinalists: String(effort.maxFinalists) } : {}) });
+  const requestKey = metricKey('optimise-request', { ...requestEcho, characterKey: undefined, randomStarts: effort.randomStarts, ...(warmStarts.length ? { warmStarts: warmStarts.map(space.key) } : {}), ...(effort.futility ? {} : { futility: false }), ...(effort.tieLook ? {} : { tieLook: false }), ...(effort.batchDrop ? {} : { batchDrop: false }), ...(effort.rerace ? {} : { rerace: false }), ...(effort.fineSet ? { fineLooks: effort.fineLooks } : {}), ...(effort.finalistsSet ? { maxFinalists: String(effort.maxFinalists) } : {}) });
   return { character, partner, preset, target, realm, mode, objective, effort, seed, seeds, warnings, space, characterKey, requestEcho, requestKey, warmStarts };
 }
 
@@ -384,7 +388,7 @@ function createRun(prep, hooks) {
     return out;
   }
 
-  const effortFor = (alpha) => ({ delta: effort.delta, deltaKind: effort.deltaKind, n0: effort.n0, maxN: effort.maxN, alpha, tieLook: effort.tieLook });
+  const effortFor = (alpha) => ({ delta: effort.delta, deltaKind: effort.deltaKind, n0: effort.n0, maxN: effort.maxN, alpha, tieLook: effort.tieLook, fineLooks: effort.fineLooks });
 
   const identical = (x, y, n) => x.main.every((lane, j) => {
     const other = y.main[j];
