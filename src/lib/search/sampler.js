@@ -199,6 +199,27 @@ export function contrastSets(objective, x, y, o = {}) {
   return { ...verdictOf(objective, sliceSet(x, n), sliceSet(y, n), { ...o, open: true }, o.alpha ?? 0.05, o.final ?? true), looks: 1 };
 }
 
+/** From this many fights on, a fine schedule adds a look halfway (in ratio) between two doubling looks. */
+export const FINE_LOOKS_FROM = 512;
+
+/**
+ * The doubling looks, plus with `fine` one look at about sqrt(2) x n (a multiple of 16) after every doubling look
+ * of FINE_LOOKS_FROM fights or more: a deep comparison can then stop between two doublings (simulation.md
+ * §Sequential comparator). Fixed before any fight, like the doubling schedule.
+ */
+export function searchLooks(n0, maxN, fine = false) {
+  const base = lookSchedule(n0, maxN);
+  if (fine !== true) return base;
+  const out = [];
+  base.forEach((n, i) => {
+    out.push(n);
+    const next = base[i + 1];
+    const mid = Math.round((n * Math.SQRT2) / 16) * 16;
+    if (next != null && n >= FINE_LOOKS_FROM && mid > n && mid < next) out.push(mid);
+  });
+  return out;
+}
+
 /** A tie look is skipped when a doubling look already sits within this share above n*. */
 export const TIE_LOOK_SLACK = 0.1;
 
@@ -210,19 +231,19 @@ export const TIE_LOOK_SLACK = 0.1;
  * `tieLook: false` (effort, benchmarks only) gives none.
  * @param {{n0: number, maxN: number, alpha: number, delta?: number, deltaKind?: string, tieLook?: boolean}} o
  */
-export function tieLook(objective, { n0, maxN, alpha, delta, deltaKind, tieLook: on = true }) {
+export function tieLook(objective, { n0, maxN, alpha, delta, deltaKind, tieLook: on = true, fineLooks = false }) {
   if (on === false || typeof objective.rateTieN !== 'function') return null;
   if ((deltaKind ?? objective.deltaKind) !== 'absolute' || !(delta > 0)) return null;
-  const base = lookSchedule(n0, maxN);
+  const base = searchLooks(n0, maxN, fineLooks);
   const n = objective.rateTieN({ alpha: alpha / (base.length + 1), delta });
   if (!(n > n0 && n < maxN)) return null;
   if (base.some((m) => m >= n && m <= n * (1 + TIE_LOOK_SLACK))) return null;
   return n;
 }
 
-/** The look schedule of a comparison or race: `lookSchedule` plus the tie look when there is one. */
+/** The look schedule of a comparison or race: `searchLooks` (fine with `o.fineLooks`) plus the tie look when there is one. */
 export function looksFor(objective, o) {
-  const base = lookSchedule(o.n0, o.maxN);
+  const base = searchLooks(o.n0, o.maxN, o.fineLooks);
   const t = tieLook(objective, o);
   return t == null ? base : [...base, t].sort((a, b) => a - b);
 }

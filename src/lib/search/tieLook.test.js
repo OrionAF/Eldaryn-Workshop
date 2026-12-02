@@ -2,7 +2,7 @@
 // and a race of never-winning arms that resolves there.
 import { describe, it, expect } from 'vitest';
 import { rateTieN, makeObjective, resolveTarget } from './objectives.js';
-import { looksFor, tieLook, compareSets, contrastSets, setOf, TIE_LOOK_SLACK } from './sampler.js';
+import { looksFor, tieLook, searchLooks, compareSets, contrastSets, setOf, TIE_LOOK_SLACK, FINE_LOOKS_FROM } from './sampler.js';
 import { race } from './race.js';
 import { lookSchedule } from '../engine/stats/index.js';
 import { stableStringify } from '../engine/metrics.js';
@@ -45,6 +45,39 @@ describe('rateTieN', () => {
 
   it('is Infinity without a zone', () => {
     expect(rateTieN({ alpha: 0.01, delta: 0 })).toBe(Infinity);
+  });
+});
+
+describe('searchLooks: looks between the doublings (simulation.md §Sequential comparator, Finer looks)', () => {
+  it('without fine it is the doubling schedule', () => {
+    expect(searchLooks(16, 32768)).toEqual(lookSchedule(16, 32768));
+    expect(searchLooks(16, 32768, false)).toEqual(lookSchedule(16, 32768));
+  });
+
+  it('with fine, every doubling look from FINE_LOOKS_FROM on is followed by one at about sqrt(2) times it', () => {
+    expect(searchLooks(16, 32768, true)).toEqual([16, 32, 64, 128, 256, 512, 720, 1024, 1456, 2048, 2896, 4096, 5792, 8192, 11584, 16384, 23168, 32768]);
+    const fine = searchLooks(8, 8192, true);
+    const base = lookSchedule(8, 8192);
+    expect(fine.filter((n) => base.includes(n))).toEqual(base);
+    const added = fine.filter((n) => !base.includes(n));
+    expect(added).toHaveLength(base.filter((n) => n >= FINE_LOOKS_FROM && n < 8192).length);
+    for (const n of added) expect(n % 16).toBe(0);
+    expect(fine).toEqual([...fine].sort((a, b) => a - b));
+    expect(fine.at(-1)).toBe(8192);
+  });
+
+  it('a schedule that ends below FINE_LOOKS_FROM gains nothing', () => {
+    expect(searchLooks(16, 512, true)).toEqual(lookSchedule(16, 512));
+  });
+
+  it('looksFor follows the fineLooks option, and the tie look is laid against the fine schedule', () => {
+    const o = { n0: 16, maxN: 32768, alpha: 0.05, delta: 0.01, deltaKind: 'absolute' };
+    expect(looksFor(dps, { ...o, deltaKind: 'relative', fineLooks: true })).toEqual(searchLooks(16, 32768, true));
+    expect(looksFor(dps, { ...o, deltaKind: 'relative' })).toEqual(lookSchedule(16, 32768));
+    const fine = looksFor(winChance, { ...o, fineLooks: true });
+    for (const n of searchLooks(16, 32768, true)) expect(fine).toContain(n);
+    const t = tieLook(winChance, { ...o, fineLooks: true });
+    if (t != null) expect(t).toBe(rateTieN({ alpha: o.alpha / (searchLooks(16, 32768, true).length + 1), delta: 0.01 }));
   });
 });
 

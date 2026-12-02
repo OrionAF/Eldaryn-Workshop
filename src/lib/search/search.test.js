@@ -515,6 +515,17 @@ describe('optimize: Minimise takes a limited number of finalists (simulation.md 
     expect(prepare({ ...req, effort: { ...req.effort, maxFinalists: 3 } }).requestKey).not.toBe(prepare(req).requestKey);
   });
 
+  it('finer looks are on for a PVP win rate only; an override is a benchmark switch and changes the run key', () => {
+    expect(resolveEffort('standard', { kind: 'pvp-winrate', deltaKind: 'absolute' }).fineLooks).toBe(true);
+    expect(resolveEffort('standard', { kind: 'win-chance', deltaKind: 'absolute' }).fineLooks).toBe(false);
+    expect(resolveEffort('standard', { kind: 'dps', deltaKind: 'relative' }).fineLooks).toBe(false);
+    expect(resolveEffort({ level: 'standard', fineLooks: false }, { kind: 'pvp-winrate', deltaKind: 'absolute' }).fineLooks).toBe(false);
+    expect(resolveEffort({ level: 'standard', fineLooks: true }, { kind: 'dps', deltaKind: 'relative' }).fineLooks).toBe(true);
+    expect(resolveEffort({ level: 'standard', fineLooks: 'yes' }, { kind: 'dps', deltaKind: 'relative' }).fineLooks).toBe(false);
+    expect(prepare({ ...req, effort: { ...req.effort, fineLooks: true } }).requestKey).not.toBe(prepare(req).requestKey);
+    expect(prepare({ ...req, effort: { ...req.effort, fineLooks: true } }).effort.fineLooks).toBe(true);
+  });
+
   it('the optimum always goes through; contenders past the limit are left out', async () => {
     const all = await optimize(req);
     const one = await optimize({ ...req, effort: { ...req.effort, maxFinalists: 1 } });
