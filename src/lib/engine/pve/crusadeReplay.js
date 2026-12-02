@@ -18,8 +18,12 @@ export const crusadeResultOf = (x) => {
 /** Every logged row of the run, boss by boss, each stamped with its `bossIndex`. */
 export const crusadeRows = (result) => result.bossResults.flatMap((b, k) => (b.ticks ?? []).map((t) => ({ ...t, bossIndex: b.bossIndex ?? k })));
 
-/** The living members' seats: a slot the client pads has max HP 0. */
-export const crusadeSeats = (result) => (result.playerMaxHps ?? []).map((hp, i) => (hp > 0 ? i : -1)).filter((i) => i >= 0);
+/**
+ * The members' seats: a slot the client pads has max HP 0. A party's result (`GET /crusade/<id>`) has no
+ * `playerMaxHps` (server logs 2026-11-24): there the seats are read from the first row's HP tuple.
+ */
+export const crusadeSeats = (result) => (result.playerMaxHps ?? result.bossResults?.find((b) => b.ticks?.length)?.ticks[0].playerHpsAfter ?? [])
+  .map((hp, i) => (hp > 0 ? i : -1)).filter((i) => i >= 0);
 
 /** Rows whose `damage` came off the boss (a heal row's `damage` is the heal). */
 const BOSS_DAMAGE = new Set(['player_attack', 'player_crit', 'minion_hit', 'minion_crit', 'minion_thorns', 'thorns_reflect', 'spell_damage', 'spell_dot_tick', 'spell_debuff_tick']);
