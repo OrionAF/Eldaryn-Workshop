@@ -39,7 +39,13 @@ export function rollAttackDamage(e, rng) {
   return { damage, isCrit, isDoubleHit, doubleHitDamage: isDoubleHit ? e.attack : 0 };
 }
 
-// port of rollPenetrationCritMult L1086048-1086072
+// port of rollPenetrationCrit 2.10.2 L1127215-1127236
+/** Whether a penetrating (blocked or missed) hit crits. Draws once only when critChance > 0. */
+export function rollPenetrationCrit(e, rng) {
+  return e.critChance > 0 && lane(rng, 'crit')() * 100 < e.critChance;
+}
+
+// port of rollPenetrationCritMult L1086048-1086072 (2.10.2 L1127199-1127213 calls rollPenetrationCrit: same draw)
 /**
  * Crit multiplier for a penetrating (blocked) hit: `critDamage` on a crit, else 1.
  * Draws once only when critChance > 0.

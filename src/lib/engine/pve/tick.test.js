@@ -222,6 +222,10 @@ describe('player swing: negate and penetration (L1086436-1086449, L1086762-10868
     // base 20, crit x2 = 40, DR 50 -> 20
     expect(r.events[0].damage).toBe(20);
     expect(rng.draws).toBe(2);
+    // 2.10.2: the row carries the crit (combat-pve.md §5.4); a non-crit pierce has no isCrit key
+    expect(r.events[0].isCrit).toBe(true);
+    const plain = run(player({ penetration: 20, critChance: 50 }), mob({ blockChance: 30 }), { timers: P_DUE, rng: scripted([0.05, 0.99]) });
+    expect('isCrit' in plain.r.events[0]).toBe(false);
   });
   it('a defender with any Miss fully avoids: no pierce', () => {
     const { r } = run(player({ penetration: 50 }), mob({ blockChance: 5, missChance: 25 }), { timers: P_DUE, rng: scripted([0.05]) });

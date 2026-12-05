@@ -83,7 +83,8 @@ describe('Fortress boss fight (duel engine)', () => {
     expect(Math.max(...d)).toBeGreaterThan(565);
     const mean = d.reduce((a, b) => a + b, 0) / d.length;
     expect(Math.abs(mean - 500)).toBeLessThan(5);
-    expect(fortressBossDuelArgs('TOP').stats.totalSpellResist).toBe(20);
+    expect(fortressBossDuelArgs('TOP').stats.totalSpellResist).toBe(40);
+    expect(fortressBossDuelArgs('TOP', { ...FORTRESS_FIGHT_RULES, bossSpellResistByGroup: { TOP: 20 } }).stats.totalSpellResist).toBe(20);
     expect(fortressBossDuelArgs('CORE').stats).toMatchObject({ totalHp: 2.7e10, totalAttack: 800, totalAttackSpeed: 1.2 });
   });
 
