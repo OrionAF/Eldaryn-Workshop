@@ -108,6 +108,9 @@ describe('estimateRun: fights without history (the measured prior)', () => {
     expect(s.assumptions.join(' ')).toMatch(/2 to 4 times/);
     expect(effortScale('quick', 'standard')).toEqual([2, 2 * Math.SQRT2, 4]);
     expect(effortScale('thorough', 'quick')[1]).toBeCloseTo(1 / 8, 9);
+    expect(effortScale('quick', 'rough')).toEqual([1 / 4, 1 / (2 * Math.SQRT2), 1 / 2]);
+    // an unknown level (an old run) counts as Quick
+    expect(effortScale(undefined, 'standard')).toEqual(effortScale('quick', 'standard'));
   });
 
   it('PVP multiplies every count by its matchups', () => {

@@ -45,7 +45,12 @@ export const FINALIST_MAX = 8;
 /** Seeded random legal starts of the local strategy. */
 export const RANDOM_STARTS = 3;
 /** First look per Effort level (fights per arm, per lane). */
-export const EFFORT_N0 = Object.freeze({ quick: 8, standard: 16, thorough: 32 });
+export const EFFORT_N0 = Object.freeze({ rough: 8, quick: 8, standard: 16, thorough: 32 });
+/**
+ * δ and maxN per Effort level: Drop Check's, plus Rough, the Optimiser's own level one step below Quick
+ * (δ doubled, maxN a quarter). It resolves only the large gains (simulation.md §Effort).
+ */
+export const EFFORT_PRECISION = Object.freeze({ rough: { rel: 0.02, prob: 0.04, maxN: 2048 }, ...DROP_PRECISION });
 export { EFFORT_LEVELS };
 /** Family-wise level of every family (racing, confirm, attribution). */
 export const ALPHA = 0.05;
@@ -66,7 +71,7 @@ const YIELD_MS = 25;
 export function resolveEffort(raw, objective) {
   const o = typeof raw === 'string' ? { level: raw } : raw && typeof raw === 'object' ? raw : {};
   const level = EFFORT_LEVELS.includes(o.level) ? o.level : 'standard';
-  const p = DROP_PRECISION[level];
+  const p = EFFORT_PRECISION[level];
   const deltaKind = objective.deltaKind;
   const posInt = (v) => Number.isInteger(v) && v >= 1;
   const n0 = posInt(o.n0) ? o.n0 : EFFORT_N0[level];

@@ -19,7 +19,8 @@
   import { formatHash } from '../../lib/routes.js';
   import { prefs } from '../../lib/prefs.svelte.js';
   import { notify } from '../../lib/notify.svelte.js';
-  import { loadUi, saveUi, EFFORTS } from '../../lib/uiState.js';
+  import { loadUi, saveUi } from '../../lib/uiState.js';
+  import { EFFORT_LEVELS } from '../../lib/search/costModel.js';
   import {
     startJob, cancelJob, finishJob, resumeJob, retryJob, isStale, jobsStore, jobDebugLog,
   } from '../../lib/jobs.svelte.js';
@@ -131,7 +132,7 @@
   const relicCap = $derived(relicSlotCap(character.level, character.extraRelicSlots));
   const plan = $derived(effortPlan(setup.effort, setup.objective, setup.target));
   const effortOptions = $derived(
-    EFFORTS.map((level) => {
+    EFFORT_LEVELS.map((level) => {
       const p = effortPlan(level, setup.objective, setup.target);
       return { value: level, label: level[0].toUpperCase() + level.slice(1), sub: p.sub };
     }),
@@ -434,6 +435,9 @@
           <p class="hint" data-testid="effort-plan">
             Spots differences of <span class="num">{plan.zone}</span> or more. Each build starts with <span class="num">{fmtCount(plan.n0)}</span> fights and gets up to <span class="num">{fmtCount(plan.maxN)}</span> if the result is still unclear. After that it is called too close to call.
           </p>
+          {#if setup.effort === 'rough'}
+            <p class="hint" data-testid="effort-rough">Rough finds the big gains fast and drops anything smaller than <span class="num">{plan.zone}</span>, so it can miss a build a few points better. Apply what it finds, then run Quick or Standard to refine.</p>
+          {/if}
           <details class="phases" data-testid="effort-plan-details">
             <summary>How this works</summary>
             <p class="hint">
