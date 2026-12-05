@@ -67,8 +67,15 @@ export function parseDropBatch(input, character) {
   const entries = [];
   const skipped = [];
 
-  const take = (list, realm) => {
-    list.forEach((raw, i) => {
+  // A Rift hunt response lists the Rift bag under `pendingItems` (body and items say realm OBLIVION), so an
+  // item's own realm wins over the list it came in. Keys count per realm; an item in both lists counts once (from the first).
+  const next = { base: 0, oblivion: 0 };
+  const inBase = new Set(Array.isArray(base) ? base.map((raw) => raw?.id).filter((id) => id != null) : []);
+  const take = (list, listRealm, second = false) => {
+    list.forEach((raw) => {
+      const realm = isObj(raw) && raw.realm === 'OBLIVION' ? 'oblivion' : listRealm;
+      if (second && inBase.has(raw?.id)) return;
+      const i = next[realm]++;
       const name = (isObj(raw) && typeof raw.name === 'string' && raw.name) || `Item ${i + 1}`;
       const skip = (reason) => skipped.push({ name, reason });
       if (!isObj(raw)) return skip('Not an item');
@@ -84,7 +91,7 @@ export function parseDropBatch(input, character) {
     });
   };
   if (Array.isArray(base)) take(base, 'base');
-  if (Array.isArray(obl)) take(obl, 'oblivion');
+  if (Array.isArray(obl)) take(obl, 'oblivion', true);
   return { entries, skipped, source, error: null };
 }
 
