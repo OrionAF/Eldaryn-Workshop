@@ -98,6 +98,36 @@ export function parseDropBatch(input, character) {
 /** The key of the drop an entry stands for: its own, or the drop a Quality 100 variant was made from. */
 export const dropKeyOf = (entry) => entry.variantOf ?? entry.key;
 
+/** What makes two entries the same drop: a bag's keys are positions, so they shift when an item leaves it. */
+const dropPrint = (e) => `${e.realm}|${e.slot}|${e.name}|${JSON.stringify(e.item)}`;
+
+/**
+ * The drops of `current` that a later reading of the same bag, `next`, no longer holds. Null when `next` is
+ * not what is left of `current`: it holds a drop `current` does not (a new drop, or another bag).
+ * @param {BatchEntry[]} current  the drops on the list now (variants are ignored)
+ * @param {BatchEntry[]} next  the bag as read again
+ * @returns {string[]|null}  keys of `current`, in its order; empty when the two bags are the same
+ */
+export function removedDrops(current, next) {
+  const left = new Map();
+  for (const e of next) {
+    if (e.variantOf) continue;
+    const p = dropPrint(e);
+    left.set(p, (left.get(p) ?? 0) + 1);
+  }
+  const gone = [];
+  // of two identical drops, the later one is taken as the one that left
+  for (const e of current) {
+    if (e.variantOf) continue;
+    const p = dropPrint(e);
+    const n = left.get(p) ?? 0;
+    if (n > 0) left.set(p, n - 1);
+    else gone.push(e.key);
+  }
+  for (const n of left.values()) if (n > 0) return null;
+  return gone;
+}
+
 /**
  * The entries plus, after them, one variant per drop that is below Quality 100: the same item with every
  * secondary at its ceiling (model/equipment.js itemAtFullQuality), `{key: '<key>@q100', variantOf: '<key>',

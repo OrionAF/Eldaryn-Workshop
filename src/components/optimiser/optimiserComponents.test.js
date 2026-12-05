@@ -457,3 +457,25 @@ it('Copy results says so when the browser blocks it or has no clipboard', async 
   expect(notifications.log.at(-1).message).toMatch(/blocked/);
   vi.unstubAllGlobals();
 });
+
+it('a change the character already has is struck through, an enchant-stone change one stone at a time', async () => {
+  const { default: ResultRank } = await import('../ui/ResultRank.svelte');
+  const view = viewResult(richResult());
+  const row = structuredClone(view.rows[0]);
+  row.changes.push({ ...row.changes[0], id: 'stones:set1', dimension: 'stones', label: 'Set 1 stones', bundle: [],
+    toStones: [{ slot: 'Weapon', head: 'Attack stone', lines: ['Attack +5%'] }, { slot: 'Helmet', head: 'Defence stone', lines: [] }] });
+  const first = row.changes[0].id;
+  const props = { row, unit: view.unit, domain: view.domain, presetName: 'Main', expanded: true };
+  mounted = setup(ResultRank, props);
+  expect(mounted.qa('[data-testid="change"][data-done]')).toHaveLength(0);
+  mounted.done();
+  mounted = setup(ResultRank, { ...props, applied: { [first]: { done: true }, 'stones:set1': { done: false, stones: [false, true] } } });
+  const done = mounted.qa('[data-testid="change"][data-done]');
+  expect(done).toHaveLength(1);
+  expect(done[0].textContent).toMatch(/^Done: /);
+  expect(done[0].classList.contains('done')).toBe(true);
+  const stones = mounted.qa('[data-testid="change"]').at(-1);
+  expect(stones.dataset.done).toBeUndefined();
+  expect([...stones.querySelectorAll('.stone-line')].map((l) => l.classList.contains('done'))).toEqual([false, false, true]);
+  expect(stones.querySelector('.stone-line.done').textContent).toBe('Done: Helmet: Defence stone');
+});
