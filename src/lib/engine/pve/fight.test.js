@@ -745,9 +745,9 @@ describe('World Boss through simulatePve', () => {
     expect(r.damageTaken).toBe(0);
   });
 
-  it('Fortified: Block 80 % and 30 % spell resist (mob entity)', () => {
+  it('Fortified: Block 80 % and 60 % spell resist (mob entity; 60 since 2.10.2)', () => {
     const e = mobEntityOf(worldBossMob('FORTIFIED'));
-    expect(e).toMatchObject({ blockChance: 80, spellResist: 30, attackSpeed: 0 });
+    expect(e).toMatchObject({ blockChance: 80, spellResist: 60, attackSpeed: 0 });
   });
 
   it('Fortified: only the Penetration share gets through a blocked hit', () => {

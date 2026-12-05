@@ -68,12 +68,17 @@ export function rollAttackDamage(a0, rng) {
   return { damage: r5, isCrit: r4, isDoubleHit: r3, doubleHitDamage: r3 ? r2.attack : 0 };
 }
 
-// transcribed from L1086048-1086072
+// transcribed from 2.10.2 L1127215-1127236
+export function rollPenetrationCrit(a0, rng) {
+  const r1 = a0;
+  let r0 = r1.critChance > 0;
+  if (r0) r0 = rng() * 100 < r1.critChance;
+  return r0;
+}
+
+// transcribed from 2.10.2 L1127199-1127213
 export function rollPenetrationCritMult(a0, rng) {
-  const r0 = a0;
-  if (!(r0.critChance > 0)) return 1;
-  if (!(rng() * 100 < r0.critChance)) return 1;
-  return r0.critDamage;
+  return rollPenetrationCrit(a0, rng) ? a0.critDamage : 1;
 }
 
 // transcribed from L1086073-1086166
@@ -246,9 +251,11 @@ export function processCombatTick(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a
       let ah = hp; // r28
       let dh = a3; // r25
       let shown = 0; // r47
+      let penCrit = false; // r52 (2.10.2 L1128124-1128190)
       if (P.penetration > 0 && miss === 0) {
         const base = Math.round(P.attack * P.penetration / 100); // r50
-        const r58 = Math.round(base * rollPenetrationCritMult(P, rng));
+        penCrit = rollPenetrationCrit(P, rng);
+        const r58 = Math.round(base * (penCrit ? P.critDamage : 1));
         let d = r58;
         if (E.damageReduction > 0) d = Math.max(1, Math.round(r58 * (1 - E.damageReduction / 100)));
         const s = absorbWithShield(defShield0, d);
@@ -258,7 +265,7 @@ export function processCombatTick(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a
         shown = d;
         ah = lifesteal(hp, d);
       }
-      events.push({ timestamp: ts, type: miss > 0 ? 'defender_miss' : 'defender_block', damage: shown, attackerHp: ah, defenderHp: dh });
+      events.push({ timestamp: ts, type: miss > 0 ? 'defender_miss' : 'defender_block', damage: shown, attackerHp: ah, defenderHp: dh, ...(penCrit ? { isCrit: true } : {}) });
       dealt = dl; defShield = sh; atkHp = ah; defHp = dh;
     }
     // 2.7.4 L1093800+: after all swing paths, before death/minion processing.

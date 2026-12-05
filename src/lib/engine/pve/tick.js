@@ -17,6 +17,7 @@ import { rollStanceDaze, dazedMissChance, rollShieldBash, tickDazedMs } from '..
 import {
   applyDamageReduction,
   rollAttackDamage,
+  rollPenetrationCrit,
   rollPenetrationCritMult,
   rollDisruption,
   PARALYZE_DURATION_MS,
@@ -288,9 +289,11 @@ export function processCombatTick(player, enemy, attackerHp, defenderHp, timers,
     } else {
       // penetration path (L1086762-1086884): only when the defender's Miss is exactly 0
       let shown = 0;
+      let penCrit = false;
       if (player.penetration > 0 && miss === 0) {
         const base = Math.round((player.attack * player.penetration) / 100);
-        const mult = rollPenetrationCritMult(player, P);
+        penCrit = rollPenetrationCrit(player, P);
+        const mult = penCrit ? player.critDamage : 1;
         const d = cutBy(mitigateInline(Math.round(base * mult), enemy.damageReduction), attackerOutputMult);
         const s = absorbWithShield(defShield, d);
         defShield = s.shieldHp;
@@ -305,6 +308,8 @@ export function processCombatTick(player, enemy, attackerHp, defenderHp, timers,
         damage: shown,
         attackerHp: atkHp,
         defenderHp: defHp,
+        // 2.10.2: the row says when the penetration hit crit (combat-pve.md §5.4)
+        ...(penCrit ? { isCrit: true } : {}),
       });
     }
     if (defHp > 0) {

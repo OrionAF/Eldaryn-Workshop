@@ -481,7 +481,7 @@ describe('a Necromancer tank\'s demon', () => {
     for (const t of swings) expect(t.type, `at ${t.timestamp}`).toBe(t.timestamp % 1000 === 0 ? 'minion_crit' : 'minion_hit');
   });
 
-  it('a demon block takes no damage; on Hard it pays 1.5 Block Fury', () => {
+  it('a demon block takes no damage; on Hard it pays 1 Block Fury (1.5 until 2.10.2)', () => {
     const normal = demonRun({ rolls: scripted({ minionBlock: (p, pct) => pct > 0 }) });
     const blocked = rows(normal, 'minion_damaged').filter((t) => t.minionBlocked);
     expect(blocked.length).toBeGreaterThan(0);
@@ -490,7 +490,7 @@ describe('a Necromancer tank\'s demon', () => {
     expect(rows(normal, 'minion_damaged').some((t) => !t.minionBlocked && bastionAt(normal, t))).toBe(true);
     const hard = demonRun({ difficulty: 'HARD', level: 85, party: [necro({ totalHp: 5e9 })], rolls: scripted({ minionBlock: (p, pct) => pct > 0 }) });
     const first = rows(hard, 'minion_damaged').find((t) => t.minionBlocked);
-    expect(first.blockFuryStacks).toBe(2); // 1.5, shown rounded
+    expect(first.blockFuryStacks).toBe(1);
   });
 
   it('with the demon dead the owner is hit, and the demon returns after its respawn time', () => {
