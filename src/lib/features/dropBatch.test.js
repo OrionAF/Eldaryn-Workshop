@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { parseDropBatch, prepareBatch, entryResults, judgeEntry, rankEntries, screenKeep, screenScore, withQualityVariants, dropKeyOf } from './dropBatch.js';
+import { parseDropBatch, prepareBatch, entryResults, judgeEntry, rankEntries, screenKeep, screenScore, withQualityVariants, dropKeyOf, removedDrops } from './dropBatch.js';
 import { secondaryStatMaxValue, itemAtFullQuality } from '../model/equipment.js';
 import { runSwapMetrics } from './swap.js';
 import { fixtureCharacter } from '../build/fixtures.js';
@@ -311,5 +311,29 @@ describe('Quality 100 variants', () => {
     ]);
     expect(request.entries.map((e) => e.key)).toEqual(list.map((e) => e.key));
     expect(prepareBatch(warrior(), [helm, full], { ...goalOpts, combine: true }).request.pools).toBeUndefined();
+  });
+});
+
+describe('removedDrops', () => {
+  const bagOf = (items) => parseDropBatch({ pendingItems: items }, warrior()).entries;
+  const all = real.pendingItems;
+
+  it('names the drops a later reading no longer holds, by content (keys shift)', () => {
+    const cur = bagOf(all);
+    expect(removedDrops(cur, bagOf(all))).toEqual([]);
+    expect(removedDrops(cur, bagOf(all.filter((_, i) => i !== 1)))).toEqual([cur[1].key]);
+    expect(removedDrops(cur, [])).toEqual(cur.map((e) => e.key));
+  });
+
+  it('is null when the later reading holds a drop the list does not', () => {
+    const cur = bagOf(all);
+    expect(removedDrops(cur, bagOf([...all.slice(1), { ...all[0], name: 'Another' }]))).toBeNull();
+    expect(removedDrops(bagOf(all.slice(1)), cur)).toBeNull();
+  });
+
+  it('counts identical drops: one of two gone removes the later one', () => {
+    const cur = bagOf([all[0], all[1], all[0]]);
+    expect(removedDrops(cur, bagOf([all[0], all[1]]))).toEqual([cur[2].key]);
+    expect(removedDrops(cur, bagOf([all[0], all[0], all[0]]))).toBeNull();
   });
 });

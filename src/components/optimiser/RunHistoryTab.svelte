@@ -144,6 +144,8 @@
               <OptimiserResults
                 {view}
                 presetName={run.presetName || 'the preset'}
+                character={rosterStore.current}
+                presetId={run.presetId ?? null}
                 unmeasured={() => run.schema !== 2}
                 onapply={onapply ? (row) => onapply(run, row) : null}
                 applyBlocked={runApplyBlock(run, rosterStore.current)}

@@ -202,6 +202,28 @@ it('Loot bag: the batch is a job, rows rank in one DPS table, and a gear edit ma
   expect(target.querySelectorAll('.expand [data-set]').length).toBeGreaterThan(0);
 });
 
+it("Loot bag: the same bag read again with a drop gone hides that row and keeps the check", async () => {
+  open({ tab: 'bag' });
+  paste(lootBag);
+  await settle();
+  expect(target.querySelectorAll('.trow.rank')).toHaveLength(4);
+  const gone = lootBag.pendingItems[1];
+  paste({ pendingItems: lootBag.pendingItems.filter((it) => it !== gone) });
+  flushSync();
+  expect(jobsStore.list).toHaveLength(1);
+  expect(calls).toHaveLength(1);
+  const names = [...target.querySelectorAll('.trow.rank .name')].map((n) => n.textContent);
+  expect(names).toHaveLength(3);
+  expect(names).not.toContain(gone.name);
+  expect(target.querySelector('[data-testid="bag-discarded"]').textContent).toContain('1 drop left the bag');
+  expect(target.querySelector('[data-testid="bag-applied"]')).toBeNull();
+  // a drop the list does not hold is a new bag: it runs
+  paste({ pendingItems: [...lootBag.pendingItems.slice(2), { ...gone, name: 'Fresh Drop' }] });
+  await settle();
+  expect(calls).toHaveLength(2);
+  expect(target.querySelector('[data-testid="bag-discarded"]')).toBeNull();
+});
+
 // Regression: the expanded cards of a ranked row once came from the entry at the row's RANK position, not the
 // row's own entry, so a row's headline matched neither of its set cards whenever ranking reordered the bag.
 it('Loot bag: a ranked row expands to its own item\'s set cards, whose figure matches the row headline', async () => {
