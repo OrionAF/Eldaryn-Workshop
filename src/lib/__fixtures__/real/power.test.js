@@ -16,6 +16,7 @@ import { computePresetStats } from '../../build/stats.js';
 import { withPre294Relics } from './relicsPre294.js'; // the captures predate the 2.9.4 relic tables
 import { coreTotalPower } from '../../engine/sources/petCore.js';
 import { POWER_TERMS } from '../../engine/power.js';
+import { fixtureCharacter } from '../../build/fixtures.js';
 
 // The captures predate 2.9.3, whose item quality caps a not-all-100 item at Q99 (gear.md §5.1); the
 // server scored them with the earlier rule, the rounded mean of the stat qualities. (The test setup loads
@@ -86,5 +87,16 @@ describe('real profile Mystic L79 (2.9.1, Pet Cores)', () => {
 
   it('a preset with no petV2CoreId follows the active core', () => {
     expect(character.presets.map((x) => x.petId)).toEqual([mystic291.petV2.activeCoreId, mystic291.petV2.activeCoreId]);
+  });
+});
+
+// stats.md §8 (2.10.2): the client's hook looks socketed stones up in the base-realm pool, so the figure the game
+// shows in the Rift has no stones term (checked on a 2026-12-05 profile: game 97712, server totalPower 99388).
+describe('Combat Power in the Oblivion realm', () => {
+  it('leaves out the Rift stones, as the game displays it', () => {
+    const c = fixtureCharacter('WARRIOR');
+    expect(c.equipment.oblivion.enchantSlots.WEAPON).toBe('ob-1');
+    expect(powerInputs(c, c.activePresetId, { realm: 'oblivion' }).input.enchants).toEqual([]);
+    expect(presetPower(c, c.activePresetId, { realm: 'oblivion' }).terms.enchants).toBe(0);
   });
 });
