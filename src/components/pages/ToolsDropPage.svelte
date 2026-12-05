@@ -818,7 +818,7 @@
         {:else if !bag.entries.length}
           <Panel title="Drops, best first" level="primary" scope="tool">
             <Banner variant="warn" lead="No usable items in that loot bag.">
-              {#each bag.skipped as sk (sk.name + sk.reason)}<div>{sk.name}: {sk.reason}</div>{/each}
+              {#each bag.skipped as sk, i (i)}<div>{sk.name}: {sk.reason}</div>{/each}
             </Banner>
           </Panel>
         {:else}
@@ -955,7 +955,7 @@
                   </div>
                 {/if}
               {/each}
-              {#each bag.skipped as sk (sk.name + sk.reason)}
+              {#each bag.skipped as sk, i (i)}
                 <div class="trow skipped" role="row">
                   <div role="cell" class="item"><span class="name soft">{sk.name}</span><span class="meta">Skipped: {sk.reason}</span></div>
                   <span role="cell" class="vd"><span class="skip"><span aria-hidden="true">!</span> Skipped</span></span>

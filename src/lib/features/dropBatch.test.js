@@ -72,6 +72,17 @@ describe('parseDropBatch', () => {
     expect(r.skipped).toEqual([{ name: 'Void Belt', reason: expect.stringContaining('not unlocked') }]);
   });
 
+  it('a Rift hunt response lists the Rift bag under pendingItems: each item goes to its own realm', () => {
+    const rift = (o) => bagItem({ realm: 'OBLIVION', ...o });
+    const hunt = { realm: 'OBLIVION', pendingItems: [rift({ id: 'a', name: 'Rift Core', slot: 'RIFT_CORE' }), rift({ id: 'b', name: 'Void Belt', slot: 'BELT' })] };
+    const r = parseDropBatch(hunt, warrior());
+    expect(r.skipped).toEqual([]);
+    expect(r.entries.map((e) => [e.key, e.name, e.realm])).toEqual([['oblivion:0', 'Rift Core', 'oblivion'], ['oblivion:1', 'Void Belt', 'oblivion']]);
+    // the same item in both lists counts once
+    const both = parseDropBatch({ ...hunt, oblivionPendingItems: hunt.pendingItems }, warrior());
+    expect(both.entries.map((e) => e.key)).toEqual(['oblivion:0', 'oblivion:1']);
+  });
+
   it('a base item in an Oblivion-only slot is skipped', () => {
     const r = parseDropBatch({ pendingItems: [bagItem({ name: 'Belt', slot: 'BELT' })] }, warrior());
     expect(r.entries).toEqual([]);
