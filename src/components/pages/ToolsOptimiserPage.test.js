@@ -74,7 +74,7 @@ it('shows the five setup steps with the effort budgets printed and no time cap',
 it('the Effort control shows each level with its indifference zone', () => {
   mountPage();
   const labels = [...view.qa('[aria-label="Effort"] button')].map((b) => b.textContent.replace(/\s+/g, ' ').trim());
-  expect(labels).toEqual(['Quickspots 1% or more', 'Standardspots 0.5% or more', 'Thoroughspots 0.25% or more']);
+  expect(labels).toEqual(['Roughspots 2% or more', 'Quickspots 1% or more', 'Standardspots 0.5% or more', 'Thoroughspots 0.25% or more']);
 });
 
 it('starts a job whose request has the effort level, the toggles and a run-free character', async () => {

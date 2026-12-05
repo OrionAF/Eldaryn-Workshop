@@ -4,7 +4,8 @@
 import { CELESTIAL_TARGET_KIND } from './celestialObjective.js';
 import { PVP_OBJECTIVE_KIND } from './pvpObjective.js';
 
-export const EFFORT_LEVELS = Object.freeze(['quick', 'standard', 'thorough']);
+/** The Optimiser's Effort levels, coarsest first (simulation.md §Effort). Rough is the Optimiser's own. */
+export const EFFORT_LEVELS = Object.freeze(['rough', 'quick', 'standard', 'thorough']);
 
 /**
  * Objective families: runs in one family cost alike per build (the statistic's noise against δ decides how
@@ -35,11 +36,13 @@ export const PRIOR = Object.freeze({
 
 /**
  * Fights per build from one Effort level to the next: n0 doubles (2x) and δ halves, so a near-tie needs
- * about 4x (fights ~ 1/δ²). An assumption, simulation.md §Estimates.
+ * about 4x (fights ~ 1/δ²). An assumption, simulation.md §Estimates. (Rough to Quick keeps n0; the same
+ * step is assumed.)
  */
 export const EFFORT_STEP = Object.freeze([2, Math.SQRT2 * 2, 4]);
 
-const levelIndex = (l) => Math.max(0, EFFORT_LEVELS.indexOf(l));
+// an unknown level counts as Quick, the level the priors are stated at
+const levelIndex = (l) => (EFFORT_LEVELS.includes(l) ? EFFORT_LEVELS.indexOf(l) : EFFORT_LEVELS.indexOf('quick'));
 
 /** Fights-per-build scale from Effort level `from` to `to`: [lo, likely, hi]. */
 export function effortScale(from, to) {
