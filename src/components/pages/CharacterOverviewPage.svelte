@@ -159,6 +159,12 @@
 
     <Panel title="Oblivion" scope="oblivion">
       <Checkbox checked={unlocked} label="Oblivion unlocked" onchange={onOblivion} />
+      {#if unlocked}
+        <div class="level">
+          <span class="level-label">Oblivion Level (0-100)</span>
+          <Stepper label="Oblivion Level" value={character.oblivion.level} min={0} max={100} onchange={(v) => rosterStore.setOblivionLevel(v)} />
+        </div>
+      {/if}
       <p class="note">
         Unlocking adds the Oblivion realm (its own gear and stones, and the Oblivion floors tool) and one extra
         level on the Oblivion skills. Locking returns skills to their normal cap.

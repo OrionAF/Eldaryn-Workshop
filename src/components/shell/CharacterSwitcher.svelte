@@ -33,7 +33,9 @@
   let editName = $state('');
   let editClass = $state(NONE);
 
-  const sub = (c) => `${c.class ? classLabel(c.class) : 'No class'} · Lv ${c.level ?? 1}`;
+  // In the Oblivion realm the hero's own level shows (the Rift hero levels separately from the base one).
+  const inRift = (c) => c.oblivion?.unlocked === true && c.oblivion.activeRealm === 'oblivion';
+  const sub = (c) => `${c.class ? classLabel(c.class) : 'No class'} · ${inRift(c) ? `Oblivion Lv ${c.oblivion.level ?? 0}` : `Lv ${c.level ?? 1}`}`;
   const items = $derived([
     ...characters.map((c) => ({
       id: c.id,

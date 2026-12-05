@@ -137,3 +137,14 @@ it('v1 fortress migrates from the active preset only', () => {
   expect(migrateFortressFromV1(v1).value.fortress.owned).toEqual(['BOTTOM', 'CORE']);
   expect(normaliseCharacter(migrateCharacterFromV1(v1)).fortress.owned).toEqual(['BOTTOM', 'CORE']);
 });
+
+it('the Oblivion Level is shown and edited once Oblivion is unlocked', () => {
+  mountPage();
+  expect(view.q('input[aria-label="Oblivion Level"]')).toBeNull();
+  rosterStore.setOblivionUnlocked(true);
+  rosterStore.setOblivionLevel(2);
+  flushSync();
+  expect(view.q('input[aria-label="Oblivion Level"]').value).toBe('2');
+  commit(view.q('input[aria-label="Oblivion Level"]'), '7');
+  expect(rosterStore.current.oblivion.level).toBe(7);
+});
