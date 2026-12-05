@@ -287,6 +287,14 @@ it('Compare against on the Loot bag: Set 1 only marks the bag stale and Check ag
   for (const r of target.querySelectorAll('.trow.rank .vd')) expect(r.textContent).not.toContain('Set 2');
 });
 
+it('Loot bag: two skipped items with the same name and reason both show (the page used to fail to open)', async () => {
+  const other = { ...lootBag.pendingItems[1], class: 'MYSTIC', name: 'Twin Staff' };
+  open({ tab: 'bag' });
+  paste({ pendingItems: [lootBag.pendingItems[1], { ...other, id: 'x' }, { ...other, id: 'y' }] });
+  await settle();
+  expect(target.textContent.match(/Twin StaffSkipped: Item for another class/g).length).toBeGreaterThanOrEqual(2);
+});
+
 it('Loot bag: an expanded row lists its Attack, Health and every secondary stat, or says it has none', async () => {
   const bag = {
     pendingItems: [
