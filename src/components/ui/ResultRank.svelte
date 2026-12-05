@@ -16,6 +16,8 @@
    * chip and, below the target, how many points short it is. `tries` adds "about N tries per clear" without a
    * target (the highest-chance goal; a target implies it). `basePower` is the current build's Combat Power:
    * the baseline row shows its Power, every other row its Power change (nothing on runs saved without Power).
+   * `applied` (search/applied.js appliedChanges, by change id) strikes through each change the character already
+   * has, an enchant-stone change one stone at a time.
    */
   import { triesPerClear } from '../../lib/ui/winRateFormat.js';
   import CIForest from './CIForest.svelte';
@@ -37,6 +39,7 @@
     target = null,
     tries = false,
     basePower = null,
+    applied = {},
     footer,
   } = $props();
   const id = $props.id();
@@ -115,8 +118,9 @@
           {@const e = changeEffect(c, row.changes)}
           {@const eff = e.lead}
           {@const dep = e.dep}
+          {@const ap = applied[c.id]}
           <div class="abl">
-            <span class="chg">{#if c.toStones}{c.label}:{#each c.toStones as s, si (si)}<span class="stone-line"><b>{s.slot}</b>: {s.head}</span>{#each s.lines as line, li (li)}<span class="stone-line">{line}</span>{/each}{/each}{:else if c.toLines}{c.label}:{#each c.toLines as line, li (li)}<span class="stone-line">{line}</span>{/each}{:else if c.moved}{c.label}: {c.moved}{:else}{c.label}: {c.from} <span class="to-line"><span class="arrow">→</span> <b>{c.to}</b></span>{/if}</span>
+            <span class="chg" class:done={ap?.done} data-testid="change" data-done={ap?.done ? 'true' : undefined}>{#if ap?.done}<span class="visually-hidden">Done:{" "}</span>{/if}{#if c.toStones}{c.label}:{#each c.toStones as s, si (si)}{@const sd = !ap?.done && ap?.stones?.[si]}<span class="stone-line" class:done={sd} data-done={sd ? 'true' : undefined}>{#if sd}<span class="visually-hidden">Done:{" "}</span>{/if}<b>{s.slot}</b>: {s.head}</span>{#each s.lines as line, li (li)}<span class="stone-line" class:done={sd}>{line}</span>{/each}{/each}{:else if c.toLines}{c.label}:{#each c.toLines as line, li (li)}<span class="stone-line">{line}</span>{/each}{:else if c.moved}{c.label}: {c.moved}{:else}{c.label}: {c.from} <span class="to-line"><span class="arrow">→</span> <b>{c.to}</b></span>{/if}</span>
             <CIForest
               {domain}
               est={eff?.delta ?? null}
@@ -173,6 +177,9 @@
 <style>
   /* a stone change lists its stones one per line, with no "from" */
   .stone-line { display: block; }
+  /* a change the character already has (search/applied.js): struck through, and said so to a screen reader */
+  .abl .chg.done, .abl .chg .stone-line.done { text-decoration: line-through; color: var(--text-muted); }
+  .abl .chg.done b, .abl .chg .stone-line.done b { color: var(--text-muted); }
   /* the suggested replacement starts its own line, under what it replaces */
   .to-line { display: block; }
   /* Results arrive in rank order (§2.13): the first rows step in, the rest come with the last step. */

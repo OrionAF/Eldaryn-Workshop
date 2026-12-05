@@ -499,6 +499,8 @@
             <OptimiserResults
               view={savedView}
               presetName={savedRun.presetName || 'the preset'}
+              {character}
+              presetId={savedRun.presetId ?? null}
               unmeasured={() => savedRun.schema !== 2}
               onapply={(row) => askApplySaved(savedRun, row)}
               applyBlocked={runApplyBlock(savedRun, character)}
@@ -607,6 +609,8 @@
             <OptimiserResults
               {view}
               presetName={resultPreset?.name ?? shown.request.meta.presetName}
+              {character}
+              presetId={resultPreset?.id ?? null}
               onapply={askApply}
               {applyBlocked}
               onrunmore={stale || retiredGoalBlock(result) ? null : runMore}
