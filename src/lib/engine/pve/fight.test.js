@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   simulateFight, simulatePve, preparePveFighter, sigilStateOf, mobEntityOf, trainingDummy,
-  oblivionCombatState, oblivionMobAttack, riftDefences, worldBossHooks, FIGHT_CAP_MS, PVE_SHIELD_MITIGATION, PVE_PLAYER_KEYS, PVE_MODES, pveModeOf,
+  oblivionCombatState, oblivionMobAttack, riftDefences, riftPlayer, worldBossHooks, FIGHT_CAP_MS, PVE_SHIELD_MITIGATION, PVE_PLAYER_KEYS, PVE_MODES, pveModeOf,
   PVE_ASSUMPTIONS, DUNGEON_TICK_MS, DUNGEON_SHIELD_MITIGATION, INTER_MOB_GAP_MS,
 } from './fight.js';
 import { createPlayerEntity, createMobEntity } from '../core/entity.js';
@@ -1131,7 +1131,18 @@ describe('Oblivion output cut (pve-content.md §11.1)', () => {
     const r = simulatePve({ fighter: fighter(), enemy: floor(), oblivion: { power: 0 }, rng: rng(), log: true });
     const inst = floor().instability;
     const mult = oblivionCombatState(oblivionEffectiveInstability(inst, 0), inst).playerDamageMult;
-    expect(r.log.find((e) => e.type === 'attacker_hit').damage).toBe(Math.round(1e6 * mult));
+    // the cut is on the Attack itself, unrounded: a plain hit lands the fraction
+    expect(r.log.find((e) => e.type === 'attacker_hit').damage).toBe(1e6 * mult);
+  });
+
+  it('riftPlayer: the band and the cut Attack; outside the rift nothing changes', () => {
+    const p = { attack: 1000, maxHp: 5, damageReduction: 10, blockChance: 50, missChance: 0, blindChance: 0 };
+    const st = oblivionCombatState(36, 147);
+    const r = riftPlayer(p, st);
+    expect(r.attack).toBe(1000 * st.playerDamageMult);
+    expect(r.damageReduction).toBe(35);
+    expect(r.blockChance).toBe(15);
+    expect(riftPlayer(p, null)).toBe(p);
   });
 
   it('spells are cut at their source, so the heal from Spell Vamp follows the cut damage', () => {
@@ -1154,7 +1165,8 @@ describe('Oblivion output cut (pve-content.md §11.1)', () => {
     const f = { stats: stats({ totalHp: 6169547, totalAttack: 2144891, totalOblivionPower: 111 }), class: 'WARRIOR', spec: 'WARRIOR_TANK', sigils: [] };
     const r = simulatePve({ fighter: f, enemy: { ...oblivionFloorMob(9), blockChance: 0 }, oblivion: { power: 111 }, rng: () => 0.99, log: true });
     expect(r.log.find((e) => e.type === 'attacker_instability').damage).toBe(133262);
-    expect(r.log.find((e) => e.type === 'attacker_hit').damage).toBe(78839);
+    // the server's row carries the fraction too: 78839.2367567569
+    expect(r.log.find((e) => e.type === 'attacker_hit').damage).toBeCloseTo(78839.2367567569, 6);
     // 4 % of Max Health is over 4 x the mob's 54,191 Attack, so the hit is 216,764, less the 35 % floor
     expect(r.log.find((e) => e.type === 'defender_hit').damage).toBe(140897);
   });

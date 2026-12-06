@@ -14,10 +14,10 @@ import { celestialMemberCheck } from '../engine/pve/celestialReplay.js';
 import { celestialBossStats, celestialAddStats } from '../engine/pve/celestial.js';
 import { crusadeReplay, crusadeResultOf, crusadeRows, crusadeSeats, crusadeDifficultyOf, loggedBossMaxHp } from '../engine/pve/crusadeReplay.js';
 import { crusadeBossEntity } from '../engine/pve/crusade.js';
-import { dungeonMobs, raidMobs, dungeonSteps, DUNGEON_IDS } from '../engine/pve/enemies.js';
+import { dungeonMobs, raidMobs, dungeonSteps, DUNGEON_IDS, oblivionFloorMob } from '../engine/pve/enemies.js';
 import { FORTRESS_BOSS_GROUPS } from '../engine/pve/fortressBoss.js';
 import { FORTRESS_BOSSES, RAIDS, raidById } from '../game/fortress.js';
-import { CLASSIC_DUNGEONS, CRUSADE_HELL_BOSSES } from '../game/pveContent.js';
+import { CLASSIC_DUNGEONS, CRUSADE_HELL_BOSSES, OBLIVION_FLOORS } from '../game/pveContent.js';
 import { presetDuelFighter, opponentFighter, missingStats, arrange } from './duel.js';
 import { WORLD_BOSS_AFFINITIES } from '../game/worldBoss.js';
 
@@ -26,6 +26,7 @@ export const FIGHT_KINDS = Object.freeze([
   { id: 'arena', label: 'Arena duel' },
   { id: 'dungeon', label: 'Dungeon' },
   { id: 'raid', label: 'Village Raid' },
+  { id: 'oblivion', label: 'Oblivion Floor' },
   { id: 'worldBoss', label: 'World Boss' },
   { id: 'fortressBoss', label: 'Fortress Boss' },
   { id: 'celestial', label: 'Celestial Trial' },
@@ -47,24 +48,44 @@ export const DUNGEON_OPTIONS = Object.freeze([
 export const RAID_OPTIONS = Object.freeze(RAIDS.map((r) => ({ value: r.id, label: r.name })));
 // dungeons and raids both have this many steps (pve-content.md §4, clan-fortress.md §5)
 export const STEP_OPTIONS = Object.freeze(numbered(dungeonSteps(DUNGEON_IDS[0]).length));
+export const FLOOR_OPTIONS = Object.freeze(numbered(Math.max(...OBLIVION_FLOORS.map((f) => f.floor))));
 export const AFFINITY_OPTIONS = Object.freeze(Object.values(WORLD_BOSS_AFFINITIES).map((a) => ({ value: a.id, label: a.name })));
 export const FORTRESS_OPTIONS = Object.freeze(FORTRESS_BOSS_GROUPS.map((g) => ({ value: g, label: FORTRESS_BOSSES[g]?.name ? `${FORTRESS_BOSSES[g].name} (${g})` : g })));
 
 /** The rows of a Celestial Trial response, or null. */
 const celestialTicks = (parsed) => (isObj(parsed.celestialResult) && Array.isArray(parsed.celestialResult.ticks) ? parsed.celestialResult.ticks : null);
 
-/** The rows of a `{result: {ticks}}` or `{ticks}` response, or null. */
+/** The fight of an Oblivion floor response: `floor-resolve` nests it under `fight`, `floor-prepare` is it. */
+const oblivionFight = (parsed) => (isObj(parsed.fight) && Array.isArray(parsed.fight.ticks) ? parsed.fight : parsed);
+
+/** The rows of a `{result: {ticks}}`, `{fight: {ticks}}` or `{ticks}` response, or null. */
 const tickRows = (parsed) => {
-  const rows = (isObj(parsed.result) ? parsed.result : parsed).ticks;
+  const rows = (isObj(parsed.result) ? parsed.result : oblivionFight(parsed)).ticks;
   return Array.isArray(rows) ? rows : null;
 };
+
+/**
+ * What an Oblivion floor response (`POST /oblivion-dungeon/floor-prepare` or `floor-resolve`) says about
+ * itself: the floor, read from the mob's Max Health (the response does not name it), and the Oblivion
+ * Power the server counted (`status.oblivionPower`). Nulls for what it does not say.
+ * @returns {{floor: number|null, power: number|null}}
+ */
+export function oblivionRunOf(parsed) {
+  if (!isObj(parsed)) return { floor: null, power: null };
+  const hp = parsed.mob?.maxHp;
+  const row = Number.isFinite(hp) ? OBLIVION_FLOORS.find((f) => f.mobHp === hp) : null;
+  const power = parsed.status?.oblivionPower;
+  return { floor: row?.floor ?? null, power: Number.isFinite(power) ? power : null };
+}
 
 /**
  * Which fight a parsed response is, from its own fields; null when it is not a fight log.
  * A dungeon and a raid share one shape. Only a raid's rows go back to an earlier mob, because its other
  * mobs swing while the first is fought (Game/combat-pve.md §21.1); a raid log that never does reads as
  * a dungeon, which is why the Verify tab lets the user change the fight.
- * @returns {'arena'|'dungeon'|'raid'|'worldBoss'|'fortressBoss'|'celestial'|'crusade'|null}
+ * An Oblivion floor has a dungeon's rows too; its response carries the dungeon's `status.floors`, and
+ * with net strain its rows have `player_instability` pulses.
+ * @returns {'arena'|'dungeon'|'raid'|'oblivion'|'worldBoss'|'fortressBoss'|'celestial'|'crusade'|null}
  */
 export function detectFightKind(parsed) {
   if (!isObj(parsed)) return null;
@@ -80,6 +101,7 @@ export function detectFightKind(parsed) {
   if (log !== undefined) return null;
   const rows = tickRows(parsed);
   if (!rows) return null;
+  if (Array.isArray(parsed.status?.floors) || rows.some((e) => e?.type === 'player_instability')) return 'oblivion';
   if (!rows.some((e) => Number.isInteger(e?.mobIndex))) return 'arena';
   let high = -1;
   for (const e of rows) {
@@ -123,6 +145,7 @@ export function describeFight(kind, target = {}) {
     const r = raidById(target.raid);
     return r ? `Village Raid: ${r.name}${step}` : 'Village Raid';
   }
+  if (kind === 'oblivion') return target.floor ? `Oblivion Floor ${target.floor}` : 'Oblivion Floor';
   if (kind === 'worldBoss') {
     const a = WORLD_BOSS_AFFINITIES[target.affinity];
     return a ? `World Boss (${a.name})` : 'World Boss';
@@ -352,7 +375,7 @@ export function bestArenaCheck(parsed, { character, opponent, prefer = null }) {
  * @param {Object|null} [o.attacker]  arena: the duel attacker (features/duel.js `arrange`); every other
  *   kind: a Fighter (build/fighter.js `buildFighter`). Null leaves the sheet rules skipped.
  * @param {Object|null} [o.defender]  arena only
- * @param {{dungeon?: string, raid?: string, step?: number, affinity?: string, group?: string, member?: string}} [o.target]
+ * @param {{dungeon?: string, raid?: string, step?: number, floor?: number, affinity?: string, group?: string, member?: string}} [o.target]
  *   (`member`: Celestial, the character's name, which picks its seat in the party)
  *   what was fought; a part left out leaves the rules that need it skipped
  * @param {Array<{index: number, name: string|null, fighter: Object}>} [o.partners]  Celestial: other members whose
@@ -367,6 +390,12 @@ export function verifyFightLog(parsed, { kind, attacker = null, defender = null,
       return dungeonReplayCheck(parsed, { attacker, mobs: target.dungeon && target.step ? dungeonMobs(target.dungeon, target.step) : null, mode: 'dungeon' });
     case 'raid':
       return dungeonReplayCheck(parsed, { attacker, mobs: target.raid && target.step ? raidMobs(target.raid, target.step) : null, mode: 'raid' });
+    case 'oblivion': {
+      // the attacker is the Oblivion-realm Fighter; the power is the one the server counted, when it says
+      const run = oblivionRunOf(parsed);
+      const mob = oblivionFloorMob(Number(target.floor) || run.floor || 0);
+      return dungeonReplayCheck(oblivionFight(parsed), { attacker, mobs: mob ? [mob] : null, mode: 'oblivion', oblivionPower: run.power });
+    }
     case 'worldBoss':
       return worldBossReplayCheck(parsed, { attacker, affinity: target.affinity || null });
     case 'fortressBoss':

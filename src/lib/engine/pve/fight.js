@@ -72,7 +72,7 @@ export const PVE_ASSUMPTIONS = Object.freeze({
   campaignCap: note('campaign-cap', 'The campaign loop has no time limit; a fight past 20 minutes is reported as timed out.'),
   raidGroup: note('raid-group', 'Read from three server logs: every living raid mob swings at once, each from a random point in its swing; the shield takes hits in full; when a mob dies the next one is fought at once, with no wait, and every clock (swings, spells, minion, regen) runs on. Assumed: thorns and reflects reach only the mob being fought.'),
   oblivionConstants: note('oblivion-constants', `Oblivion floors assume the dungeon tick (${DUNGEON_TICK_MS} ms), shield mitigation (${DUNGEON_SHIELD_MITIGATION}) and ${INTER_MOB_GAP_MS} ms start gap: the floor config carries none.`),
-  oblivionRift: note('oblivion-rift', 'Read from two server logs (floors 8 and 9): instability cuts your damage, and the heals that come from it; the mob hits for 4% of your Max Health, at most 4 times its Attack; your Damage Reduction counts as at least 35%. Assumed from the same config: your Block, Dodge and Blind count as at most 15%, 10% and 8%.'),
+  oblivionRift: note('oblivion-rift', 'Read from two server logs (floors 8 and 9): instability cuts your Attack, and with it your spells and the heals from your damage; the mob hits for 4% of your Max Health, at most 4 times its Attack; your Damage Reduction counts as at least 35%. Assumed from the same config: your Block, Dodge and Blind count as at most 15%, 10% and 8%.'),
   worldBossModel: note('world-boss-model', 'World Boss hit-back, ramp and rebound are modelled from the affinity record; the fight itself is server-run.'),
   customShield: note('custom-shield', `Shield mitigation ${PVE_SHIELD_MITIGATION} assumed (the campaign and dungeon value).`),
 });
@@ -174,7 +174,7 @@ const biteMult = (bite, k) => Math.max(0, Math.min(1, 1 - (bite * k) / 100));
  * (the sustain cap and the shield-overflow block are on whenever it rounds above 0).
  * `playerDamageMult` (getInstabilityOutputMult), `mobAttack*` and `defenceBand` ride along as the
  * client builds them but its shared fight loop never reads them. The server's fight does (pve-content.md
- * §11.1), so `simulatePve` applies them: `oblivionMobAttack`, `riftDefences` and the output cut.
+ * §11.1), so `simulatePve` applies them: `oblivionMobAttack` and `riftPlayer` (the band and the output cut).
  * @param {number} effective
  * @param {number} instability
  */
@@ -210,6 +210,17 @@ export function oblivionMobAttack(attack, playerMaxHp, obl) {
   if (!(obl?.mobAttackHpPercent > 0)) return base;
   const byHp = (playerMaxHp * obl.mobAttackHpPercent) / 100;
   return Math.round(Math.max(base, Math.min(byHp, base * (obl.mobAttackHpCapMult ?? 1))));
+}
+
+/**
+ * The player entity on an Oblivion floor: the defence band, and the Attack times `playerDamageMult`. The
+ * logs fit a cut on the Attack itself, left unrounded: a plain hit is `attack * mult` to the decimal, a
+ * crit and a pierce are rounded after it, and spells, DoT ticks, Lifesteal and Spell Vamp follow.
+ */
+export function riftPlayer(player, obl) {
+  const p = riftDefences(player, obl?.defenceBand);
+  const mult = obl?.playerDamageMult ?? 1;
+  return mult === 1 ? p : { ...p, attack: p.attack * mult };
 }
 
 /** The player entity inside the rift: Damage Reduction floored, Block / Miss / Blind capped (the band). */
@@ -262,9 +273,10 @@ function sameBuffSet(a, b) {
  * @property {boolean} [liveLoop=false]  the live progress loop's transform: it fires at the top of the
  *   next tick, before the spell pass, and its heal joins the clamped spell heal (L1074747-1074773,
  *   L1074900-1074909), so a lethal tick ends the fight first
- * @property {number} [outputMult=1]  not the client's: the Oblivion output cut the server applies
- *   (pve-content.md §11.1). Swings, the minion, thorns and rebound land this share of their damage; the
- *   spell pass gets the cut Attack instead, so spell damage, DoT ticks and the heals from them follow
+ * @property {number} [outputMult=1]  not the client's: a cut on what the player side lands. Swings, the
+ *   minion, thorns and rebound land this share of their damage; the spell pass gets the cut Attack instead,
+ *   so spell damage, DoT ticks and the heals from them follow. `simulatePve` does not use it: an Oblivion
+ *   floor cuts the player's Attack itself (`riftPlayer`, pve-content.md §11.1)
  * @property {{afterMs:number, mult:number}|null} [wrath]  World Boss wrath (2.8.2): from `afterMs` after
  *   the opening summon window, the player's swings, spells, DoT ticks and minion land `mult` of their
  *   damage; thorns and rebound do not (combat-pve.md §16)
@@ -1341,7 +1353,6 @@ export function simulatePve(o) {
       : oblivionCombatState(
         Math.max(0, Math.round(first.instability ?? 0) - Math.round(o.oblivion.power ?? 0)), first.instability ?? 0);
   }
-  const outputMult = obl ? obl.playerDamageMult ?? 1 : 1;
   const f = o.state ?? (o.leadIn && mode.liveLoop ? carriedLevelState(o, prepared) : prepared.fresh());
   // the mode's caller sets the mitigation (combat-pve.md §13); the World Boss reads its affinity record
   f.player.shieldMitigation = modeId === 'worldBoss'
@@ -1350,7 +1361,7 @@ export function simulatePve(o) {
 
   const windowMs = o.maxMs;
   // the rift's own rules (pve-content.md §11.1): the defence band, and the mob's hit from the player's Max Health
-  let player = obl ? riftDefences(f.player, obl.defenceBand) : f.player;
+  let player = obl ? riftPlayer(f.player, obl) : f.player;
   if (obl) for (const e of enemies) e.attack = oblivionMobAttack(e.attack, player.maxHp, obl);
   let elapsed = 0;
   let damageDealt = 0;
@@ -1404,7 +1415,7 @@ export function simulatePve(o) {
       opening: group ? { attackerTimer: raidClock.attackerTimer, defenderTimer: group[i].timer, regenTimer: raidClock.regenTimer } : opening,
       bystanders: group ? group.slice(i + 1) : null, raidClock, targetIndex: group ? i : null, chrono: mode.chronoFlux ? f.chrono : null, stacks: f.stacks,
       thornsPercent: f.thornsPercent, oblivion: obl, minion: f.minion, log, liveSpellResist,
-      liveLoop: mode.liveLoop, outputMult, enemyAt: wb?.enemyAt ?? null, reboundFor: wb?.reboundFor ?? null,
+      liveLoop: mode.liveLoop, enemyAt: wb?.enemyAt ?? null, reboundFor: wb?.reboundFor ?? null,
       wrath: wb?.wrath ?? null, retribution, capAfterSummon: mode.capAfterSummon,
     }, rng);
     elapsed = r.endTime;

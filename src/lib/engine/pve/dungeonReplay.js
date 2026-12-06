@@ -15,11 +15,14 @@
 // RAID_REPLAY_RULES. A `/raid/fight-prepare` (or dungeon prepare) response has no outcome fields, so
 // the outcome is read from the rows.
 import { applyDamageReduction } from '../core/rolls.js';
-import { absorbWithShield, shieldRefillAmount, regenShieldRefillAmount } from '../core/shield.js';
+import {
+  absorbWithShield, shieldRefillAmount, regenShieldRefillAmount, createHealBudget, refillHealBudget, spendHealBudget,
+} from '../core/shield.js';
 import { applyCombatCeiling, ceilingFor, capConfig } from '../core/caps.js';
 import { initSpellRuntimes } from '../core/spells.js';
 import { openingSwingTimerStart } from '../core/minions.js';
-import { PVE_MODES, preparePveFighter, mobEntityOf } from './fight.js';
+import { PVE_MODES, preparePveFighter, mobEntityOf, oblivionCombatState, oblivionMobAttack, riftPlayer } from './fight.js';
+import { oblivionEffectiveInstability } from './enemies.js';
 
 export const MAX_PER_RULE = 5;
 export const DUNGEON_REPLAY_RULES = Object.freeze([
@@ -29,6 +32,8 @@ export const DUNGEON_REPLAY_RULES = Object.freeze([
 // the raid adds `ledger`: the HP and shield chain rebuilt from the log alone (no sheet), which a raid's
 // 1:1 shield makes exact (see combat-pve.md §21.1)
 export const RAID_REPLAY_RULES = Object.freeze([...DUNGEON_REPLAY_RULES.slice(0, -1), 'ledger', 'shield-cap']);
+// an Oblivion floor (`mode: 'oblivion'`, Game/pve-content.md §11.1) adds `instability`: the true-damage pulses
+export const OBLIVION_REPLAY_RULES = Object.freeze(DUNGEON_REPLAY_RULES.flatMap((r) => (r === 'regen' ? ['instability', r] : [r])));
 const REGEN_PULSE_MS = 100;
 const SPELL_VAMP_CEILING = ceilingFor('SPELL_VAMP');
 const SPELL_RESIST_HARD = capConfig('SPELL_RESIST').hard;
@@ -215,7 +220,7 @@ function damageSpellSchedule(configs, dt, fcEnd) {
  * @param {Array<Object>} mobs  the step's MobSpecs, in order
  * @param {string} mode  a PVE_MODES key
  */
-function modelOf(attacker, mobs, mode) {
+function modelOf(attacker, mobs, mode, power = null) {
   const prepared = attacker?.fresh ? attacker : attacker ? preparePveFighter(attacker) : null;
   const m = PVE_MODES[mode];
   const out = {
@@ -232,6 +237,16 @@ function modelOf(attacker, mobs, mode) {
     out.chrono = !!f.chrono;
   }
   if (Array.isArray(mobs) && mobs.length) out.mobs = mobs.map((mob) => mobEntityOf(mob));
+  // an Oblivion floor: the rift's rules on both sides (Game/pve-content.md §11.1)
+  const inst = mode === 'oblivion' ? mobs?.[0]?.instability : null;
+  if (inst != null) {
+    const p = power ?? attacker?.stats?.totalOblivionPower ?? 0;
+    out.obl = oblivionCombatState(oblivionEffectiveInstability(inst, p), inst);
+    if (out.P) {
+      out.P = riftPlayer(out.P, out.obl);
+      for (const e of out.mobs) e.attack = oblivionMobAttack(e.attack, out.P.maxHp, out.obl);
+    }
+  }
   return out;
 }
 
@@ -252,7 +267,7 @@ const buffs = (configs, stats) => (configs ?? []).some((c) => {
  *   raid step)
  * @returns {{ok: boolean, mismatches: Array<Object>, rules: Array<Object>, totalMismatches: number}}
  */
-export function dungeonReplayCheck(response, { attacker = null, mobs = null, mode = 'dungeon' } = {}) {
+export function dungeonReplayCheck(response, { attacker = null, mobs = null, mode = 'dungeon', oblivionPower = null } = {}) {
   const res = response?.result ?? response;
   const mismatches = [];
   const rules = [];
@@ -278,9 +293,10 @@ export function dungeonReplayCheck(response, { attacker = null, mobs = null, mod
   };
   const finish = () => ({ ok: !rules.some((r) => r.status === 'fail'), mismatches, rules, totalMismatches: total });
 
-  const M = modelOf(attacker, mobs, mode);
+  const M = modelOf(attacker, mobs, mode, oblivionPower);
   const raid = M.raid;
-  const ruleList = raid ? RAID_REPLAY_RULES : DUNGEON_REPLAY_RULES;
+  const O = M.obl ?? null;
+  const ruleList = raid ? RAID_REPLAY_RULES : O ? OBLIVION_REPLAY_RULES : DUNGEON_REPLAY_RULES;
   const rows = res?.ticks;
   // a prepare response carries none of the outcome fields; a result with only some of them is malformed
   const prepared = !!res && typeof res === 'object' && OUTCOME_FIELDS.every((k) => res[k] === undefined);
@@ -391,6 +407,15 @@ export function dungeonReplayCheck(response, { attacker = null, mobs = null, mod
     base += s.end - s.clock;
   });
   const fcEnd = base;
+  // Oblivion: the instability pulse comes first in its tick, ahead of the spell pass; one that kills is
+  // followed by the player_death row, which is then no mob swing
+  const headLen = (list) => { let h = 0; while (h < list.length && rows[list[h]].type === 'player_instability') h++; return h; };
+  const pulseDeath = (i) => !!O && rows[i].type === 'player_death' && rows[i - 1]?.type === 'player_instability'
+    && rows[i - 1].timestamp === rows[i].timestamp && rows[i - 1].playerHpAfter <= 0;
+  // the minion's end-of-tick rows may still follow the death in its tick
+  const deathAt = rows.findIndex((e) => e.type === 'player_death');
+  const endsOnDeath = deathAt >= 0 && rows.slice(deathAt + 1).every((r) => r.timestamp === rows[deathAt].timestamp && MINION_TRAILER.has(r.type));
+  const endsByPulse = endsOnDeath && pulseDeath(deathAt);
   const segAtFc = (fc) => segs.find((s) => fc > s.base && fc <= s.base + (s.end - s.clock));
   // the length of the spell pass at the head of one tick's rows: spell rows, with the control rows the
   // pass emits ahead of them (only when a spell row follows)
@@ -461,7 +486,7 @@ export function dungeonReplayCheck(response, { attacker = null, mobs = null, mod
       }
     } else {
       const d = rows.findIndex((e) => e.type === 'player_death');
-      if (d === rows.length - 1) c.ok(); else c.bad(d < 0 ? 'a loss has no player_death row' : 'rows follow player_death', { index: d < 0 ? undefined : d + 1 });
+      if (d === rows.length - 1 || (O && endsOnDeath)) c.ok(); else c.bad(d < 0 ? 'a loss has no player_death row' : 'rows follow player_death', { index: d < 0 ? undefined : d + 1 });
       if (last.playerHpAfter === 0 && hpLeft.every((v) => v === 0)) c.ok();
       else c.bad('the dead player has HP left', { expected: 0, actual: [last.playerHpAfter, ...hpLeft] });
       if (last.playerShieldHp === undefined || last.playerShieldHp === 0) c.ok();
@@ -524,7 +549,7 @@ export function dungeonReplayCheck(response, { attacker = null, mobs = null, mod
       else c.bad(`mob ${s.mob + 1}'s first row is not after its start (${k ? 'death + ' : ''}${gap} ms)`, { index: s.first, expected: `> ${s.start}`, actual: rows[s.first].timestamp });
       for (let i = s.first; i < s.last; i++) {
         const e = rows[i];
-        if (e.type === 'player_death') c.bad('rows follow a death in the same fight', { index: i + 1 });
+        if (e.type === 'player_death') { if (!(O && endsOnDeath)) c.bad('rows follow a death in the same fight', { index: i + 1 }); }
         else if (e.type === 'mob_death') {
           // the minion's end-of-tick rows (Soul Link heal, its death) follow the death in its tick; raid:
           // after a swing kill the mobs behind the target still swing in that tick (fight.js)
@@ -582,8 +607,8 @@ export function dungeonReplayCheck(response, { attacker = null, mobs = null, mod
       const interval = Math.round(1000 / mob.attackSpeed);
       notes.push(interval);
       let want = modelSwingTimes(interval, s.clock, s.end, dt, openingTimer(interval, s));
-      if (s.died && !thornsKill(s)) want = want.filter((t) => t !== s.end);
-      const got = [...new Set(rows.slice(s.first, s.last + 1).filter((e) => MOB_SWING.has(e.type)).map((e) => e.timestamp))];
+      if ((s.died && !thornsKill(s)) || (endsByPulse && s === segs.at(-1))) want = want.filter((t) => t !== s.end);
+      const got = [...new Set(rows.slice(s.first, s.last + 1).filter((e, k) => MOB_SWING.has(e.type) && !pulseDeath(s.first + k)).map((e) => e.timestamp))];
       if (sameList(got, want)) { for (let i = 0; i < got.length; i++) c.ok(); continue; }
       const at = firstDiff(got, want);
       c.bad(`mob ${s.mob + 1}: swing times differ from a ${interval} ms clock`, { timestamp: got[at] ?? want[at], expected: want[at], actual: got[at] });
@@ -651,10 +676,12 @@ export function dungeonReplayCheck(response, { attacker = null, mobs = null, mod
     if (!damageConfigs.length) return c.skip('no DAMAGE spell equipped');
     const species = new Set(damageConfigs.map((cf) => cf.species));
     if (damageConfigs.length < configs.length) c.note('only the DAMAGE spells\' schedule is compared');
-    const want = damageSpellSchedule(damageConfigs, dt, fcEnd).map(([fc, type, sp]) => {
+    let want = damageSpellSchedule(damageConfigs, dt, fcEnd).map(([fc, type, sp]) => {
       const s = segAtFc(fc);
       return `${s.clock + fc - s.base} ${type} ${sp}`;
     });
+    // a pulse that kills ends the fight before that tick's spell pass
+    if (endsByPulse) want = want.filter((w) => !w.startsWith(`${last.timestamp} `));
     const got = rows.filter((e) => SCHEDULE_TYPES.has(e.type) && species.has(e.spell?.species))
       .map((e) => `${e.timestamp} ${e.type} ${e.spell.species}`);
     if (sameList(got, want)) { for (let i = 0; i < got.length; i++) c.ok(); return; }
@@ -765,9 +792,10 @@ export function dungeonReplayCheck(response, { attacker = null, mobs = null, mod
           }
         } else if (e.type === 'player_crit') want = [applyDamageReduction(Math.round(P.attack * P.critDamage), mob.damageReduction)];
         else want = [applyDamageReduction(P.attack, mob.damageReduction)];
-        if (want.includes(e.damage)) c.ok();
-        else c.bad(`${e.type} size differs from the sheet`, { index: i, timestamp: e.timestamp, expected: want.join(' or '), actual: e.damage });
-      } else if (MOB_HIT.has(e.type) && mobSizesFixed) {
+        // Oblivion: the cut Attack is no whole number (§11.1)
+        if (O ? want.some((x) => near(x, e.damage)) : want.includes(e.damage)) c.ok();
+        else c.bad(`${e.type} size differs from the sheet${O ? ' and the output cut' : ''}`, { index: i, timestamp: e.timestamp, expected: want.join(' or '), actual: e.damage });
+      } else if (MOB_HIT.has(e.type) && mobSizesFixed && !pulseDeath(i)) {
         const raw = mobRaw(e, mob);
         const lo = P.shieldMax > 0 ? raw * (1 - M.mitigation) : raw;
         if (e.damage >= Math.round(lo) && e.damage <= raw) c.ok();
@@ -790,20 +818,26 @@ export function dungeonReplayCheck(response, { attacker = null, mobs = null, mod
           const t = rows[T[p]].timestamp;
           let q = p;
           while (q < T.length && rows[T[q]].timestamp === t) q++;
-          const list = T.slice(p, q);
+          const all = T.slice(p, q);
+          const h = headLen(all);
+          for (const i of all.slice(0, h)) {
+            if (near(rows[i].mobHpAfter, hp)) c.ok();
+            else c.bad('an instability row changes the mob HP', { index: i, timestamp: t, expected: hp, actual: rows[i].mobHpAfter });
+          }
+          const list = all.slice(h);
           // the spell pass: its rows all carry the HP after the whole pass
           const k = passLen(list);
           let dmg = 0;
           for (const i of list.slice(0, k)) if (rows[i].type === 'spell_damage' || rows[i].type === 'spell_dot_tick') dmg += rows[i].damage;
           hp = Math.max(0, hp - dmg);
           for (const i of list.slice(0, k)) {
-            if (rows[i].mobHpAfter === hp) c.ok();
+            if (O ? near(rows[i].mobHpAfter, hp) : rows[i].mobHpAfter === hp) c.ok();
             else c.bad('a spell row does not carry the mob HP after the spell pass', { index: i, timestamp: t, expected: hp, actual: rows[i].mobHpAfter });
           }
           for (const i of list.slice(k)) {
             const e = rows[i];
             if (MOB_DAMAGE.has(e.type)) hp = Math.max(0, hp - e.damage);
-            if (e.type === 'mob_death' ? e.mobHpAfter === 0 && hp === 0 : e.mobHpAfter === hp) c.ok();
+            if (e.type === 'mob_death' ? e.mobHpAfter === 0 && hp === 0 : O ? near(e.mobHpAfter, hp) : e.mobHpAfter === hp) c.ok();
             else c.bad(`${e.type}: mob HP is not the running value`, { index: i, timestamp: t, expected: e.type === 'mob_death' ? 0 : hp, actual: e.mobHpAfter });
           }
           p = q;
@@ -823,6 +857,37 @@ export function dungeonReplayCheck(response, { attacker = null, mobs = null, mod
     }
   });
 
+  // ---- instability (Oblivion): a true-damage pulse every pulseMs of the fight, ramping with the pulse count ----
+  if (O) {
+    run('instability', (c) => {
+      if (!P) return c.skip(needSheet);
+      const got = [];
+      rows.forEach((e, i) => { if (e.type === 'player_instability') got.push(i); });
+      const pct = O.trueDamagePercentPerPulse;
+      if (!(pct > 0)) {
+        if (got.length) c.bad('instability pulses on a floor whose strain the Oblivion Power cancels', { index: got[0], timestamp: rows[got[0]].timestamp });
+        else c.ok();
+        return c.note('no net strain: no pulses');
+      }
+      const s = segs[0];
+      const want = [];
+      for (let t = s.clock + O.pulseMs, n = 0; t <= last.timestamp; t += O.pulseMs, n++) {
+        const ramp = Math.min(O.rampMaxMult, 1 + ((n * O.pulseMs) / 1000) * O.rampPerSecond);
+        want.push([t, Math.max(1, Math.round((P.maxHp * pct * ramp) / 100))]);
+      }
+      for (let n = 0; n < Math.max(want.length, got.length); n++) {
+        const e = got[n] === undefined ? null : rows[got[n]];
+        const w = want[n];
+        if (e && w && e.timestamp === w[0] && e.damage === w[1]) c.ok();
+        else {
+          c.bad(!e ? 'missing instability pulse' : !w ? 'an instability pulse off its clock' : 'instability pulse differs from the strain, the ramp and Max Health',
+            { index: got[n], timestamp: e?.timestamp ?? w?.[0], expected: w ? `${w[0]} ms: ${w[1]}` : null, actual: e ? `${e.timestamp} ms: ${e.damage}` : null });
+        }
+      }
+      c.note(`${pct.toFixed(2)} % of Max Health every ${O.pulseMs} ms, +${O.rampPerSecond} per second up to x${O.rampMaxMult}`);
+    });
+  }
+
   // ---- the HP and shield chains: rebuilt tick by tick, pulses included ----
   // Per tick (§2): the spell pass heals (clamped to max HP; the shield refills with the overflow, or the
   // whole vamp heal with vampAlwaysRefills), then processCombatTick: a regen pulse every 100 ms of the fight
@@ -837,6 +902,10 @@ export function dungeonReplayCheck(response, { attacker = null, mobs = null, mod
   function rebuild(S) {
     const out = { regen: [], hp: [], shield: [], cap: [] };
     const { maxHp, shieldMax, pulse, vampRefills, regenRefills } = S;
+    // Oblivion (S.obl): heals are bitten and drawn from the heal budget, and no overflow refills the shield
+    const R = S.obl ?? null;
+    const budget = R && R.healCapPctPerSec > 0 ? createHealBudget(maxHp, R.healCapPctPerSec) : null;
+    const noOverflow = !!R?.blocksShieldOverflow;
     let hp = maxHp;
     let shield = shieldMax;
     const refill = (x) => { if (x > 0 && shieldMax > 0 && shield < shieldMax) shield = Math.min(shieldMax, shield + x); };
@@ -858,8 +927,27 @@ export function dungeonReplayCheck(response, { attacker = null, mobs = null, mod
       if (raid) { for (const t of raidPulses) if (t > s.from && t <= s.end) times.add(t); } else {
         for (let t = s.clock + REGEN_PULSE_MS; t <= s.end; t += REGEN_PULSE_MS) times.add(t);
       }
+      let budgetAt = s.clock;
       for (const t of [...times].sort((a, b) => a - b)) {
-        const idx = byTs.get(t) ?? [];
+        const every = byTs.get(t) ?? [];
+        // the budget refills every tick, before anything spends it (fight.js step 3)
+        if (budget) for (; budgetAt < t; budgetAt += dt) refillHealBudget(budget, dt);
+        // the instability pulses of the tick: true damage, past the shield
+        const head = headLen(every);
+        for (const i of every.slice(0, head)) {
+          hp = Math.max(0, hp - rows[i].damage);
+          if (near(rows[i].playerHpAfter, hp)) out.hp.push(['ok']);
+          else out.hp.push(['player_instability: player HP is not the running value', { index: i, timestamp: t, expected: hp, actual: rows[i].playerHpAfter }]);
+        }
+        const idx = every.slice(head);
+        if (head > 0 && hp <= 0) {
+          // the pulse killed: only the death row may follow
+          for (const i of idx) {
+            if (rows[i].type === 'player_death' && near(rows[i].playerHpAfter, 0)) out.hp.push(['ok']);
+            else out.hp.push(['a row after the instability pulse killed the player', { index: i, timestamp: t }]);
+          }
+          continue;
+        }
         const k = passLen(idx);
         const spellIdx = idx.slice(0, k);
         // spell pass
@@ -874,8 +962,9 @@ export function dungeonReplayCheck(response, { attacker = null, mobs = null, mod
         }
         if (heal > 0) {
           const prev = hp;
-          hp = Math.min(maxHp, hp + heal);
-          refill(shieldRefillAmount({ ownerHpDelta: heal, ownerVampHeal: vampHeal }, hp - prev, vampRefills));
+          const want = R && R.healingMult < 1 ? Math.floor(heal * R.healingMult) : heal;
+          hp = Math.min(maxHp, hp + spendHealBudget(budget, want));
+          if (!noOverflow) refill(shieldRefillAmount({ ownerHpDelta: heal, ownerVampHeal: vampHeal }, hp - prev, vampRefills));
         }
         // the tick's rows, stamped with the shield at its end: spell rows too when they carry one (the
         // 2026-11-13 log: at 2 500 they hold the full-HP regen pulse of the combat tick), but HP after
@@ -897,7 +986,8 @@ export function dungeonReplayCheck(response, { attacker = null, mobs = null, mod
         // combat tick: regen pulse first
         let regenRow = null;
         if (pulse > 0 && isPulse(t, s)) {
-          const applied = hp < maxHp ? Math.min(pulse, maxHp - hp) : 0;
+          const room = hp < maxHp ? Math.min(pulse, maxHp - hp) : 0;
+          const applied = spendHealBudget(budget, room);
           const ri = rest.find((i) => rows[i].type === 'player_regen');
           if (applied > 0) {
             hp += applied;
@@ -909,7 +999,7 @@ export function dungeonReplayCheck(response, { attacker = null, mobs = null, mod
             regenRow = ri;
           } else if (ri !== undefined) out.regen.push(['a regen row at full HP', { index: ri, timestamp: t }]);
           else out.regen.push(['ok']);
-          refill(regenShieldRefillAmount(pulse, applied, regenRefills));
+          if (!noOverflow) refill(regenShieldRefillAmount(pulse, applied, regenRefills));
         } else if (rest.some((i) => rows[i].type === 'player_regen')) {
           out.regen.push([pulseNote, { index: rest.find((i) => rows[i].type === 'player_regen'), timestamp: t }]);
         }
@@ -919,7 +1009,7 @@ export function dungeonReplayCheck(response, { attacker = null, mobs = null, mod
           if (PLAYER_SWING.has(e.type)) {
             if (S.lifesteal === null) {
               if (e.playerHpAfter >= hp - 1e-6 && e.playerHpAfter <= maxHp + 1e-6) hp = e.playerHpAfter;
-            } else if (S.lifesteal > 0 && hp < maxHp) hp += Math.min(Math.floor((e.damage * S.lifesteal) / 100), maxHp - hp);
+            } else if (S.lifesteal > 0 && hp < maxHp) hp += spendHealBudget(budget, Math.min(Math.floor((e.damage * S.lifesteal) / 100), maxHp - hp));
           } else if (MOB_HIT.has(e.type)) {
             const mob = M.mobs?.[e.mobIndex];
             const raw = S.raw(e, mob);
@@ -950,13 +1040,16 @@ export function dungeonReplayCheck(response, { attacker = null, mobs = null, mod
       : M.summon ? 'a minion takes the mob\'s swings'
         : (M.stacks || M.chrono || buffs(configs, ['HP_PERCENT', 'HP_REGEN', 'LIFESTEAL', 'DAMAGE_REDUCTION', 'BLOCK_CHANCE', 'MISS_CHANCE']))
           ? 'a buff, stack sigil or transform changes max HP, regen, lifesteal or defences'
-          : rows.some((e) => e.type === 'player_instability' || e.type === 'thorns_reflect') ? 'Oblivion pulses or thorns are not modelled'
+          : rows.some((e) => (!O && e.type === 'player_instability') || e.type === 'thorns_reflect') ? 'Oblivion pulses or thorns are not modelled'
             : null;
+  // Oblivion: the bite on regen and Lifesteal (fight.js step 6)
+  const regenPct = P ? P.hpRegen * (O ? O.regenMult : 1) : 0;
+  const regenPulse = regenPct > 0 ? Math.max(1, Math.round((P.maxHp * regenPct) / 100 / 10)) : 0;
   const chain = chainSkip ? null : rebuild({
     maxHp: P.maxHp, shieldMax: P.shieldMax,
-    pulse: P.hpRegen > 0 ? Math.max(1, Math.round((P.maxHp * P.hpRegen) / 100 / 10)) : 0,
+    pulse: regenPulse,
     vampRefills: !!P.shieldVampAlwaysRefills, regenRefills: !!P.shieldRegenAlwaysRefills,
-    lifesteal: P.lifesteal, raw: mobRaw, mitigation: M.mitigation, checkDamage: true,
+    lifesteal: P.lifesteal * (O ? O.healingMult : 1), raw: mobRaw, mitigation: M.mitigation, checkDamage: true, obl: O,
   });
   const replayChain = (list) => (c) => {
     if (chainSkip) return c.skip(chainSkip);
@@ -972,7 +1065,7 @@ export function dungeonReplayCheck(response, { attacker = null, mobs = null, mod
       return c.skip(`pulse sizes and missing pulses not compared (grid only): ${chainSkip}`);
     }
     replayChain(chain.regen)(c);
-    if (P.hpRegen > 0) c.note(`pulse ${Math.max(1, Math.round((P.maxHp * P.hpRegen) / 100 / 10))} every ${REGEN_PULSE_MS} ms`);
+    if (regenPulse > 0) c.note(`pulse ${regenPulse} every ${REGEN_PULSE_MS} ms`);
   });
   run('hp-chain', (c) => replayChain(chain?.hp)(c));
   run('shield-chain', (c) => {
