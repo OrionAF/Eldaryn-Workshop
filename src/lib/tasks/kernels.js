@@ -104,15 +104,15 @@ export const KERNELS = {
 
   /** Oblivion floors (tasks/oblivionFloors.js): fight k of a floor uses mulberry32(hashSeed(seed, k)). args: {floor, seed}. */
   oblivion: {
-    prepare: ({ fighter, power, applyOutputCut = false, maxMs }) => ({ prepared: preparePveFighter(fighter), power, applyOutputCut, maxMs }),
-    run({ prepared, power, applyOutputCut, maxMs }, { floor, seed }, from, to) {
+    prepare: ({ fighter, power, maxMs }) => ({ prepared: preparePveFighter(fighter), power, maxMs }),
+    run({ prepared, power, maxMs }, { floor, seed }, from, to) {
       const mob = oblivionFloorMob(floor);
       const won = [];
       const ms = [];
       const timedOut = [];
       for (let k = from; k < to; k++) {
         const r = simulatePve({
-          fighter: prepared, enemy: mob, mode: 'oblivion', oblivion: { power }, applyOutputCut,
+          fighter: prepared, enemy: mob, mode: 'oblivion', oblivion: { power },
           ...(maxMs != null ? { maxMs } : {}), rng: mulberry32(hashSeed(seed, k)),
         });
         won.push(r.won ? 1 : 0);

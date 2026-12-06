@@ -23,7 +23,6 @@
   import Button from '../ui/Button.svelte';
   import EmptyState from '../ui/EmptyState.svelte';
   import Stepper from '../ui/Stepper.svelte';
-  import Checkbox from '../ui/Checkbox.svelte';
   import SegmentedControl from '../ui/SegmentedControl.svelte';
 
   let { setStatus = () => {} } = $props();
@@ -42,7 +41,6 @@
       to,
       effort: k?.effort in FLOOR_EFFORT ? k.effort : 'standard',
       threshold: keptNum(k?.threshold, 50, 99, Math.round(WIN_THRESHOLD * 100)),
-      applyOutputCut: k?.applyOutputCut === true, // Q2: instability cut OFF by default
     };
   }
   const init = untrack(() => readKept(character?.id));
@@ -50,23 +48,22 @@
   let to = $state(init.to);
   let effort = $state(init.effort);
   let threshold = $state(init.threshold);
-  let applyOutputCut = $state(init.applyOutputCut);
   let loadedId = untrack(() => character?.id);
   $effect(() => {
     // Read every field before any early return: Svelte re-tracks dependencies on each run.
-    const snap = { from, to, threshold, effort, applyOutputCut };
+    const snap = { from, to, threshold, effort };
     if (!character) return;
     if (character.id !== loadedId) {
       // Another character was picked while the page is open: load its kept setup, never overwrite it.
       loadedId = character.id;
       const k = untrack(() => readKept(character.id));
-      to = k.to; from = k.from; effort = k.effort; threshold = k.threshold; applyOutputCut = k.applyOutputCut;
+      to = k.to; from = k.from; effort = k.effort; threshold = k.threshold;
       return;
     }
     setOblivionSetup(character.id, snap);
   });
 
-  const opts = $derived({ from, to, effort, threshold: threshold / 100, applyOutputCut });
+  const opts = $derived({ from, to, effort, threshold: threshold / 100 });
   const stats = $derived.by(() => {
     if (!character || !unlocked) return null;
     try {
@@ -158,7 +155,6 @@
               options={Object.entries(FLOOR_EFFORT).map(([value, n]) => ({ value, label: value[0].toUpperCase() + value.slice(1), sub: `${n} fights per floor` }))}
             />
           </div>
-          <div class="control-align on-line"><Checkbox label="Apply the instability output cut" bind:checked={applyOutputCut} /></div>
         </div>
         <RunEstimate bound="upper" fights={oblivionFights(to - from + 1, FLOOR_EFFORT[effort] ?? FLOOR_EFFORT.standard)} />
         <div class="actions">
@@ -238,7 +234,6 @@
   .actions { display: flex; flex-wrap: wrap; gap: var(--sp-4); align-items: center; }
   .field { display: flex; flex-direction: column; gap: var(--field-gap); }
   .field .micro-label { line-height: var(--field-label-h); }
-  .on-line { display: flex; align-items: center; min-height: var(--control-h); }
   .caption, .muted { color: var(--text-muted); font-size: var(--fs-12); }
   .caption { margin: var(--sp-3) 0 0; }
   .chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); list-style: none; margin: 0; padding: 0; }

@@ -72,7 +72,7 @@ export const PVE_ASSUMPTIONS = Object.freeze({
   campaignCap: note('campaign-cap', 'The campaign loop has no time limit; a fight past 20 minutes is reported as timed out.'),
   raidGroup: note('raid-group', 'Read from three server logs: every living raid mob swings at once, each from a random point in its swing; the shield takes hits in full; when a mob dies the next one is fought at once, with no wait, and every clock (swings, spells, minion, regen) runs on. Assumed: thorns and reflects reach only the mob being fought.'),
   oblivionConstants: note('oblivion-constants', `Oblivion floors assume the dungeon tick (${DUNGEON_TICK_MS} ms), shield mitigation (${DUNGEON_SHIELD_MITIGATION}) and ${INTER_MOB_GAP_MS} ms start gap: the floor config carries none.`),
-  oblivionOutputCut: note('oblivion-output-cut', 'The instability output cut is off unless switched on: the client fight never applies it, and where the server does is unresolved.'),
+  oblivionRift: note('oblivion-rift', 'Read from two server logs (floors 8 and 9): instability cuts your damage, and the heals that come from it; the mob hits for 4% of your Max Health, at most 4 times its Attack; your Damage Reduction counts as at least 35%. Assumed from the same config: your Block, Dodge and Blind count as at most 15%, 10% and 8%.'),
   worldBossModel: note('world-boss-model', 'World Boss hit-back, ramp and rebound are modelled from the affinity record; the fight itself is server-run.'),
   customShield: note('custom-shield', `Shield mitigation ${PVE_SHIELD_MITIGATION} assumed (the campaign and dungeon value).`),
 });
@@ -111,7 +111,7 @@ export const PVE_MODES = Object.freeze({
   }),
   oblivion: pveMode({
     dtMs: DUNGEON_TICK_MS, shieldMitigation: DUNGEON_SHIELD_MITIGATION, interMobGapMs: INTER_MOB_GAP_MS,
-    assumptions: [A.serverFight, A.oblivionConstants, A.oblivionOutputCut],
+    assumptions: [A.serverFight, A.oblivionConstants, A.oblivionRift],
   }),
   worldBoss: pveMode({
     dtMs: WORLD_BOSS_CONSTANTS.tickIntervalMs, shieldMitigation: 0, capAfterSummon: true, assumptions: [A.serverFight, A.worldBossModel],
@@ -173,8 +173,8 @@ const biteMult = (bite, k) => Math.max(0, Math.min(1, 1 - (bite * k) / 100));
  * `oblivionEffectiveInstability(instability, power)`; `instability` is the floor's raw instability
  * (the sustain cap and the shield-overflow block are on whenever it rounds above 0).
  * `playerDamageMult` (getInstabilityOutputMult), `mobAttack*` and `defenceBand` ride along as the
- * client builds them but the shared fight loop never reads them. `simulatePve` applies
- * `playerDamageMult` only when asked (`applyOutputCut`, pve-content.md §11) and leaves the rest unused.
+ * client builds them but its shared fight loop never reads them. The server's fight does (pve-content.md
+ * §11.1), so `simulatePve` applies them: `oblivionMobAttack`, `riftDefences` and the output cut.
  * @param {number} effective
  * @param {number} instability
  */
@@ -197,6 +197,30 @@ export function oblivionCombatState(effective, instability) {
     mobAttackMult: 1 + x * OBL.mobAttackPerPoint,
     mobAttackHpPercent: active ? OBL.mobAttackHpPct : 0,
     mobAttackHpCapMult: OBL.mobAttackHpCapMult,
+  };
+}
+
+// not the client's: read from the server's floor logs (pve-content.md §11.1)
+/**
+ * An Oblivion mob's hit before mitigation: `mobAttackHpPercent` % of the player's Max Health, never under
+ * the mob's own Attack and at most `mobAttackHpCapMult` times it. Only the capped case is in a log.
+ */
+export function oblivionMobAttack(attack, playerMaxHp, obl) {
+  const base = attack * (obl?.mobAttackMult ?? 1);
+  if (!(obl?.mobAttackHpPercent > 0)) return base;
+  const byHp = (playerMaxHp * obl.mobAttackHpPercent) / 100;
+  return Math.round(Math.max(base, Math.min(byHp, base * (obl.mobAttackHpCapMult ?? 1))));
+}
+
+/** The player entity inside the rift: Damage Reduction floored, Block / Miss / Blind capped (the band). */
+export function riftDefences(player, band) {
+  if (!band) return player;
+  return {
+    ...player,
+    damageReduction: Math.max(band.drFloor, player.damageReduction ?? 0),
+    blockChance: Math.min(band.blockCap, player.blockChance ?? 0),
+    missChance: Math.min(band.missCap, player.missChance ?? 0),
+    blindChance: Math.min(band.blindCap, player.blindChance ?? 0),
   };
 }
 
@@ -238,8 +262,9 @@ function sameBuffSet(a, b) {
  * @property {boolean} [liveLoop=false]  the live progress loop's transform: it fires at the top of the
  *   next tick, before the spell pass, and its heal joins the clamped spell heal (L1074747-1074773,
  *   L1074900-1074909), so a lethal tick ends the fight first
- * @property {number} [outputMult=1]  not the client's: the app's optional Oblivion output cut, applied to
- *   every damage the player side lands (swings, minion, spells, DoT ticks, thorns, rebound)
+ * @property {number} [outputMult=1]  not the client's: the Oblivion output cut the server applies
+ *   (pve-content.md §11.1). Swings, the minion, thorns and rebound land this share of their damage; the
+ *   spell pass gets the cut Attack instead, so spell damage, DoT ticks and the heals from them follow
  * @property {{afterMs:number, mult:number}|null} [wrath]  World Boss wrath (2.8.2): from `afterMs` after
  *   the opening summon window, the player's swings, spells, DoT ticks and minion land `mult` of their
  *   damage; thorns and rebound do not (combat-pve.md §16)
@@ -324,7 +349,10 @@ export function simulateFight(player, enemy, ctx, rng) {
   // to the direct damage (swings, minion, spells, DoT ticks) once it holds
   const cut = outputMult === 1 ? (d) => d : (d) => Math.round(d * outputMult);
   let directMult = outputMult;
-  const cutDirect = (d) => (directMult === 1 ? d : Math.round(d * directMult));
+  // spells and DoT ticks are already cut at their source (the spell pass's Attack), so only the wrath
+  // cut is left to apply where they land
+  let spellLandMult = 1;
+  const cutSpell = (d) => (spellLandMult === 1 ? d : Math.round(d * spellLandMult));
   const debuffs = ctx?.debuffs ?? initDebuffState();
   const ticks = [];
   const emit = log ? (ev) => ticks.push(ev) : null;
@@ -429,7 +457,7 @@ export function simulateFight(player, enemy, ctx, rng) {
     maxHp: player.maxHp,
     dtMs,
     timestamp: 0,
-    attack: player.attack,
+    attack: cut(player.attack),
     healReductionPercent: 0,
     hp: 0,
     enemyHp: 0,
@@ -484,6 +512,7 @@ export function simulateFight(player, enemy, ctx, rng) {
       if (!wrathOn && ts >= wrathFromTs) {
         wrathOn = true;
         directMult = outputMult * wrath.mult;
+        spellLandMult = wrath.mult;
         tickOpts.attackerOutputMult = directMult;
       }
 
@@ -608,7 +637,7 @@ export function simulateFight(player, enemy, ctx, rng) {
 
         if (res.targetHpDelta < 0) {
           const before = enemyHp;
-          enemyHp = Math.max(0, enemyHp - cutDirect(-res.targetHpDelta));
+          enemyHp = Math.max(0, enemyHp - cutSpell(-res.targetHpDelta));
           tickDealt += before - enemyHp;
         }
         if (res.targetParalyzeMs && enemyHp > 0) {
@@ -699,7 +728,7 @@ export function simulateFight(player, enemy, ctx, rng) {
         const d = processDebuffsTick(debuffs, dtMs, ts, rng);
         if (d.targetHpDelta < 0) {
           const before = enemyHp;
-          enemyHp = Math.max(0, enemyHp - cutDirect(-d.targetHpDelta));
+          enemyHp = Math.max(0, enemyHp - cutSpell(-d.targetHpDelta));
           tickDealt += before - enemyHp;
         }
         if (emit) {
@@ -1252,8 +1281,6 @@ export const trainingDummy = (hp = 1e15) => ({ id: 'dummy', hp, attack: 0, attac
  * @property {boolean} [liveSpellResist]  overrides the mode's spell resist rule (tests)
  * @property {Object|{power?: number}|null} [oblivion]  an `oblivionCombatState`, or `{power}` to build it
  *   from the enemy's `instability` (Oblivion floor mobs)
- * @property {boolean} [applyOutputCut=false]  apply the Oblivion `playerDamageMult` to all player-side
- *   damage (an assumption, pve-content.md §11; the client fight never applies it)
  * @property {boolean} [retribution]  overrides the mode's Retribution switch (combat-pve.md §23)
  * @property {import('../types.js').MobSpec[]} [leadIn]  campaign only: the previous level, played first so
  *   its Chrono Flux and a running transform carry into this one (`carriedLevelState`)
@@ -1314,7 +1341,7 @@ export function simulatePve(o) {
       : oblivionCombatState(
         Math.max(0, Math.round(first.instability ?? 0) - Math.round(o.oblivion.power ?? 0)), first.instability ?? 0);
   }
-  const outputMult = obl && o.applyOutputCut === true ? obl.playerDamageMult ?? 1 : 1;
+  const outputMult = obl ? obl.playerDamageMult ?? 1 : 1;
   const f = o.state ?? (o.leadIn && mode.liveLoop ? carriedLevelState(o, prepared) : prepared.fresh());
   // the mode's caller sets the mitigation (combat-pve.md §13); the World Boss reads its affinity record
   f.player.shieldMitigation = modeId === 'worldBoss'
@@ -1322,7 +1349,9 @@ export function simulatePve(o) {
     : mode.shieldMitigation;
 
   const windowMs = o.maxMs;
-  let player = f.player;
+  // the rift's own rules (pve-content.md §11.1): the defence band, and the mob's hit from the player's Max Health
+  let player = obl ? riftDefences(f.player, obl.defenceBand) : f.player;
+  if (obl) for (const e of enemies) e.attack = oblivionMobAttack(e.attack, player.maxHp, obl);
   let elapsed = 0;
   let damageDealt = 0;
   let damageTaken = 0;

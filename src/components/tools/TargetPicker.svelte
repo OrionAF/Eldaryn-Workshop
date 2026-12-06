@@ -273,11 +273,6 @@
     <Select label="Step" options={stepOptions} value={target.step} onchange={(v) => patch({ step: Number(v) })} />
   {:else if target.kind === 'oblivion'}
     <Select label="Floor" options={floorOptions} value={target.floor} onchange={(v) => patch({ floor: Number(v) })} />
-    <Checkbox
-      label="Apply the instability output cut (assumed, off by default)"
-      checked={target.applyOutputCut === true}
-      onchange={(on) => (target = on ? { ...target, applyOutputCut: true } : { kind: 'oblivion', floor: target.floor })}
-    />
   {:else if target.kind === 'worldBoss'}
     <Select label="Affinity" options={affinityOptions} value={target.affinity} onchange={(v) => patch({ affinity: v })} />
   {:else if target.kind === 'fortressBoss'}

@@ -7,7 +7,7 @@
 //   {kind: 'chapter', chapter: 1..22, level: 1..10}   chapters above 11 are the hard ones (enemies.js)
 //   {kind: 'dungeon', id: 'dungeon_N'|'dungeon_N_hard', step: 1..8}   classic dungeon step, 3 mobs
 //   {kind: 'raid', id: 'raid_1', step: 1..8}          village raid step, 5 mobs
-//   {kind: 'oblivion', floor: n, applyOutputCut?: false}   forces the Oblivion realm; power comes from the fighter
+//   {kind: 'oblivion', floor: n}   forces the Oblivion realm; power comes from the fighter
 //   {kind: 'worldBoss', affinity?: 'NONE'|'FORTIFIED'|'ENRAGED'}
 //   {kind: 'fortressBoss', group: 'TOP'|'BOTTOM'|'CORE', stars?: 1..5 (TOP, BOTTOM), aliveDefenders?: 0+, server?: whole number|null (default the character's), shieldPercent?: 0..60, kills?: 0+}
 //                                                     the clan-war Fortress boss, 60 s, dps only; the rest sets the credit multipliers
@@ -119,11 +119,9 @@ const dungeonLabel = (id) => {
  * The target's labelled assumptions in the result's shape: the PVE mode's (engine/pve/fight.js PVE_MODES), or
  * the Fortress fight's (engine/pve/fortressBoss.js), which runs on the duel engine.
  */
-function assumptionsOf(mode, { applyOutputCut } = {}) {
+function assumptionsOf(mode) {
   const list = mode === 'fortressBoss' ? FORTRESS_ASSUMPTIONS : PVE_MODES[mode].assumptions;
-  return list.map((a) => ({
-    id: a.key, label: a.text, ...(a.key === 'oblivion-output-cut' ? { value: applyOutputCut ? 'on' : 'off' } : {}),
-  }));
+  return list.map((a) => ({ id: a.key, label: a.text }));
 }
 const SERVER_RUN = new Set(['server-fight', 'world-boss-model', 'fortress-boss-model']);
 const nonNegInt = (v) => Number.isInteger(v) && v >= 0;
@@ -143,7 +141,6 @@ export function resolveTarget(raw = { kind: 'dummy' }, { character, partner } = 
   if (kind === CRUSADE_TARGET_KIND) return resolveCrusadeTarget(raw);
   if (!TARGET_KINDS.includes(kind)) throw new Error(`unknown target kind '${kind}'`);
   const t = { kind, spec: null, label: '', realm: null, enemy: null, maxMs: undefined, seconds: 0, opts: {} };
-  let cut = false;
   let leadIn = null;
   if (kind === 'dummy') {
     t.seconds = isNum(raw.seconds) && raw.seconds > 0 ? raw.seconds : 60;
@@ -176,11 +173,10 @@ export function resolveTarget(raw = { kind: 'dummy' }, { character, partner } = 
   } else if (kind === 'oblivion') {
     const mob = posInt(raw.floor) ? oblivionFloorMob(raw.floor) : null;
     if (!mob) throw new Error(`Oblivion floor ${raw.floor} does not exist`);
-    cut = raw.applyOutputCut === true; // decision Q2: the instability output cut is off unless asked for
-    t.spec = { kind, floor: raw.floor, ...(cut ? { applyOutputCut: true } : {}) };
+    t.spec = { kind, floor: raw.floor }; // a saved target's old applyOutputCut is dropped: the cut always applies
     t.enemy = mob;
     t.realm = 'oblivion';
-    t.label = `Oblivion floor ${raw.floor}${cut ? ', output cut on' : ''}`;
+    t.label = `Oblivion floor ${raw.floor}`;
   } else if (kind === 'worldBoss') {
     const affinity = raw.affinity ?? 'NONE';
     if (!WORLD_BOSS_AFFINITIES[affinity]) throw new Error(`unknown World Boss affinity '${affinity}'`);
@@ -232,8 +228,8 @@ export function resolveTarget(raw = { kind: 'dummy' }, { character, partner } = 
     t.label = `Custom mob (${formatFlat(m.hp)} HP)`;
   }
   t.mode = kind === 'chapter' ? 'campaign' : kind;
-  t.opts = { mode: t.mode, ...(cut ? { applyOutputCut: true } : {}), ...(leadIn ? { leadIn } : {}) };
-  t.assumptions = assumptionsOf(t.mode, { applyOutputCut: cut });
+  t.opts = { mode: t.mode, ...(leadIn ? { leadIn } : {}) };
+  t.assumptions = assumptionsOf(t.mode);
   t.fidelity = t.assumptions.some((a) => SERVER_RUN.has(a.id)) ? 'server-model' : 'client';
   t.key = stableStringify(t.spec);
   return t;
