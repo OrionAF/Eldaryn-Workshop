@@ -10,7 +10,7 @@
    * fought it: those are picked here, and a rule that needs one that is not set reports skipped.
    */
   import {
-    FIGHT_KINDS, DUNGEON_OPTIONS, RAID_OPTIONS, STEP_OPTIONS, AFFINITY_OPTIONS, FORTRESS_OPTIONS,
+    FIGHT_KINDS, DUNGEON_OPTIONS, RAID_OPTIONS, STEP_OPTIONS, FLOOR_OPTIONS, AFFINITY_OPTIONS, FORTRESS_OPTIONS, oblivionRunOf,
     detectFightKind, verifyFightLog, describeFight, fightKindLabel, fortressGroupOf, isPveKind, celestialSeatOf, celestialPartnersOf, crusadeRunOf, arenaOpponentOf, bestArenaCheck,
   } from '../../lib/features/verifyLog.js';
   import { buildFighter } from '../../lib/build/fighter.js';
@@ -39,7 +39,7 @@
   let detected = $state(null); // the fight the loaded log says it is; null when it does not say
   let useFighters = $state(false);
   let presetPick = $state(null);
-  let target = $state({ dungeon: '', raid: '', step: '', affinity: '', group: '' });
+  let target = $state({ dungeon: '', raid: '', step: '', floor: '', affinity: '', group: '' });
   let report = $state(null);
   let checkedAs = $state(''); // what the shown report was held against
   let partnerNames = $state([]); // Celestial: the partners whose saved build was checked
@@ -87,6 +87,12 @@
       // a Celestial log is about the user's own rows: check it against their preset straight away
       // (a solo Crusade too: the whole run is replayed with the preset)
       if ((kind === 'celestial' || kind === 'crusade') && presets.length) useFighters = true;
+      // an Oblivion floor names itself by its mob's Max Health; it is the user's own fight too
+      if (kind === 'oblivion') {
+        const floor = oblivionRunOf(parsed).floor;
+        if (floor) target.floor = floor;
+        if (presets.length) useFighters = true;
+      }
     }
     arenaInfo = null;
     try {
@@ -110,12 +116,12 @@
       const seat = kind === 'celestial' ? celestialSeatOf(parsed, character?.name) : null;
       const run = kind === 'crusade' ? crusadeRunOf(parsed) : null;
       const picked = {
-        dungeon: target.dungeon, raid: target.raid, step: Number(target.step) || 0, affinity: target.affinity, group: target.group,
+        dungeon: target.dungeon, raid: target.raid, step: Number(target.step) || 0, floor: Number(target.floor) || 0, affinity: target.affinity, group: target.group,
         ...(seat ? { member: seat.name ?? undefined, difficulty: seat.difficulty ?? undefined } : {}),
         ...(run ? { difficulty: run.difficulty ?? undefined, mythicPlus: run.mythicPlus } : {}),
       };
       const against = useFighters && canUseFighters;
-      const sides = !against ? {} : pve ? { attacker: buildFighter(character, preset.id) } : { attacker: fighters.attacker, defender: fighters.defender };
+      const sides = !against ? {} : pve ? { attacker: buildFighter(character, preset.id, kind === 'oblivion' ? { realm: 'oblivion' } : undefined) } : { attacker: fighters.attacker, defender: fighters.defender };
       // Celestial: a partner saved as an opponent (imported from that player's Rankings profile) is checked too
       const partners = kind !== 'celestial' ? [] : celestialPartnersOf(parsed, character?.name).map((p) => {
         const o = p.playerId ? (character?.opponents ?? []).find((x) => x.imported?.playerId === p.playerId) : null;
@@ -159,6 +165,8 @@
           <Select label="Village Raid" options={withNotSet(RAID_OPTIONS)} bind:value={target.raid} onchange={recheck} />
           <Select label="Step" options={withNotSet(STEP_OPTIONS)} bind:value={target.step} onchange={recheck} />
         </div>
+      {:else if kind === 'oblivion'}
+        <Select label="Floor" options={withNotSet(FLOOR_OPTIONS)} bind:value={target.floor} onchange={recheck} />
       {:else if kind === 'worldBoss'}
         <Select label="Affinity" options={withNotSet(AFFINITY_OPTIONS)} bind:value={target.affinity} onchange={recheck} />
       {:else if kind === 'fortressBoss'}

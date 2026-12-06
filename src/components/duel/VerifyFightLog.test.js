@@ -14,6 +14,9 @@ import { buildFighter } from '../../lib/build/fighter.js';
 import { simulateWorldBoss, worldBossResponseOf } from '../../lib/engine/pve/worldBossReplay.js';
 import { laneRng } from '../../lib/engine/rng.js';
 import { simulateCrusade } from '../../lib/engine/pve/crusade.js';
+import { simulatePve } from '../../lib/engine/pve/fight.js';
+import { oblivionFloorMob } from '../../lib/engine/pve/enemies.js';
+import { dungeonResponseOf } from '../../lib/engine/pve/dungeonReplay.js';
 import warrior from '../../lib/__fixtures__/real/profile-warrior-l73.json';
 import sentinelB from '../../lib/__fixtures__/real/profile-sentinel-l85-oct15b.json';
 import { runDuel } from '../../lib/engine/pvp/resolver.js';
@@ -42,10 +45,23 @@ const text = (id) => view.q(`[data-testid="${id}"]`)?.textContent.replace(/\s+/g
 
 it('with no log it lists the fights, says why Campaign is not one, and cannot check', () => {
   view = setup(VerifyFightLog);
-  expect([...select('Fight').options].map((o) => o.textContent)).toEqual(['Arena duel', 'Dungeon', 'Village Raid', 'World Boss', 'Fortress Boss', 'Celestial Trial', 'Hell Crusade (solo)']);
+  expect([...select('Fight').options].map((o) => o.textContent)).toEqual(['Arena duel', 'Dungeon', 'Village Raid', 'Oblivion Floor', 'World Boss', 'Fortress Boss', 'Celestial Trial', 'Hell Crusade (solo)']);
   expect(text('campaign-note')).toMatch(/Campaign is not listed/);
   expect(view.qa('button').find((b) => /Check log again/.test(b.textContent)).disabled).toBe(true);
   expect(text('replay-rules')).toBeNull();
+});
+
+it('an Oblivion floor log: the fight and the floor are read from it', () => {
+  const mob = oblivionFloorMob(6);
+  const fighter = buildFighter(characterOf(mystic), characterOf(mystic).presets[0].id, { realm: 'oblivion' });
+  const sim = simulatePve({ fighter, enemy: mob, mode: 'oblivion', oblivion: { power: 0 }, rng: mulberry32(1), log: true });
+  open({ ...dungeonResponseOf(sim, { shieldMax: 0 }).result, mob: { maxHp: mob.hp }, status: { oblivionPower: 0, floors: [] } });
+  expect(select('Fight').value).toBe('oblivion');
+  expect(select('Floor').value).toBe('6');
+  expect(text('replay-checked')).toBe('Checked as Oblivion Floor 6.');
+  expect(view.qa('[data-testid="replay-rules"] tr.fail').length).toBe(0);
+  pick('Floor', 7);
+  expect(text('replay-checked')).toBe('Checked as Oblivion Floor 7.');
 });
 
 it('a dungeon log: the fight is read from it, and the step is asked for', () => {
