@@ -98,13 +98,9 @@ it('switching the fight moves an objective it cannot score to one it can', () =>
   expect(state.objective.kind).toBe('win-chance');
 });
 
-it('Oblivion offers the instability output cut as an off-by-default assumption', () => {
-  const { ui, state } = mountPicker({ target: { kind: 'oblivion', floor: 3 }, objective: { kind: 'win-rate' } }, { oblivionUnlocked: true });
-  const box = ui.q('input[type="checkbox"]');
-  expect(box.checked).toBe(false);
-  box.click();
-  flushSync();
-  expect(state.target).toEqual({ kind: 'oblivion', floor: 3, applyOutputCut: true });
+it('Oblivion has no output cut switch: the cut always applies', () => {
+  const { ui } = mountPicker({ target: { kind: 'oblivion', floor: 3 }, objective: { kind: 'win-rate' } }, { oblivionUnlocked: true });
+  expect(ui.q('input[type="checkbox"]')).toBeNull();
 });
 
 it('the PVP branch picks opponents and a seat', () => {

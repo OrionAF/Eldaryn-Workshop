@@ -70,9 +70,8 @@ export function ladderOf(raw, ctx = {}) {
     rungs = raidSteps(spec.id).map((s) => rung({ kind: 'raid', id: spec.id, step: s.step }, `step ${s.step}`));
     label = t.label.replace(/, step \d+$/, '');
   } else if (spec.kind === 'oblivion') {
-    const cut = spec.applyOutputCut ? { applyOutputCut: true } : {};
-    rungs = Array.from({ length: LAST_OBLIVION_FLOOR }, (_, i) => rung({ kind: 'oblivion', floor: i + 1, ...cut }, `floor ${i + 1}`));
-    label = `Oblivion floors${cut.applyOutputCut ? ', output cut on' : ''}`;
+    rungs = Array.from({ length: LAST_OBLIVION_FLOOR }, (_, i) => rung({ kind: 'oblivion', floor: i + 1 }, `floor ${i + 1}`));
+    label = 'Oblivion floors';
   } else if (spec.kind === 'chapter') {
     const hard = HARD_CHAPTERS.includes(spec.chapter);
     const chapters = hard ? HARD_CHAPTERS : NORMAL_CHAPTERS;

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   simulateFight, simulatePve, preparePveFighter, sigilStateOf, mobEntityOf, trainingDummy,
-  oblivionCombatState, worldBossHooks, FIGHT_CAP_MS, PVE_SHIELD_MITIGATION, PVE_PLAYER_KEYS, PVE_MODES, pveModeOf,
+  oblivionCombatState, oblivionMobAttack, riftDefences, worldBossHooks, FIGHT_CAP_MS, PVE_SHIELD_MITIGATION, PVE_PLAYER_KEYS, PVE_MODES, pveModeOf,
   PVE_ASSUMPTIONS, DUNGEON_TICK_MS, DUNGEON_SHIELD_MITIGATION, INTER_MOB_GAP_MS,
 } from './fight.js';
 import { createPlayerEntity, createMobEntity } from '../core/entity.js';
@@ -722,8 +722,9 @@ describe('simulatePve', () => {
     expect(free.mode).toBe('oblivion');
     expect(free.log.some((e) => e.type === 'attacker_instability')).toBe(false);
     expect(hard.log.some((e) => e.type === 'attacker_instability')).toBe(true);
-    // the output cut is off by default (see 'Oblivion output cut' below)
-    expect(hard.log.find((e) => e.type === 'attacker_hit').damage).toBe(1e6);
+    // the output cut comes with the strain (see 'Oblivion output cut' below)
+    expect(free.log.find((e) => e.type === 'attacker_hit').damage).toBe(1e6);
+    expect(hard.log.find((e) => e.type === 'attacker_hit').damage).toBeLessThan(1e5);
   });
 
   it('an Oblivion state object is used as given', () => {
@@ -970,7 +971,7 @@ describe('PVE modes (combat-pve.md §2, §13, §14)', () => {
     expect(PVE_MODES.raid.assumptions.map((a) => a.key)).toContain('raid-group');
     expect(PVE_MODES.raid.allMobsSwing).toBe(true);
     expect(PVE_MODES.dungeon.allMobsSwing).toBe(false);
-    expect(PVE_MODES.oblivion.assumptions.map((a) => a.key)).toEqual(['server-fight', 'oblivion-constants', 'oblivion-output-cut']);
+    expect(PVE_MODES.oblivion.assumptions.map((a) => a.key)).toEqual(['server-fight', 'oblivion-constants', 'oblivion-rift']);
   });
 
   // combat-pve.md §21: on the server every living raid mob swings at once
@@ -1121,24 +1122,62 @@ describe('live-loop transform (chapter, L1074747-1074773, L1074900-1074909)', ()
   });
 });
 
-describe('Oblivion output cut (pve-content.md §11, plan Q2)', () => {
+describe('Oblivion output cut (pve-content.md §11.1)', () => {
   const fighter = () => ({ stats: stats({ totalHp: 1e9, totalAttack: 1e6 }), class: 'WARRIOR', spec: 'WARRIOR_TANK', sigils: [] });
   const rng = () => mulberry32(hashSeed('cut', 1));
   const floor = () => ({ ...oblivionFloorMob(10), hp: 1e7, blockChance: 0 });
 
-  it('is off by default: the client fight never reads playerDamageMult', () => {
+  it('always applies: a swing lands the cut share of its damage', () => {
     const r = simulatePve({ fighter: fighter(), enemy: floor(), oblivion: { power: 0 }, rng: rng(), log: true });
-    expect(r.log.find((e) => e.type === 'attacker_hit').damage).toBe(1e6);
-  });
-
-  it('when on, it scales the landed damage, not the Attack', () => {
-    const r = simulatePve({ fighter: fighter(), enemy: floor(), oblivion: { power: 0 }, applyOutputCut: true, rng: rng(), log: true });
     const inst = floor().instability;
     const mult = oblivionCombatState(oblivionEffectiveInstability(inst, 0), inst).playerDamageMult;
     expect(r.log.find((e) => e.type === 'attacker_hit').damage).toBe(Math.round(1e6 * mult));
   });
 
-  it('when on, thorns are cut too', () => {
+  it('spells are cut at their source, so the heal from Spell Vamp follows the cut damage', () => {
+    const bolt = { species: 'B', name: 'B', icon: null, spell: { spellType: 'DAMAGE', baseDamage: 0, isDoT: false, attackPercent: 100, cooldownMs: 8000 } };
+    const run = (outputMult) => simulateFight(hero({ totalAttack: 1000, totalAttackSpeed: 0.01, totalSpellVamp: 20 }), mob(), {
+      spells: initSpellRuntimes([bolt]).map((rt) => ({ ...rt, cooldownRemaining: 0 })), maxMs: 100, outputMult,
+    }, never).ticks;
+    const of = (rows, type) => rows.find((e) => e.type === type).damage;
+    const full = run(1);
+    const half = run(0.5);
+    expect(of(full, 'spell_damage')).toBe(1000);
+    expect(of(half, 'spell_damage')).toBe(500);
+    expect(of(full, 'spell_heal_tick')).toBe(200);
+    expect(of(half, 'spell_heal_tick')).toBe(100);
+    expect(1e9 - half.at(-1).defenderHp).toBe(500);
+  });
+
+  // the 2026-12-06 server logs, floors 8 and 9 (pve-content.md §11.1)
+  it('the server log of floor 9 at 111 Oblivion Power: the swing, the mob hit and the DR floor', () => {
+    const f = { stats: stats({ totalHp: 6169547, totalAttack: 2144891, totalOblivionPower: 111 }), class: 'WARRIOR', spec: 'WARRIOR_TANK', sigils: [] };
+    const r = simulatePve({ fighter: f, enemy: { ...oblivionFloorMob(9), blockChance: 0 }, oblivion: { power: 111 }, rng: () => 0.99, log: true });
+    expect(r.log.find((e) => e.type === 'attacker_instability').damage).toBe(133262);
+    expect(r.log.find((e) => e.type === 'attacker_hit').damage).toBe(78839);
+    // 4 % of Max Health is over 4 x the mob's 54,191 Attack, so the hit is 216,764, less the 35 % floor
+    expect(r.log.find((e) => e.type === 'defender_hit').damage).toBe(140897);
+  });
+
+  it('the mob hit: 4 % of Max Health, never under its Attack, at most 4 times it', () => {
+    const st = oblivionCombatState(36, 147);
+    expect(oblivionMobAttack(54191, 6169547, st)).toBe(216764);
+    expect(oblivionMobAttack(54191, 2e6, st)).toBe(80000);
+    expect(oblivionMobAttack(54191, 1e6, st)).toBe(54191);
+    expect(oblivionMobAttack(54191, 6169547, oblivionCombatState(0, 0))).toBe(54191);
+  });
+
+  it('the rift band: Damage Reduction floored at 35, Block / Miss / Blind capped at 15 / 10 / 8', () => {
+    const band = oblivionCombatState(36, 147).defenceBand;
+    expect(riftDefences({ damageReduction: 0, blockChance: 40, missChance: 5, blindChance: 30 }, band))
+      .toEqual({ damageReduction: 35, blockChance: 15, missChance: 5, blindChance: 8 });
+    expect(riftDefences({ damageReduction: 50, blockChance: 0, missChance: 20, blindChance: 0 }, band))
+      .toMatchObject({ damageReduction: 50, missChance: 10 });
+    const p = { damageReduction: 0 };
+    expect(riftDefences(p, null)).toBe(p);
+  });
+
+  it('thorns are cut too', () => {
     const iron = {
       species: 'IRON_BASTION', name: 'Iron', icon: null,
       spell: { spellType: 'BUFF', effects: [], durationMs: 5000, cooldownMs: 15000 },

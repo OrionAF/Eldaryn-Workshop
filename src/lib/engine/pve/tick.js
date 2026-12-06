@@ -67,7 +67,7 @@ export const REGEN_PULSES_PER_SEC = 10;
  * @property {{remaining:number, perMs:number, max:number}|null} [healBudget=null]  Oblivion heal cap
  * @property {boolean} [blocksShieldOverflow=false]  Oblivion: regen overflow does not refill the shield
  * @property {Object|null} [minion=null]  Necromancer minion (core/minions.js)
- * @property {number} [attackerOutputMult=1]  not the client's: the app's optional Oblivion output cut,
+ * @property {number} [attackerOutputMult=1]  not the client's: the Oblivion output cut (pve-content.md §11.1),
  *   applied to the player's and the minion's landed damage (pve-content.md §11), times the World Boss
  *   wrath cut while it holds
  * @property {number} [attackerReflectMult]  the cut on reflected damage (minion thorns); defaults to
@@ -104,7 +104,7 @@ function mitigateInline(d, dr) {
 
 // The helpers below are module functions rather than per-tick closures (no allocation per tick).
 
-/** The app's optional output cut on a landed amount (1 = off). */
+/** The output cut on a landed amount (1 = off). */
 const cutBy = (d, mult) => (mult === 1 ? d : Math.round(d * mult));
 
 /** The player's lifesteal on `damage`, clamped to `maxHp` and the Oblivion heal budget; the new HP. */
