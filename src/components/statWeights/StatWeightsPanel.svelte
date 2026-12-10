@@ -4,16 +4,18 @@
    * worth to this preset on one goal, simulated (simulation.md §Stat weights). One forest table
    * (design-system §4.15): the interval mark is one roll, the cells beside it three and nine rolls, so a stat
    * that stops paying shows. A stat whose one-roll range spans 0 reads "No clear effect" and has no rank.
-   * The goal is one of the character's Drop Check goals (ui/dropGoals.js), else the training dummy. The run
+   * The Profile picker holds the character's Drop Check goal profiles and "Other fights" (the fights of saved
+   * Optimiser results, the training dummy); the Goal picker one of its goals (ui/statWeightGoals.js). One goal
+   * is one job, and "Simulate all goals" starts one per goal of the profile; the table shows the picked goal's.
+   * The run
    * is a job (jobs.svelte.js); the result is read off the job, never copied.
    *
    * Props: character, preset, realm ('base' | 'oblivion').
    */
   import { rosterStore } from '../../lib/rosterStore.svelte.js';
   import { startJob, cancelJob, resumeJob, isStale, jobSignature, jobsStore } from '../../lib/jobs.svelte.js';
-  import { statWeightsRequest, statWeightsInputs, STAT_WEIGHT_PRECISION, DEFAULT_GOAL } from '../../lib/features/statWeights.js';
-  import { activeDropProfile } from '../../lib/model/dropCheck.js';
-  import { resolveDropGoals, goalsForRealm, goalJudgesPreset } from '../../lib/ui/dropGoals.js';
+  import { statWeightsRequest, statWeightsInputs, STAT_WEIGHT_PRECISION } from '../../lib/features/statWeights.js';
+  import { statWeightGoals, statWeightProfiles, defaultStatWeightProfile } from '../../lib/ui/statWeightGoals.js';
   import { otherCharacters } from '../../lib/ui/optimiserSetup.js';
   import { forestDomain } from '../../lib/ui/forestScale.js';
   import { fmtCount } from '../../lib/ui/statsFormat.js';
@@ -30,22 +32,23 @@
 
   let precision = $state('standard');
   let goalId = $state('');
+  let profileId = $state(null);
 
-  /** The goals this preset can be measured on: its Drop Check judges in this realm, then the training dummy. */
-  const goals = $derived.by(() => {
-    const others = otherCharacters(character, rosterStore.roster?.characters ?? []);
-    const saved = goalsForRealm(resolveDropGoals(activeDropProfile(character).goals, character, others), realm)
-      .filter((r) => r.role === 'judge' && goalJudgesPreset(r, preset.id))
-      .map((r) => ({ id: r.goal.id, label: r.label, goal: { target: r.goal.target, objective: r.goal.objective }, partner: r.partner }));
-    return realm === 'base' ? [...saved, { id: 'dummy', label: 'Training dummy: Damage per second', goal: DEFAULT_GOAL, partner: null }] : saved;
-  });
+  const scope = $derived({ characters: otherCharacters(character, rosterStore.roster?.characters ?? []), realm, presetId: preset.id });
+  const profiles = $derived(statWeightProfiles(character));
+  /** The picked profile while it still exists, else the one the panel opens on. */
+  const profile = $derived(profiles.find((p) => p.id === profileId) ?? profiles.find((p) => p.id === defaultStatWeightProfile(character, scope)));
+  /** The goals of the picked profile that run for this preset in this realm. */
+  const goals = $derived(statWeightGoals(character, { ...scope, profileId: profile.id }));
+  const SOURCE = { drop: '', run: 'From a saved Optimiser result', default: '' };
   const goal = $derived(goals.find((g) => g.id === goalId) ?? goals[0] ?? null);
 
-  const job = $derived(
-    !goal ? null
-      : [...jobsStore.list].reverse().find((j) => j.tool === 'stat-weights' && j.request?.characterId === character.id
-        && j.request?.presetId === preset.id && j.request?.realm === realm && j.request?.goalId === goal.id) ?? null,
-  );
+  const jobFor = (g) => [...jobsStore.list].reverse().find((j) => j.tool === 'stat-weights' && j.request?.characterId === character.id
+    && j.request?.presetId === preset.id && j.request?.realm === realm && j.request?.goalId === g.id) ?? null;
+  const isRunning = (j) => j?.status === 'running' || j?.status === 'queued';
+  const job = $derived(goal ? jobFor(goal) : null);
+  /** Goals of the profile with no run under way: what "Simulate all goals" starts. */
+  const idle = $derived(goals.filter((g) => !isRunning(jobFor(g))));
   const running = $derived(job?.status === 'running' || job?.status === 'queued');
   const stale = $derived(!!job && !running && isStale(job));
   const result = $derived(job?.result?.stats ? job.result : null);
@@ -59,9 +62,8 @@
   }
   const requestFor = (ch, pId, g, p, r) => statWeightsRequest(ch, pId, { goal: g.goal, partner: g.partner, precision: p, realm: r });
 
-  function run() {
-    if (running || !goal) return;
-    const g = goal;
+  function run(g = goal) {
+    if (!g || isRunning(jobFor(g))) return;
     const request = { ...requestFor(character, preset.id, g, precision, realm), characterId: character.id, goalId: g.id, goalLabel: g.label, presetName: preset.name };
     const chId = character.id;
     const pId = preset.id;
@@ -102,25 +104,39 @@
     <summary>How this works</summary>
     <p>
       Each stat gets one, three and nine full stone rolls added to the raw total, then the game's soft cap is applied. The change is measured in the goal's own fights, on the same random draws as the preset itself.
-      Goals come from Drop Check. Flat Attack and Health are not measured: no stone rolls them.
+      Goals come from Drop Check's goal profiles and from the fights of your saved Optimiser results. Flat Attack and Health are not measured: no stone rolls them.
     </p>
   </details>
+  <div class="setup">
+    <div class="goal">
+      <Select label="Goal profile" options={profiles.map((p) => ({ value: p.id, label: p.name }))} value={profile.id} onchange={(v) => { profileId = v; goalId = ''; }}
+        hint="Drop Check's goal profiles, and the fights of your saved Optimiser results." />
+    </div>
+    {#if goal}
+      <div class="goal"><Select label="Goal" options={goals.map((g) => ({ value: g.id, label: g.label }))} value={goal.id} onchange={(v) => (goalId = v)} hint={SOURCE[goal.source]} /></div>
+    {/if}
+  </div>
   {#if !goal}
-    <Banner variant="info" lead="No goal for this realm.">Add a Drop Check goal for the Oblivion realm to measure stat weights here.</Banner>
+    <Banner variant="info" lead="No goal here.">This profile has no goal that judges this preset in this realm. Pick another profile, or add a goal to it on Drop Check.</Banner>
   {:else}
     <div class="setup">
-      <div class="goal"><Select label="Goal" options={goals.map((g) => ({ value: g.id, label: g.label }))} value={goal.id} onchange={(v) => (goalId = v)} /></div>
       <SegmentedControl
         label="Effort" bind:value={precision}
         options={Object.entries(STAT_WEIGHT_PRECISION).map(([value, n]) => ({ value, label: value[0].toUpperCase() + value.slice(1), sub: `${fmtCount(n)} fights` }))}
       />
-      <Button variant="primary" disabled={running} loading={running} busyLabel="Simulating…" onclick={run} data-testid="stat-weights-run">Simulate stat weights</Button>
+      <Button variant="primary" disabled={running} loading={running} busyLabel="Simulating…" onclick={() => run()} data-testid="stat-weights-run">Simulate this goal</Button>
+      {#if goals.length > 1}
+        <Button variant="ghost" disabled={idle.length === 0} onclick={() => idle.forEach((g) => run(g))} data-testid="stat-weights-run-all">Simulate all {goals.length} goals</Button>
+      {/if}
       {#if running}
         <Button variant="ghost" onclick={() => cancelJob(job.id)}>Cancel</Button>
         {#if job?.progress?.total}<span class="num muted" data-testid="stat-weights-progress">{pctDone(job.progress)}% of {fmtCount(job.progress.total)} fights</span>{/if}
       {/if}
     </div>
-    <p class="caption">{fmtCount(fights)} fights per stat and roll count{#if goal.goal.target.kind === 'pvp'}, against each opponent and seat{/if}.</p>
+    <p class="caption">
+      {fmtCount(fights)} fights per stat and roll count{#if goal.goal.target.kind === 'pvp'}, against each opponent and seat{/if}.
+      {#if goals.length > 1}Each goal is its own run and its own table: pick a goal to see its result.{/if}
+    </p>
   {/if}
 
   {#if job?.status === 'failed'}<Banner variant="error" lead="Run failed">{job.error}</Banner>{/if}
