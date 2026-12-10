@@ -11,7 +11,8 @@
    *
    * On the Enchant stones tab, stones no build can use are marked Surplus (features/stoneVerdict.js) and have
    * their own Show filter. Each stone also says in how many saved Optimiser results the best build socketed it
-   * (stoneUsage over character.runs).
+   * (stoneUsage over character.runs), and what it is worth on the latest Stat weights result of this session
+   * (features/statWeights.js stoneScore over the job's result; Builds > Stat sheet runs it).
    */
   import { untrack } from 'svelte';
   import { rosterStore } from '../../lib/rosterStore.svelte.js';
@@ -35,6 +36,9 @@
   import { gearScore } from '../../lib/features/gearScore.js';
   import { loadUi, saveUi } from '../../lib/uiState.js';
   import { stoneVerdicts, stoneUsage } from '../../lib/features/stoneVerdict.js';
+  import { stoneScore } from '../../lib/features/statWeights.js';
+  import { jobsStore, isStale } from '../../lib/jobs.svelte.js';
+  import { scaleFormat } from '../statWeights/statWeightsView.js';
 
   // `tab` is the optional third hash segment: 'stones' opens the Enchant stones tab.
   let { realm: realmProp = null, tab = null } = $props();
@@ -80,6 +84,13 @@
   const usageById = $derived(
     new Map(poolResults.all === 0 ? [] : (pool ?? []).filter((s) => s.activated).map((s) => [s.id, { picked: usage.picked.get(s.id) ?? NO_PICKS, results: poolResults }])),
   );
+  /** The latest Stat weights result for this character and realm (any preset and goal), else null. */
+  const weightsJob = $derived(
+    [...jobsStore.list].reverse().find((j) => j.tool === 'stat-weights' && j.request?.characterId === character?.id && j.request?.realm === realm && j.result?.stats?.length) ?? null,
+  );
+  const worth = $derived(new Map(weightsJob ? (pool ?? []).map((s) => [s.id, stoneScore(s, weightsJob.result)]).filter(([, v]) => v) : []));
+  const worthFormat = $derived(scaleFormat(weightsJob?.result?.scale, weightsJob?.result?.unit));
+  const worthBasis = $derived(weightsJob ? `${weightsJob.request.goalLabel ?? weightsJob.result.label} for ${weightsJob.request.presetName ?? 'a preset'}` : '');
   const SHOWN = $derived({
     all: null,
     surplus: new Set(verdicts.keys()),
@@ -299,6 +310,7 @@
                   { value: 'quality', label: 'Quality' },
                   { value: 'roll', label: 'Roll grade' },
                   { value: 'picked', label: 'Most picked' },
+                  { value: 'worth', label: 'Worth (stat weights)' },
                 ]}
                 bind:value={sortBy}
               />
@@ -318,6 +330,14 @@
                 <span class="mono">{poolResults.all}</span> {poolResults.all === 1 ? 'result' : 'results'} searched {realm === 'oblivion' ? 'Oblivion stones' : 'stones'}. It covers only the targets you have run.
               {/if}
             </p>
+            <p class="hint" data-testid="worth-hint">
+              {#if weightsJob}
+                Worth is each stone's own gain on {worthBasis}, from the latest Stat weights result{#if isStale(weightsJob)}&nbsp;(out of date: the preset changed since){/if}.
+                It adds up the stone's stats one stone at a time, so it does not see a stat flattening across several stones.
+              {:else}
+                Run Stat weights on Builds &gt; Stat sheet to see what each stone is worth on a goal.
+              {/if}
+            </p>
             <StoneGrid
               stones={pool}
               sets={poolSets}
@@ -329,6 +349,9 @@
               {verdicts}
               usage={usageById}
               only={SHOWN[show]}
+              {worth}
+              {worthFormat}
+              worthTitle={weightsJob ? `This stone's stats, each as a share of a full roll after Amplify, times that stat's worth per roll on ${worthBasis}. A stat with no clear effect counts 0.` : ''}
               onSelect={(id) => (selectedStoneId = id)}
             />
           </div>

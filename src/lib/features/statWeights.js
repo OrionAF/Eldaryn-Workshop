@@ -1,261 +1,209 @@
-// features/statWeights.js (backlog §9): how much one game-sized step of each stat moves a preset, measured
-// in the client port. Contract: docs/Reference/simulation.md §Stat weights.
+// features/statWeights.js (backlog §9, redone 2026-12-10): what full enchant-stone rolls of each stat are
+// worth to a preset against one goal, measured in the client port. Contract: docs/Reference/simulation.md
+// §Stat weights.
 //
 // Two halves, like features/swap.js:
-//   statWeightsRequest()  main thread, synchronous: the preset's Fighter and one probe Fighter per step,
-//                         each the raw total plus the step with the soft cap applied once (anchoredDelta).
-//   runStatWeights()      async and pure over the samples (the worker task 'statWeights' runs it): mean
-//                         DPS on the training dummy and survival against the reference enemy, each probe a
-//                         common-random-number paired contrast against the preset.
+//   statWeightsRequest()  main thread, synchronous: the preset's Fighter and one probe Fighter per stat and
+//                         roll count, each the raw total plus the rolls with the soft cap applied once
+//                         (anchoredDelta).
+//   runStatWeights()      async and pure over the samples (the worker task 'statWeights' runs it): the goal's
+//                         own fights (an Optimiser target and objective), each probe a common-random-number
+//                         paired contrast against the preset.
+// stoneScore() reads a finished result: what one owned stone is worth by it.
 import { buildFighter } from '../build/fighter.js';
 import { computePresetStats } from '../build/stats.js';
 import { anchoredDeltaDetailed } from '../engine/pipeline/anchoredDelta.js';
 import { sheetKeysForClass, sheetKeyMeta } from '../engine/pipeline/sheet.js';
-import { dpsVsDummyAsync, survivalAsync, meanCI, wilson, pairedT, pairedProportion, metricKey } from '../engine/metrics.js';
-import { hashSeed } from '../engine/rng.js';
+import { stoneStatValue } from '../engine/sources/stones.js';
+import { metricKey } from '../engine/metrics.js';
+import { STONE_STATS, SPECIAL_STONE_STATS } from '../game/stones.js';
+import { makeObjective, resolveTarget } from '../search/objectives.js';
+import { withPickedHolds } from '../search/celestialObjective.js';
+import { setOf } from '../search/sampler.js';
 
 /**
- * One step per stat (the v1 sizes, backlog §9), in the units anchoredDelta takes: flat for Attack and
- * Health (gear Health), percent points for percent stats, multiplier for Attack Speed, Crit Damage and
- * Minion Attack Speed (0.1 = 10 % on the sheet). `chart` is the metric that ranks it.
- * simulation.md §Stat weights cites this table; it is the only copy.
+ * Roll counts probed per stat: one full roll is what one more stone gives, three and nine show where the
+ * stat stops paying (nine is a whole set of sockets). simulation.md §Stat weights cites this; the only copy.
  */
-export const STAT_WEIGHT_STEPS = Object.freeze([
-  { key: 'totalAttack', step: 100, unit: '+100', chart: 'damage' },
-  { key: 'totalAttackPercent', step: 1, unit: '+1 pt', chart: 'damage' },
-  { key: 'totalCritChance', step: 1, unit: '+1%', chart: 'damage' },
-  { key: 'totalCritDamage', step: 0.1, unit: '+10%', chart: 'damage' },
-  { key: 'totalAttackSpeed', step: 0.1, unit: '+10%', chart: 'damage' },
-  { key: 'totalDoubleHit', step: 1, unit: '+1%', chart: 'damage' },
-  { key: 'totalSpellDamage', step: 1, unit: '+1%', chart: 'damage' },
-  { key: 'totalSpellCritChance', step: 1, unit: '+1%', chart: 'damage' },
-  { key: 'totalMinionAttack', step: 1, unit: '+1%', chart: 'damage' },
-  { key: 'totalMinionCritChance', step: 1, unit: '+1%', chart: 'damage' },
-  { key: 'totalMinionAttackSpeed', step: 0.1, unit: '+10%', chart: 'damage' },
-  { key: 'totalHp', step: 1000, unit: '+1.000', chart: 'survival' },
-  { key: 'totalHealthPercent', step: 1, unit: '+1 pt', chart: 'survival' },
-  { key: 'totalHpRegen', step: 1, unit: '+1%', chart: 'survival' },
-  { key: 'totalLifesteal', step: 1, unit: '+1%', chart: 'survival' },
-  { key: 'totalDamageReduction', step: 1, unit: '+1%', chart: 'survival' },
-  { key: 'totalBlockChance', step: 1, unit: '+1%', chart: 'survival' },
-  { key: 'totalMissChance', step: 1, unit: '+1%', chart: 'survival' },
-  { key: 'totalBlindChance', step: 1, unit: '+1%', chart: 'survival' },
-  { key: 'totalParalyzeChance', step: 1, unit: '+1%', chart: 'survival' },
-  { key: 'totalSpellVamp', step: 1, unit: '+1%', chart: 'survival' },
-  { key: 'totalSoulLink', step: 1, unit: '+1%', chart: 'survival' },
-  { key: 'totalMinionHealth', step: 1, unit: '+1%', chart: 'survival' },
-  { key: 'totalMinionLifesteal', step: 1, unit: '+1%', chart: 'survival' },
-]);
+export const STAT_WEIGHT_ROLLS = Object.freeze([1, 3, 9]);
 
-export const STAT_WEIGHT_CHARTS = ['damage', 'survival'];
+/** Fights per probe (per matchup against PVP opponents). */
+export const STAT_WEIGHT_PRECISION = Object.freeze({ quick: 128, standard: 512, thorough: 2048 });
 
-/**
- * The reference enemy of the survival chart: a never-dying melee mob (no spells, defence or crit) that
- * swings once per second. Only its Attack is set per run (calibrateAttack): the one value at which the
- * preset itself survives the window about half the time.
- */
-export const REFERENCE_ENEMY = Object.freeze({ id: 'stat-weights-reference', mode: 'custom', hp: 1e15, attackSpeed: 1 });
-
-/** Fights per probe. Survival outcomes are 0/1, so they need more fights than the DPS mean. */
-export const STAT_WEIGHT_PRECISION = Object.freeze({
-  quick: { nDps: 128, nSurvival: 512 },
-  standard: { nDps: 256, nSurvival: 1024 },
-  thorough: { nDps: 1024, nSurvival: 4096 },
-});
-
-/** Family-wise level of one chart, Bonferroni-split over its bars. */
+/** Family-wise level of one run, Bonferroni-split over its probes. */
 export const STAT_WEIGHT_ALPHA = 0.05;
 
-/** Reference-enemy calibration: fights per try, the band that stops it, and the try limit. */
-export const CALIBRATION = Object.freeze({ n: 128, band: [0.35, 0.65], maxTries: 24 });
+/** A stat "flattens" at the first roll count whose worth per roll is below this share of its first clear one. */
+export const FLATTEN_SHARE = 0.6;
 
-/** The steps a class's sheet has (stats the class does not have are not probed). */
-export function stepsFor(playerClass) {
-  const keys = new Set(sheetKeysForClass(playerClass));
-  return STAT_WEIGHT_STEPS.filter((s) => keys.has(s.key));
-}
+/** The goal used when the character has none: the Drop Check default. */
+export const DEFAULT_GOAL = Object.freeze({ target: { kind: 'dummy', seconds: 60 }, objective: { kind: 'dps' } });
+
+const sheetKeyOf = (stat) => `total${stat[0].toUpperCase()}${stat.slice(1)}`;
 
 /**
- * Stats after one step: the step is added to the raw total and the soft cap applied once (anchoredDelta,
- * the pipeline's cap), so a stat at or past its hard cap moves by about 0.
- * @param {Object} stats  effective stats
- * @param {{key: string, step: number}} step
- * @param {Object} ctx  computePresetStats ctx plus `exact`
+ * The stats a stone can roll that the class's sheet has (Game/stones.md §2), each with its full roll: the
+ * range's top, in the units anchoredDelta takes (percent points; a multiplier for Attack Speed, Crit Damage
+ * and Minion Attack Speed; plain rating for PVP Attack and Defense). Oblivion Power is not a roll (§7).
+ * @returns {Array<{stat: string, type: string, key: string, roll: number, decimals: number}>}
  */
-export function probeStats(stats, { key, step }, ctx = {}) {
-  return anchoredDeltaDetailed(stats, { [key]: step }, ctx).stats;
+export function stepsFor(playerClass, realm = null) {
+  const keys = new Set(sheetKeysForClass(playerClass, realm));
+  return [...STONE_STATS, ...SPECIAL_STONE_STATS]
+    .filter((s) => s.stat !== 'oblivionPower')
+    .map((s) => ({ stat: s.stat, type: s.gameEnum, key: sheetKeyOf(s.stat), roll: s.max, decimals: s.decimals }))
+    .filter((s) => keys.has(s.key));
 }
 
 /**
- * The worker request for one preset: its Fighter and a probe Fighter per step (plain data).
+ * Stats after `amount` more of one stat: added to the raw total and the soft cap applied once (anchoredDelta,
+ * the pipeline's cap), so a stat at its hard cap does not move.
+ */
+export function probeStats(stats, key, amount, ctx = {}) {
+  return anchoredDeltaDetailed(stats, { [key]: amount }, ctx).stats;
+}
+
+/**
+ * The worker request for one preset and goal: its Fighter and a probe Fighter per stat and roll count.
  * @param {Object} character  a normalised v2 Character
  * @param {string} [presetId]
- * @param {{precision?: 'quick'|'standard'|'thorough', seed?: number, realm?: 'base'|'oblivion'}} [o]
+ * @param {{goal?: {target: Object, objective: Object}, partner?: Object|null, precision?: 'quick'|'standard'|'thorough',
+ *   seed?: number, realm?: 'base'|'oblivion'}} [o]  `goal` is an Optimiser target and objective (plain specs);
+ *   `partner` a Celestial roster partner, resolved by the caller
  */
-export function statWeightsRequest(character, presetId, { precision = 'standard', seed = 1, realm = 'base' } = {}) {
+export function statWeightsRequest(character, presetId, { goal = DEFAULT_GOAL, partner = null, precision = 'standard', seed = 1, realm = 'base' } = {}) {
   const res = computePresetStats(character, presetId, { realm });
   const base = buildFighter(character, presetId, { realm });
   const ctx = { ...res.ctx, exact: res.exact };
-  const prec = STAT_WEIGHT_PRECISION[precision] ?? STAT_WEIGHT_PRECISION.standard;
-  const probes = stepsFor(character.class).map((s) => ({
-    key: s.key, label: sheetKeyMeta(s.key)?.label ?? s.key, unit: s.unit, chart: s.chart,
-    fighter: { ...base, stats: probeStats(base.stats, s, ctx) },
-  }));
-  return { mode: 'statWeights', base, probes, ...prec, precision, seed, seconds: 60, survivalSeconds: 60, realm, presetId: base.presetId };
+  const n = STAT_WEIGHT_PRECISION[precision] ?? STAT_WEIGHT_PRECISION.standard;
+  const probes = stepsFor(character.class, realm).flatMap((s) => STAT_WEIGHT_ROLLS.map((rolls) => ({
+    key: s.key, stat: s.stat, type: s.type, label: sheetKeyMeta(s.key)?.label ?? s.stat, roll: s.roll, rolls,
+    fighter: { ...base, stats: probeStats(base.stats, s.key, s.roll * rolls, ctx) },
+  })));
+  return {
+    mode: 'statWeights', base, probes, goal: { target: goal.target, objective: goal.objective }, partner, character,
+    n, precision, seed, realm, presetId: base.presetId,
+  };
 }
 
-/** Staleness fingerprint of a request: the Fighters and settings, not the run. */
+/** Staleness fingerprint of a request: the Fighters, the goal and the settings, not the run. */
 export function statWeightsInputs(request) {
-  const { base, probes, nDps, nSurvival, seed, realm } = request;
-  return metricKey('stat-weights', base, probes.map((p) => p.fighter.stats), nDps, nSurvival, seed, realm);
+  const { base, probes, goal, partner, n, seed, realm } = request;
+  return metricKey('stat-weights/2', base, probes.map((p) => p.fighter.stats), goal, partner?.id ?? null, n, seed, realm);
+}
+
+/**
+ * The request's goal, resolved: the target and objective the fights run on. A Celestial goal on Hold gets its
+ * hold count from the base build, so every probe fights on the same count (as Drop Check does).
+ * @returns {{goal: {target: Object, objective: Object}, target: Object, objective: Object}}
+ */
+export function resolveGoal(request) {
+  const { character = null, partner = null, base } = request;
+  const [goal] = withPickedHolds([{ ...request.goal, partner }], { character, partner, fighter: base });
+  const target = resolveTarget(goal.target, { character, partner });
+  return { goal, target, objective: makeObjective(goal.objective, target) };
 }
 
 // ---------------------------------------------------------------------------------------------
 // the run (worker side)
 
 const ABORTED = Symbol('aborted');
-
-/** The reference enemy at `attack`. */
-export const referenceEnemy = (attack) => ({ ...REFERENCE_ENEMY, attack });
+const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 
 /**
- * Default sampler, straight over engine/metrics.js (fight i reads fightRng(seed, i), so a range is a
- * slice of the full run). tasks/statWeights.js replaces it with the worker pool's kernel.
- * @returns {Promise<{main: number[][], aborted: boolean}>}
+ * How a goal's change is shown: 'percent' of the preset's own value (damage and other relative goals),
+ * 'points' of a rate (win and survival chances), else 'raw' in the goal's unit.
  */
-export async function metricsSampler(metric, fighter, enemy, from, to, { seed, seconds, survivalSeconds, signal }) {
-  const o = { seed, n: to, signal, keepSamples: true, cache: false };
-  const r = metric === 'dps'
-    ? await dpsVsDummyAsync(fighter, { ...o, seconds })
-    : await survivalAsync(fighter, enemy, { ...o, seconds: survivalSeconds });
-  return { main: [r.samples.slice(from)], aborted: r.aborted === true };
+export function scaleOf(objective, baseEst) {
+  if (objective.deltaKind === 'relative' && finite(baseEst) && baseEst > 0) return 'percent';
+  return objective.unit === 'p' ? 'points' : 'raw';
+}
+
+/** One probe's contrast on the display scale, positive = better for the goal. */
+function pointOf(rolls, c, { scale, baseEst, higherIsBetter }) {
+  if (!c || !finite(c.delta)) return { rolls, est: null, lo: null, hi: null, measurable: false, n: c?.n ?? 0 };
+  const k = (scale === 'percent' ? 100 / baseEst : scale === 'points' ? 100 : 1) * (higherIsBetter === false ? -1 : 1);
+  const a = (finite(c.lo) ? c.lo : c.delta) * k;
+  const b = (finite(c.hi) ? c.hi : c.delta) * k;
+  const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
+  return { rolls, est: c.delta * k, lo, hi, measurable: c.n > 1 && (lo > 0 || hi < 0), n: c.n };
+}
+
+/** The clearest per-roll worth of a stat: its first measurable point's change per roll, else null. */
+export function perRollOf(stat) {
+  const p = (stat?.points ?? []).find((x) => x.measurable);
+  return p ? p.est / p.rolls : null;
+}
+
+/** The first roll count whose worth per roll fell below FLATTEN_SHARE of the stat's first clear gain, else null. */
+function flattensAt(points) {
+  const clear = points.filter((p) => p.measurable && p.est > 0);
+  if (clear.length < 2) return null;
+  const first = clear[0].est / clear[0].rolls;
+  return clear.slice(1).find((p) => p.est / p.rolls < FLATTEN_SHARE * first)?.rolls ?? null;
 }
 
 /**
- * Search the reference enemy's Attack so the base build survives about half the time: start where the
- * preset's Health falls in 20 unmitigated swings, then x4 / ÷4 until the survival rate brackets the
- * band, then bisect in log space. Calibration fights use their own seed (never the measured fights).
- * @returns {Promise<{attack: number, p: number, n: number, tries: number, inBand: boolean}>}
+ * Rank the stats: those with a measurable one-roll gain first, largest first, ranked 1..m; then the rest by
+ * their clearest per-roll worth (a stat that only shows at three or nine rolls), unranked.
  */
-export async function calibrateAttack(base, survive, { seed = 1 } = {}) {
-  const calSeed = hashSeed('stat-weights-calibration', seed);
-  const [lo, hi] = CALIBRATION.band;
-  let attack = Math.max(1, Math.round((base.stats?.totalHp ?? 1) / 20));
-  let below = null; // an attack the build survives too often
-  let above = null; // an attack the build dies to too often
-  let best = null;
-  for (let tries = 1; tries <= CALIBRATION.maxTries; tries++) {
-    const xs = await survive(attack, calSeed, CALIBRATION.n);
-    const p = xs.reduce((a, b) => a + b, 0) / xs.length;
-    if (!best || Math.abs(p - 0.5) < Math.abs(best.p - 0.5)) best = { attack, p, n: xs.length, tries };
-    if (p >= lo && p <= hi) return { attack, p, n: xs.length, tries, inBand: true };
-    if (p > hi) below = attack;
-    else above = attack;
-    const next = below != null && above != null ? Math.round(Math.sqrt(below * above)) : p > hi ? attack * 4 : Math.max(1, Math.round(attack / 4));
-    if (next === attack || (above === 1 && p < lo)) break;
-    attack = next;
-  }
-  return { ...best, inBand: false }; // the try closest to one half
+export function rankStats(stats) {
+  const out = stats.map((s) => ({ ...s, perRoll: perRollOf(s), flattens: flattensAt(s.points), rank: null }));
+  const one = (s) => s.points[0];
+  const ranked = out.filter((s) => one(s)?.measurable).sort((a, b) => one(b).est - one(a).est);
+  ranked.forEach((s, i) => { s.rank = i + 1; });
+  const rest = out.filter((s) => !one(s)?.measurable).sort((a, b) => (b.perRoll ?? -Infinity) - (a.perRoll ?? -Infinity) || (one(b)?.est ?? 0) - (one(a)?.est ?? 0));
+  return [...ranked, ...rest];
 }
 
 /**
- * One chart's bars from the base samples and each probe's. A bar is the paired contrast probe - base at
- * the chart's Bonferroni level; `measurable` is false when its interval spans 0, and such a bar gets no
- * rank. Measurable bars come first, largest change first, ranked 1..m; the rest follow, largest first.
- */
-export function chartBars(kind, baseSamples, probes, { alpha = STAT_WEIGHT_ALPHA } = {}) {
-  const level = alpha / Math.max(1, probes.length);
-  const baseMean = kind === 'damage' ? meanCI(baseSamples).mean : baseSamples.reduce((a, b) => a + b, 0) / (baseSamples.length || 1);
-  const bars = probes.map((p) => {
-    const r = kind === 'damage' ? pairedT(p.samples, baseSamples, { alpha: level }) : pairedProportion(p.samples, baseSamples, { alpha: level });
-    const lo = r.lo ?? r.delta;
-    const hi = r.hi ?? r.delta;
-    const measurable = r.n > 1 && (lo > 0 || hi < 0);
-    const rel = (v) => (kind === 'damage' && baseMean > 0 ? (v / baseMean) * 100 : null);
-    return {
-      key: p.key, label: p.label, unit: p.unit, delta: r.delta, lo, hi, n: r.n, alpha: level, method: r.method,
-      pct: rel(r.delta), pctLo: rel(lo), pctHi: rel(hi), measurable, rank: null,
-    };
-  });
-  const byDelta = (a, b) => b.delta - a.delta;
-  const ranked = bars.filter((b) => b.measurable).sort(byDelta);
-  ranked.forEach((b, i) => { b.rank = i + 1; });
-  return [...ranked, ...bars.filter((b) => !b.measurable).sort(byDelta)];
-}
-
-/**
- * Run both charts.
+ * Run the measurement.
  * @param {ReturnType<typeof statWeightsRequest>} request
- * @param {{signal?: AbortSignal, onProgress?: Function, sample?: Function}} [ctx]  `sample(metric, fighter, enemy,
- *   from, to, {signal})` draws fights from..to-1 of 'dps' | 'survival' and promises `{main: [samples], aborted}`
- *   (default metricsSampler). Progress: {done, total, phases} in fights.
- * @returns {Promise<{damage: Object|null, survival: Object|null, aborted: boolean}>}  cancelling returns the bars
- *   finished so far
+ * @param {{signal?: AbortSignal, onProgress?: Function, sample?: Function}} [ctx]  `sample(fighter, from, to,
+ *   {signal})` draws fights from..to-1 of the goal and promises a chunk `{main, side, aborted}` (default: the
+ *   objective's own sampler, in this thread). Progress: {done, total, phases} in fights.
+ * @returns {Promise<{label: string, unit: string, scale: string, base: Object, stats: Array, n: number, lanes: number,
+ *   rolls: number[], aborted: boolean}>}  cancelling returns the stats finished so far
  */
 export async function runStatWeights(request, { signal, onProgress, sample } = {}) {
-  const { base, probes = [], nDps = 256, nSurvival = 1024, seed = 1, seconds = 60, survivalSeconds = 60 } = request ?? {};
+  const { base, probes = [], n = STAT_WEIGHT_PRECISION.standard, seed = 1 } = request ?? {};
   if (!base) throw new Error('statWeights: base Fighter is required');
-  const draw = sample ?? ((m, f, e, from, to, o) => metricsSampler(m, f, e, from, to, { seed, seconds, survivalSeconds, ...o }));
-  const damageProbes = probes.filter((p) => p.chart === 'damage');
-  const survivalProbes = probes.filter((p) => p.chart === 'survival');
-  const total = {
-    damage: nDps * (damageProbes.length + 1),
-    calibrate: survivalProbes.length ? CALIBRATION.n * CALIBRATION.maxTries : 0,
-    survival: survivalProbes.length ? nSurvival * (survivalProbes.length + 1) : 0,
-  };
-  const done = { damage: 0, calibrate: 0, survival: 0 };
-  const order = ['damage', 'calibrate', 'survival'].filter((id) => total[id] > 0);
-  const LABEL = { damage: 'Damage', calibrate: 'Reference enemy', survival: 'Survival' };
-  let current = order[0];
-  const report = () => onProgress?.({
-    done: order.reduce((s, id) => s + done[id], 0),
-    total: order.reduce((s, id) => s + total[id], 0),
-    phases: order.map((id, i) => ({
-      id, label: LABEL[id], done: done[id], total: total[id],
-      state: current === null || i < order.indexOf(current) ? 'done' : id === current ? 'current' : 'queued',
-    })),
-  });
-  const take = async (phase, metric, fighter, enemy, n, s = seed) => {
-    const c = await draw(metric, fighter, enemy, 0, n, { signal, seed: s });
-    const xs = c.main[0] ?? [];
-    done[phase] += xs.length;
+  const { target, objective } = resolveGoal(request);
+  const draw = sample ?? ((fighter, from, to, o) => objective.sample(fighter, { seed, from, to, signal: o?.signal }));
+  const lanes = objective.lanes ?? 1;
+  const total = n * lanes * (probes.length + 1);
+  let done = 0;
+  let finished = false;
+  const report = () => onProgress?.({ done, total, phases: [{ id: 'fights', label: 'Fights', done, total, state: finished ? 'done' : 'current' }] });
+  const take = async (fighter) => {
+    const c = await draw(fighter, 0, n, { signal });
+    const set = setOf(c.main ?? [], c.side ?? {});
+    done += set.n * set.main.length;
     report();
-    if (c.aborted || signal?.aborted || xs.length < n) throw ABORTED;
-    return xs;
+    if (c.aborted || signal?.aborted || set.n < n) throw ABORTED;
+    return set;
   };
 
-  const out = { damage: null, survival: null, calibration: null, aborted: false };
+  const out = {
+    label: `${target.label}: ${objective.label}`, unit: objective.unit, scale: 'raw', base: null, stats: [], n, lanes,
+    rolls: [...new Set(probes.map((p) => p.rolls))].sort((a, b) => a - b), aborted: false,
+  };
   try {
     report();
-    if (damageProbes.length) {
-      const b = await take('damage', 'dps', base, null, nDps);
-      const measured = [];
-      out.damage = { base: brief('damage', b), bars: [], n: nDps, label: `Average DPS over ${seconds} s on the training dummy` };
-      for (const p of damageProbes) {
-        measured.push({ ...p, samples: await take('damage', 'dps', p.fighter, null, nDps) });
-        out.damage.bars = chartBars('damage', b, measured);
-      }
+    const baseSet = await take(base);
+    const value = objective.estimate(baseSet).value;
+    out.base = { est: value.est, lo: value.lo, hi: value.hi, n: value.n };
+    out.scale = scaleOf(objective, value.est);
+    const view = { scale: out.scale, baseEst: value.est, higherIsBetter: objective.higherIsBetter };
+    const alpha = STAT_WEIGHT_ALPHA / Math.max(1, probes.length);
+    const byStat = new Map();
+    for (const p of probes) {
+      if (!byStat.has(p.key)) byStat.set(p.key, { key: p.key, stat: p.stat, type: p.type, label: p.label, roll: p.roll, points: [] });
+      byStat.get(p.key).points.push(pointOf(p.rolls, objective.contrast(await take(p.fighter), baseSet, { alpha, seed }), view));
+      out.stats = rankStats([...byStat.values()].filter((s) => s.points.length === probes.filter((q) => q.key === s.key).length));
     }
-    if (survivalProbes.length) {
-      current = 'calibrate';
-      report();
-      const cal = await calibrateAttack(base, (attack, s, n) => take('calibrate', 'survival', base, referenceEnemy(attack), n, s), { seed });
-      done.calibrate = total.calibrate;
-      out.calibration = cal;
-      current = 'survival';
-      const enemy = referenceEnemy(cal.attack);
-      const b = await take('survival', 'survival', base, enemy, nSurvival);
-      const measured = [];
-      out.survival = {
-        base: brief('survival', b), bars: [], n: nSurvival, enemy,
-        label: `Chance to survive ${survivalSeconds} s against the reference enemy (Attack ${cal.attack})`,
-      };
-      for (const p of survivalProbes) {
-        measured.push({ ...p, samples: await take('survival', 'survival', p.fighter, enemy, nSurvival) });
-        out.survival.bars = chartBars('survival', b, measured);
-      }
-    }
-    current = null;
+    finished = true;
     report();
   } catch (e) {
     if (e !== ABORTED) throw e;
@@ -264,11 +212,26 @@ export async function runStatWeights(request, { signal, onProgress, sample } = {
   return out;
 }
 
-function brief(kind, xs) {
-  if (kind === 'damage') {
-    const r = meanCI(xs);
-    return { mean: r.mean, lo: r.lo, hi: r.hi, n: r.n };
+// ---------------------------------------------------------------------------------------------
+// reading a result
+
+/**
+ * What one owned stone is worth by a finished result: each of its stats, as a share of a full roll after
+ * Amplify, times that stat's clearest per-roll worth. Linear in the roll, so it is the worth of the stone
+ * alone, not of a ninth copy of a stat that flattens. A stat with no clear effect counts 0; a stat the run
+ * did not probe (Oblivion Power, a stat the class lacks) is left out.
+ * @returns {{score: number, parts: Array<{type: string, share: number, worth: number|null}>}|null}  null when the
+ *   stone has no probed stat
+ */
+export function stoneScore(stone, result) {
+  if (!stone || stone.activated === false || !result?.stats?.length) return null;
+  const byType = new Map(result.stats.map((s) => [s.type, s]));
+  const parts = [];
+  for (const row of stone.stats ?? []) {
+    const s = byType.get(row.type);
+    if (!s || !(s.roll > 0)) continue;
+    const share = stoneStatValue(stone, row) / s.roll;
+    parts.push({ type: row.type, share, worth: s.perRoll == null ? null : share * s.perRoll });
   }
-  const w = wilson(xs.reduce((a, b) => a + b, 0), xs.length);
-  return { mean: w.p, lo: w.lo, hi: w.hi, n: w.n };
+  return parts.length ? { score: parts.reduce((sum, p) => sum + (p.worth ?? 0), 0), parts } : null;
 }
