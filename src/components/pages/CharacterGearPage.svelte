@@ -84,13 +84,22 @@
   const usageById = $derived(
     new Map(poolResults.all === 0 ? [] : (pool ?? []).filter((s) => s.activated).map((s) => [s.id, { picked: usage.picked.get(s.id) ?? NO_PICKS, results: poolResults }])),
   );
-  /** The latest Stat weights result for this character and realm (any preset and goal), else null. */
-  const weightsJob = $derived(
-    [...jobsStore.list].reverse().find((j) => j.tool === 'stat-weights' && j.request?.characterId === character?.id && j.request?.realm === realm && j.result?.stats?.length) ?? null,
-  );
+  /** This session's Stat weights results for this character and realm, newest first, one per preset and goal. */
+  const weightsJobs = $derived.by(() => {
+    const seen = new Set();
+    return [...jobsStore.list].reverse().filter((j) => {
+      if (j.tool !== 'stat-weights' || j.request?.characterId !== character?.id || j.request?.realm !== realm || !j.result?.stats?.length) return false;
+      const key = `${j.request.presetId}|${j.request.goalId}`;
+      return seen.has(key) ? false : (seen.add(key), true);
+    });
+  });
+  let worthJobId = $state(null);
+  /** The result the stones are scored on: the picked one while it exists, else the latest. */
+  const weightsJob = $derived(weightsJobs.find((j) => j.id === worthJobId) ?? weightsJobs[0] ?? null);
+  const basisOf = (j) => `${j.request.goalLabel ?? j.result.label} for ${j.request.presetName ?? 'a preset'}`;
   const worth = $derived(new Map(weightsJob ? (pool ?? []).map((s) => [s.id, stoneScore(s, weightsJob.result)]).filter(([, v]) => v) : []));
   const worthFormat = $derived(scaleFormat(weightsJob?.result?.scale, weightsJob?.result?.unit));
-  const worthBasis = $derived(weightsJob ? `${weightsJob.request.goalLabel ?? weightsJob.result.label} for ${weightsJob.request.presetName ?? 'a preset'}` : '');
+  const worthBasis = $derived(weightsJob ? basisOf(weightsJob) : '');
   const SHOWN = $derived({
     all: null,
     surplus: new Set(verdicts.keys()),
@@ -315,6 +324,9 @@
                 bind:value={sortBy}
               />
               <Select label="Show" options={showOptions} bind:value={show} />
+              {#if weightsJobs.length > 1}
+                <Select label="Worth on" options={weightsJobs.map((j) => ({ value: j.id, label: basisOf(j) }))} value={weightsJob.id} onchange={(v) => (worthJobId = v)} />
+              {/if}
             </div>
             {#if verdicts.size}
               <p class="hint" data-testid="surplus-hint">
@@ -332,7 +344,7 @@
             </p>
             <p class="hint" data-testid="worth-hint">
               {#if weightsJob}
-                Worth is each stone's own gain on {worthBasis}, from the latest Stat weights result{#if isStale(weightsJob)}&nbsp;(out of date: the preset changed since){/if}.
+                Worth is each stone's own gain on {worthBasis}, from {weightsJobs.length > 1 ? 'the Stat weights result picked above' : 'the latest Stat weights result'}{#if isStale(weightsJob)}&nbsp;(out of date: the preset changed since){/if}.
                 It adds up the stone's stats one stone at a time, so it does not see a stat flattening across several stones.
               {:else}
                 Run Stat weights on Builds &gt; Stat sheet to see what each stone is worth on a goal.
