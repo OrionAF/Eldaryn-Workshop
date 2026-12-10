@@ -34,6 +34,10 @@
 //     mount, per tier the run searched (null: that tier was not searched). Recorded when the run is saved
 //     (glyphsUsedOf); the glyph inventory counts them (features/glyphVerdict.js glyphUsage). A run saved before the
 //     field existed gets it on load when its best row set the sockets itself (candidate.mountGlyphs); else absent
+//   stonesUsed: {pool: 'base'|'oblivion', ids: id[]}   optional: the stones socketed in the best build, on a run
+//     that searched stone assignments (space.stones). Recorded when the run is saved (stonesUsedOf); the stone
+//     inventory counts them (features/stoneVerdict.js stoneUsage). A run saved before the field existed gets it on
+//     load when its best row set the sockets itself (candidate.stoneAssignment); else absent
 //   RunEntry = {rank, isBaseline, key, candidate, value, lo, hi, n, score, vsBaseline, changes, lines}
 //
 // Schema 2 (`schema: 2`, redesign plan U8) records an 'optimiser-result/2' result (docs/Reference/simulation.md
@@ -337,11 +341,40 @@ function glyphsUsedOfSavedRun(raw) {
   return isObj(cand) && cand.mountId && isObj(cand.mountGlyphs) ? glyphsUsedOf(null, { request: { space: raw.space }, rows: [{ candidate: cand }] }) : null;
 }
 
+function normaliseStonesUsed(u) {
+  if (!isObj(u) || !['base', 'oblivion'].includes(u.pool) || !Array.isArray(u.ids)) return null;
+  return { pool: u.pool, ids: [...new Set(u.ids.filter((id) => typeof id === 'string' && id))] };
+}
+
+/**
+ * The stones the best build of an 'optimiser-result/2' result sockets, when the run searched stone assignments
+ * (simulation.md §Stone assignment search): `{pool, ids}`, else null. The best build is the first row, else the
+ * baseline. Its set is the Oblivion one in the Oblivion realm, else the candidate's equipment set; sockets the
+ * build does not set are that set's own on `character`.
+ */
+export function stonesUsedOf(character, result) {
+  const req = result?.request ?? {};
+  const cand = (result?.rows?.[0] ?? result?.baseline)?.candidate;
+  if (!isObj(cand) || !req.space?.stones) return null;
+  const setKey = req.realm === 'oblivion' ? 'oblivion' : `set${cand.equipmentSet === 2 ? 2 : 1}`;
+  const slots = cand.stoneAssignment?.setKey === setKey ? cand.stoneAssignment.slots : character?.equipment?.[setKey]?.enchantSlots;
+  if (!isObj(slots)) return null;
+  return normaliseStonesUsed({ pool: setKey === 'oblivion' ? 'oblivion' : 'base', ids: Object.values(slots).filter(Boolean) });
+}
+
+/** A run saved before `stonesUsed`: readable only when its best row carries its own sockets (no character needed). */
+function stonesUsedOfSavedRun(raw) {
+  const cand = raw.schema === 2 && isObj(raw.detail) ? raw.detail.rows?.[0]?.candidate : null;
+  if (!isObj(cand) || !isObj(cand.stoneAssignment) || !isObj(cand.stoneAssignment.slots) || !raw.space?.stones) return null;
+  return normaliseStonesUsed({ pool: cand.stoneAssignment.setKey === 'oblivion' ? 'oblivion' : 'base', ids: Object.values(cand.stoneAssignment.slots).filter(Boolean) });
+}
+
 /** One raw run -> a valid run, or null when it has no usable id. */
 export function normaliseRun(raw) {
   if (!isObj(raw) || typeof raw.id !== 'string' || !raw.id) return null;
   const schema = raw.schema === 2 ? 2 : 1;
   const glyphsUsed = normaliseGlyphsUsed(raw.glyphsUsed) ?? glyphsUsedOfSavedRun(raw);
+  const stonesUsed = normaliseStonesUsed(raw.stonesUsed) ?? stonesUsedOfSavedRun(raw);
   const applied = isObj(raw.applied) && str(raw.applied.at) ? { at: str(raw.applied.at), rank: num(raw.applied.rank) } : null;
   return {
     id: raw.id,
@@ -369,6 +402,7 @@ export function normaliseRun(raw) {
     ...(normaliseSteps(raw.steps) ? { steps: normaliseSteps(raw.steps) } : {}),
     ...(normaliseCost(raw.cost) ? { cost: normaliseCost(raw.cost) } : {}),
     ...(glyphsUsed ? { glyphsUsed } : {}),
+    ...(stonesUsed ? { stonesUsed } : {}),
     // a run made with the debug log on keeps its per-phase / per-block summary, never its rows
     ...(normaliseDebugSummary(raw.debug) ? { debug: normaliseDebugSummary(raw.debug) } : {}),
     detail: normaliseDetail(raw.detail, schema),
@@ -445,6 +479,7 @@ function runFromResultV2(result, fields) {
     steps: result.search?.steps ?? null,
     cost: costOf(result),
     glyphsUsed: fields.glyphsUsed ?? null,
+    stonesUsed: fields.stonesUsed ?? null,
     debug: result.debug?.summary ?? null,
     headline: {
       unit, higherIsBetter: result.objective?.higherIsBetter, tier: 2, aborted: false,
