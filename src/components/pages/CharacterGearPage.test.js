@@ -1,4 +1,4 @@
-import { it, expect, beforeEach } from 'vitest';
+import { it, expect, beforeEach, vi } from 'vitest';
 import { mount, unmount, flushSync } from 'svelte';
 import CharacterGearPage from './CharacterGearPage.svelte';
 import { rosterStore } from '../../lib/rosterStore.svelte.js';
@@ -238,5 +238,27 @@ it('says how often saved Optimiser results socketed each stone', () => {
   change(q('Show'), 'all');
   change(q('Sort'), 'picked');
   expect(target.querySelector('.stone-tile').textContent).toContain('Crimson Warstone');
+  unmount(app);
+});
+
+it('scores each stone on the latest Stat weights result and sorts by it', async () => {
+  const { __resetJobs, startJob, jobsStore } = await import('../../lib/jobs.svelte.js');
+  const result = { label: 'Training dummy: Damage per second', unit: 'dps', scale: 'percent', stats: [{ type: 'CRIT_CHANCE', roll: 2.5, perRoll: 1, points: [] }, { type: 'BLOCK_CHANCE', roll: 2, perRoll: null, points: [] }] };
+  __resetJobs({ run: () => ({ cancel() {}, promise: Promise.resolve(result) }) });
+  rosterStore.addEnchantStone('base', { type: 'PVE_DEFENSE', quality: 60, stats: [{ type: 'BLOCK_CHANCE', value: 1 }] });
+  rosterStore.addEnchantStone('base', { type: 'PVE_ATTACK', quality: 60, stats: [{ type: 'CRIT_CHANCE', value: 1.5 }] });
+  const app = mount(CharacterGearPage, { target });
+  flushSync();
+  press(tab('Enchant stones'));
+  expect(target.querySelector('[data-testid="worth-hint"]').textContent).toContain('Run Stat weights');
+  expect(target.querySelector('[data-testid="stone-worth"]')).toBeNull();
+  startJob({ tool: 'stat-weights', title: 'Stat weights', request: { characterId: rosterStore.current.id, realm: 'base', goalLabel: 'Training dummy: Damage per second', presetName: 'Preset 1' } });
+  await vi.waitFor(() => expect(jobsStore.list[0].status).toBe('finished'));
+  flushSync();
+  expect(target.querySelector('[data-testid="worth-hint"]').textContent).toContain('Training dummy: Damage per second for Preset 1');
+  change(q('Sort'), 'worth');
+  const lines = [...target.querySelectorAll('[data-testid="stone-worth"]')].map((el) => el.textContent.replace(/\s+/g, ' ').trim());
+  expect(lines).toEqual(['Worth +0.60%', 'Worth 0.00%']);
+  __resetJobs();
   unmount(app);
 });

@@ -1,6 +1,7 @@
-// statWeightsView.js - display rows of a stat-weights chart (features/statWeights.js chartBars output).
-// The damage chart plots the change in percent of the preset's own mean DPS; the survival chart in
-// percentage points of survival chance. Colour comes from `measurable`, never from the sign alone.
+// statWeightsView.js - display rows of a stat-weights result (features/statWeights.js runStatWeights output).
+// Every number is on the result's own scale: percent of the preset's value on the goal, points of a rate, or
+// the goal's raw unit. Colour comes from `measurable`, never from the sign alone.
+import { formatStatValue } from '../gear/gearFormat.js';
 
 const MINUS = '−';
 const signed = (x, digits, suffix) => {
@@ -9,36 +10,41 @@ const signed = (x, digits, suffix) => {
   return x > 0 ? `+${s}` : x < 0 && Number(Math.abs(x).toFixed(digits)) !== 0 ? `${MINUS}${s}` : s;
 };
 
-/** Number formatting of one chart: damage in percent of base DPS, survival in points. */
-export function chartFormat(kind) {
-  return kind === 'damage' ? (v) => signed(v, 2, '%') : (v) => signed(v, 1, ' pts');
+/** Number formatting of one result: percent of the preset's own value, points of a rate, else the goal's unit. */
+export function scaleFormat(scale, unit = '') {
+  if (scale === 'percent') return (v) => signed(v, 2, '%');
+  if (scale === 'points') return (v) => signed(v, 2, ' pts');
+  return (v) => signed(v, 2, unit ? ` ${unit}` : '');
 }
 
+/** What the axis measures, for the column title. */
+export const scaleAxis = (scale) => (scale === 'percent' ? 'Change vs this preset (%)' : scale === 'points' ? 'Change in the chance (points)' : 'Change vs this preset');
+
+const toneOf = (p) => (!p?.measurable ? 'side' : p.est > 0 ? 'up' : 'down');
+
 /**
- * Rows for the forest table. `est`/`lo`/`hi` are on the chart's axis (percent or points).
- * @param {'damage'|'survival'} kind
- * @param {Array<Object>} bars
+ * Rows for the forest table: the one-roll point is the interval mark, the later roll counts are plain cells.
+ * @param {{stats: Array<Object>}} result
  */
-export function weightRows(kind, bars) {
-  return (bars ?? []).map((b) => {
-    const [est, lo, hi] = kind === 'damage' ? [b.pct, b.pctLo, b.pctHi] : [b.delta * 100, b.lo * 100, b.hi * 100];
+export function weightRows(result) {
+  return (result?.stats ?? []).map((s) => {
+    const [one, ...more] = s.points;
     return {
-      key: b.key,
-      label: b.label,
-      unit: b.unit,
-      est, lo, hi,
-      abs: kind === 'damage' ? b.delta : null,
-      n: b.n,
-      rank: b.rank,
-      measurable: b.measurable,
-      tone: !b.measurable ? 'side' : b.delta > 0 ? 'up' : 'down',
+      key: s.key,
+      label: s.label,
+      unit: formatStatValue(s.type, s.roll),
+      est: one?.est ?? null, lo: one?.lo ?? null, hi: one?.hi ?? null,
+      measurable: !!one?.measurable,
+      tone: toneOf(one),
+      more: more.map((p) => ({ rolls: p.rolls, est: p.est, measurable: p.measurable, tone: toneOf(p) })),
+      flattens: s.flattens,
+      rank: s.rank,
     };
   });
 }
 
 /** The visually hidden sentence of a row. */
-export function rowSentence(kind, r) {
-  const f = chartFormat(kind);
+export function rowSentence(r, f) {
   const head = r.measurable ? `rank ${r.rank}` : 'no clear effect';
   return `${r.label} ${r.unit}: ${f(r.est)}, likely range ${f(r.lo)} to ${f(r.hi)}, ${head}`;
 }

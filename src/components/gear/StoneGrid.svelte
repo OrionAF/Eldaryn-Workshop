@@ -12,6 +12,8 @@
    *   verdicts        Map id -> verdict (features/stoneVerdict.js): a stone no build can use is marked Surplus
    *   usage           Map id -> {picked, results} (each {all, pvp, pve}; stoneVerdict.js stoneUsage): in how many
    *                   saved Optimiser results the best build socketed the stone. No entry: nothing to say
+   *   worth           Map id -> {score} (features/statWeights.js stoneScore) with `worthFormat(score)`: what the
+   *                   stone is worth on the latest Stat weights result; sortBy 'worth' puts the highest first
    *   only            Set of ids to show, or null for all; sortBy 'picked' puts the most picked first
    */
   import { STONE_TYPES, oblivionGrade } from '../../lib/game/stones.js';
@@ -20,13 +22,14 @@
   import { statRollFraction, stoneRollGrade } from '../../lib/model/stones.js';
   import { stoneStatValue } from '../../lib/engine/sources/stones.js';
 
-  let { stones, sets, cls = null, selectedStoneId = null, onSelect, equippedStoneId = null, typeFilter = '', sortBy = 'default', verdicts = new Map(), usage = new Map(), only = null } = $props();
+  let { stones, sets, cls = null, selectedStoneId = null, onSelect, equippedStoneId = null, typeFilter = '', sortBy = 'default', verdicts = new Map(), usage = new Map(), only = null, worth = new Map(), worthFormat = String, worthTitle = '' } = $props();
 
   const typeRank = new Map(STONE_TYPES.map((t, i) => [t.enum, i]));
   const socketedIds = $derived(new Set(sets.flatMap((s) => BASE_SLOTS.map((slot) => s.enchantSlots[slot]).filter(Boolean))));
   const grades = $derived(new Map(stones.map((s) => [s.id, stoneRollGrade(s)])));
   const sorted = $derived(
     [...stones.filter((x) => (!typeFilter || x.type === typeFilter) && (!only || only.has(x.id)))].sort((a, b) => {
+      if (sortBy === 'worth') return (worth.get(b.id)?.score ?? -Infinity) - (worth.get(a.id)?.score ?? -Infinity);
       if (sortBy === 'picked') return (usage.get(b.id)?.picked.all ?? -1) - (usage.get(a.id)?.picked.all ?? -1);
       if (sortBy === 'quality') return (b.quality ?? 0) - (a.quality ?? 0);
       if (sortBy === 'roll') return (grades.get(b.id)?.potential ?? -1) - (grades.get(a.id)?.potential ?? -1);
@@ -117,6 +120,9 @@
             {/if}
           </span>
         {/each}
+        {#if worth.has(stone.id)}
+          <span class="stone-worth" title={worthTitle} data-testid="stone-worth">Worth <span class="mono">{worthFormat(worth.get(stone.id).score)}</span></span>
+        {/if}
         {#if verdict}
           <span class="stone-verdict" title={verdictTitle(verdict)} data-testid="stone-verdict">
             <span class="verdict-tag">Surplus</span> <span class="mono">{verdict.ahead}</span> stones are as strong or stronger
@@ -230,6 +236,11 @@
     font-variant-numeric: tabular-nums;
     color: var(--text-soft);
     white-space: nowrap;
+  }
+  .stone-worth {
+    padding-top: var(--sp-1);
+    font-size: var(--fs-11);
+    color: var(--text-soft);
   }
   .stone-verdict,
   .stone-usage {
