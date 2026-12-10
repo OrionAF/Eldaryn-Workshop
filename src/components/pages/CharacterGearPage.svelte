@@ -8,6 +8,10 @@
    *
    * Each item is scored for a spec of the character's class (features/gearScore.js), on the same
    * leaderboard stat priorities and spec choice as Pet Cores (uiState.js coreScoreSpec).
+   *
+   * On the Enchant stones tab, stones no build can use are marked Surplus (features/stoneVerdict.js) and have
+   * their own Show filter. Each stone also says in how many saved Optimiser results the best build socketed it
+   * (stoneUsage over character.runs).
    */
   import { untrack } from 'svelte';
   import { rosterStore } from '../../lib/rosterStore.svelte.js';
@@ -30,6 +34,7 @@
   import { coreScoreBasis } from '../../lib/features/coreScore.js';
   import { gearScore } from '../../lib/features/gearScore.js';
   import { loadUi, saveUi } from '../../lib/uiState.js';
+  import { stoneVerdicts, stoneUsage } from '../../lib/features/stoneVerdict.js';
 
   // `tab` is the optional third hash segment: 'stones' opens the Enchant stones tab.
   let { realm: realmProp = null, tab = null } = $props();
@@ -41,6 +46,7 @@
   let selectedStoneId = $state(null);
   let filterType = $state('');
   let sortBy = $state('default');
+  let show = $state('all');
 
   let priorityData = $state.raw(null);
   import('../../data/statPriority.json').then(
@@ -64,6 +70,27 @@
   /** The sets whose sockets draw from this realm's stone pool. */
   const poolSets = $derived(
     EQUIP_SETS.filter((s) => s.realm === realm).map((s) => ({ key: s.key, label: s.label, enchantSlots: character.equipment[s.key].enchantSlots })),
+  );
+  const verdicts = $derived(stoneVerdicts(pool, poolSets));
+  const surplusDust = $derived([...verdicts.values()].reduce((sum, v) => sum + v.dust, 0));
+  const usage = $derived(stoneUsage(character?.runs));
+  const poolResults = $derived(usage.results[realm]);
+  const NO_PICKS = { all: 0, pvp: 0, pve: 0 };
+  /** id -> {picked, results} for every stone a result could have socketed (active, its pool searched at least once). */
+  const usageById = $derived(
+    new Map(poolResults.all === 0 ? [] : (pool ?? []).filter((s) => s.activated).map((s) => [s.id, { picked: usage.picked.get(s.id) ?? NO_PICKS, results: poolResults }])),
+  );
+  const SHOWN = $derived({
+    all: null,
+    surplus: new Set(verdicts.keys()),
+    unpicked: new Set([...usageById].filter(([, u]) => u.picked.all === 0).map(([id]) => id)),
+  });
+  const showOptions = $derived(
+    [
+      ['all', 'All'],
+      ['surplus', 'Surplus (never used)'],
+      ['unpicked', 'Never picked by the Optimiser'],
+    ].map(([value, label]) => ({ value, label: `${label} (${SHOWN[value]?.size ?? pool?.length ?? 0})` })),
   );
   const slot = $derived(slotsForRealm(realm).includes(selectedSlot) ? selectedSlot : 'WEAPON');
   const slotList = $derived(slotsForRealm(realm));
@@ -128,6 +155,7 @@
       lastRealm = realm;
       selectedStoneId = null;
       filterType = '';
+      show = 'all';
     }
   });
   $effect(() => {
@@ -270,10 +298,26 @@
                   { value: 'default', label: 'Socketed, then rarity' },
                   { value: 'quality', label: 'Quality' },
                   { value: 'roll', label: 'Roll grade' },
+                  { value: 'picked', label: 'Most picked' },
                 ]}
                 bind:value={sortBy}
               />
+              <Select label="Show" options={showOptions} bind:value={show} />
             </div>
+            {#if verdicts.size}
+              <p class="hint" data-testid="surplus-hint">
+                <span class="mono">{verdicts.size}</span> {verdicts.size === 1 ? 'stone is' : 'stones are'} surplus: no build can use {verdicts.size === 1 ? 'it' : 'them'}, so
+                {verdicts.size === 1 ? 'it is' : 'they are'} free to grind for <span class="mono">{surplusDust}</span> Stone Dust.
+              </p>
+            {/if}
+            <p class="hint" data-testid="usage-hint">
+              {#if poolResults.all === 0}
+                No saved Optimiser result has searched {realm === 'oblivion' ? 'Oblivion stones' : 'stones'} yet. Once one has, each stone says how often the best build socketed it.
+              {:else}
+                Each stone says how often the best build of a saved Optimiser result socketed it:
+                <span class="mono">{poolResults.all}</span> {poolResults.all === 1 ? 'result' : 'results'} searched {realm === 'oblivion' ? 'Oblivion stones' : 'stones'}. It covers only the targets you have run.
+              {/if}
+            </p>
             <StoneGrid
               stones={pool}
               sets={poolSets}
@@ -282,6 +326,9 @@
               {equippedStoneId}
               typeFilter={filterType}
               {sortBy}
+              {verdicts}
+              usage={usageById}
+              only={SHOWN[show]}
               onSelect={(id) => (selectedStoneId = id)}
             />
           </div>
@@ -308,6 +355,7 @@
   .muted { color: var(--text-muted); font-size: var(--fs-12); }
   .stones-layout { display: grid; grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr); gap: var(--sp-4); align-items: start; margin-top: var(--sp-1); }
   .grid-col { display: grid; gap: var(--sp-3); min-width: 0; }
+  .hint { margin: 0; font-size: var(--fs-12); color: var(--text-muted); }
   .grid-controls { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
   @media (max-width: 700px) {
     .layout, .stones-layout { grid-template-columns: 1fr; }
