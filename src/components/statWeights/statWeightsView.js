@@ -18,7 +18,7 @@ export function scaleFormat(scale, unit = '') {
 }
 
 /** What the axis measures, for the column title. */
-export const scaleAxis = (scale) => (scale === 'percent' ? 'Change vs this preset (%)' : scale === 'points' ? 'Change in the chance (points)' : 'Change vs this preset');
+export const scaleAxis = (scale, measure) => (measure === 'margin' ? 'Change in the health margin (points)' : scale === 'percent' ? 'Change vs this preset (%)' : scale === 'points' ? 'Change in the chance (points)' : 'Change vs this preset');
 
 const toneOf = (p) => (!p?.measurable ? 'side' : p.est > 0 ? 'up' : 'down');
 
@@ -41,6 +41,32 @@ export function weightRows(result) {
       rank: s.rank,
     };
   });
+}
+
+const pct = (p) => `${Math.round(p * 100)}%`;
+/**
+ * A PVP result's opponents by bucket, for the summary above the table.
+ * @returns {Array<{id: string, label: string, note: string, opponents: Array<{id: string, name: string, text: string}>}>}
+ */
+export function bucketSummary(result, labels) {
+  const note = { contested: 'A stone roll can change who wins: the ranking and the stone scores come from these.', reach: 'Measured by how close the fight ends, since one roll cannot win it yet.', beaten: 'Not fought again: nothing left to win.' };
+  return ['contested', 'reach', 'beaten'].map((id) => ({
+    id, label: labels[id], note: note[id],
+    opponents: (result?.opponents ?? []).filter((o) => o.bucket === id).map((o) => ({ id: o.id, name: o.name, text: pct(o.winRate) })),
+  })).filter((b) => b.opponents.length);
+}
+
+/** The picker's label of one view of a PVP result. */
+export function viewLabel(v) {
+  const how = v.measure === 'margin' ? 'health margin' : 'win rate';
+  return v.kind === 'bucket' ? `${v.label}: ${v.opponents.length} ${v.opponents.length === 1 ? 'opponent' : 'opponents'} (${how})` : `${v.label} (${how})`;
+}
+
+/** What the preset scores on a view before any roll, as text. */
+export function viewBase(v) {
+  if (v.measure !== 'margin') return `wins ${(v.base.est * 100).toFixed(1)}% of these duels`;
+  const m = v.base.est * 100;
+  return m < 0 ? `ends these duels ${Math.abs(m).toFixed(1)} points of health behind` : `ends these duels ${m.toFixed(1)} points of health ahead`;
 }
 
 /** The visually hidden sentence of a row. */

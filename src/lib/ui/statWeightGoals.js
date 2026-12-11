@@ -1,6 +1,7 @@
 // ui/statWeightGoals.js - the goals the Stat weights panel offers for one preset (simulation.md §Stat weights),
 // grouped as the panel's Profile picker shows them: each Drop Check goal profile with its judges, and "Other
-// fights": the fights of the character's saved Optimiser results, then the training dummy.
+// fights": every saved PVP opponent at once (sorted into buckets by the run), the fights of the character's
+// saved Optimiser results, then the training dummy.
 // Pure. A goal is an Optimiser target and objective (search/objectives.js), resolved against today's character
 // by ui/dropGoals.js, so one that no longer runs (a deleted opponent, a lost partner) is left out.
 import { activeDropProfile, normaliseDropGoal } from '../model/dropCheck.js';
@@ -14,6 +15,8 @@ import { resolveDropGoal, resolveDropGoals, goalsForRealm, goalJudgesPreset } fr
 /** Saved results looked at, newest first, and the most goals taken from them. */
 const RUNS_SCANNED = 60;
 export const RUN_GOAL_MAX = 8;
+/** The id of the built-in goal "all saved opponents, both seats". */
+export const ALL_OPPONENTS_GOAL = 'pvp-all';
 
 /**
  * What a saved result fought, as a goal: its target with the objective a single build can be measured by.
@@ -36,7 +39,7 @@ export function statWeightProfiles(character) {
  * @param {{characters?: Object[], realm?: 'base'|'oblivion', presetId?: string, profileId?: string}} [o]  `characters`
  *   are the other roster characters (a Celestial partner is looked up there); `profileId` a Drop Check profile's id
  *   or OTHER_FIGHTS (default: the active profile)
- * @returns {Array<{id: string, label: string, source: 'drop'|'run'|'default', goal: {target: Object, objective: Object}, partner: Object|null}>}
+ * @returns {Array<{id: string, label: string, source: 'drop'|'pvp'|'run'|'default', goal: {target: Object, objective: Object}, partner: Object|null}>}
  */
 export function statWeightGoals(character, { characters = [], realm = 'base', presetId = null, profileId = activeDropProfile(character).id } = {}) {
   const out = [];
@@ -53,8 +56,11 @@ export function statWeightGoals(character, { characters = [], realm = 'base', pr
     }
     return out;
   }
+  // unresolved (no opponent that can duel) leaves it out
+  add(resolveDropGoal({ id: ALL_OPPONENTS_GOAL, target: { kind: 'pvp', all: true, seats: 'both' }, objective: { kind: 'pvp-winrate' }, role: 'judge', presetIds: null }, character, characters), 'pvp');
+  const fixed = out.length;
   for (const run of (character?.runs ?? []).slice(0, RUNS_SCANNED)) {
-    if (out.length >= RUN_GOAL_MAX) break;
+    if (out.length - fixed >= RUN_GOAL_MAX) break;
     const goal = runGoal(run);
     if (goal) add(resolveDropGoal(goal, character, characters), 'run');
   }

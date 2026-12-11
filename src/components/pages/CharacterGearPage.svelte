@@ -96,7 +96,9 @@
   let worthJobId = $state(null);
   /** The result the stones are scored on: the picked one while it exists, else the latest. */
   const weightsJob = $derived(weightsJobs.find((j) => j.id === worthJobId) ?? weightsJobs[0] ?? null);
-  const basisOf = (j) => `${j.request.goalLabel ?? j.result.label} for ${j.request.presetName ?? 'a preset'}`;
+  /** A PVP result scores the stones on its first table: the contested opponents, else how close the lost fights end. */
+  const viewNote = (v) => (!v ? '' : `, ${v.kind === 'bucket' ? `${v.label.toLowerCase()} opponents` : `against ${v.label}`}${v.measure === 'margin' ? ' by health margin' : ''}`);
+  const basisOf = (j) => `${j.request.goalLabel ?? j.result.label}${viewNote(j.result.views?.[0])} for ${j.request.presetName ?? 'a preset'}`;
   const worth = $derived(new Map(weightsJob ? (pool ?? []).map((s) => [s.id, stoneScore(s, weightsJob.result)]).filter(([, v]) => v) : []));
   const worthFormat = $derived(scaleFormat(weightsJob?.result?.scale, weightsJob?.result?.unit));
   const worthBasis = $derived(weightsJob ? basisOf(weightsJob) : '');
