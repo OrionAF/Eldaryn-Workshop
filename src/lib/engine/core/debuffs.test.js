@@ -3,7 +3,7 @@ import { scripted } from '../rng.js';
 import {
   DEBUFF_TYPES, initDebuffState, applyDebuff, processDebuffsTick, computeDebuffModifiers,
   critDownChance, slowedAttackSpeed, hasActiveDebuffs, getBleedStacks, hasWoundDebuff,
-  snapshotAtInstanceCadence,
+  snapshotAtInstanceCadence, WOUND_VAMP_FACTOR, woundVampCutPercent, woundedLifesteal,
 } from './debuffs.js';
 
 const bleed = ({ config, ...over } = {}) => ({
@@ -277,5 +277,25 @@ describe('critDownChance / slowedAttackSpeed / helpers (L1093869-1093990)', () =
     expect(getBleedStacks([])).toBe(0);
     expect(hasWoundDebuff(state)).toBe(false);
     expect(hasWoundDebuff([{ type: 'WOUND' }])).toBe(true);
+  });
+});
+
+describe('Wound cuts lifesteal (3.0.1; 3.0.0 L1141886-1141899, L1142513-1142545)', () => {
+  const wound = (p) => [{ type: 'WOUND', regenReductionPercent: p }];
+  it('woundVampCutPercent = regen cut x 2/3, 0 at or below 0', () => {
+    expect(WOUND_VAMP_FACTOR).toBe(0.6666666666666666);
+    expect(woundVampCutPercent(60)).toBe(40);
+    expect(woundVampCutPercent(0)).toBe(0);
+    expect(woundVampCutPercent(-5)).toBe(0);
+  });
+  it('woundedLifesteal = lifesteal x (1 - cut / 100)', () => {
+    expect(woundedLifesteal(30, wound(60))).toBe(18);
+    expect(woundedLifesteal(30, [...wound(90), ...wound(90)])).toBeCloseTo(10, 10); // the summed Wound caps at 100, so the cut at 66.67
+  });
+  it('unchanged without debuffs, without a Wound, or without lifesteal', () => {
+    expect(woundedLifesteal(30, [])).toBe(30);
+    expect(woundedLifesteal(30, null)).toBe(30);
+    expect(woundedLifesteal(30, [{ type: 'SLOW', attackSpeedReductionPercent: 25 }])).toBe(30);
+    expect(woundedLifesteal(0, wound(60))).toBe(0);
   });
 });

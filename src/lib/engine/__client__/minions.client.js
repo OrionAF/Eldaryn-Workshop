@@ -171,6 +171,26 @@ export function mitigateMinionHit(a0, a1) {
   return Math.max(1, Math.round(r0 * (1 - r2 / 100)));
 }
 
+// transcribed from the 3.0.0 client, L1144309-1144372 (the 3.0.1 minion Block / Miss roll)
+export function rollMinionSwingAvoidance(a0, a1, a2, rng) {
+  const r8 = a0;
+  let r1 = a1;
+  const r2 = a2;
+  let r0 = 0;
+  if (r1 > 0) r0 = r1;
+  r1 = 0;
+  if (r2 > 0) r1 = r2;
+  const r3 = r0 + r1;
+  if (r3 <= 0) return { avoided: false, isMiss: false, leak: 0 };
+  if (rng() * 100 >= r3) return { avoided: false, isMiss: false, leak: 0 };
+  const isMiss = r1 > 0;
+  let r6 = r8.penetration;
+  if (r6 == null) r6 = 0;
+  let leak = 0;
+  if (!isMiss && r6 > 0) leak = Math.round((minionCurrentAttack(r8) * r6) / 100);
+  return { avoided: true, isMiss, leak };
+}
+
 // transcribed from L1094947-1094978
 export function healMinionLifesteal(a0, a1) {
   const r3 = a0;

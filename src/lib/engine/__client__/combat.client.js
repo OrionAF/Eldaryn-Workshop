@@ -290,12 +290,17 @@ export function processCombatTick(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a
   if (minion && minion.alive && defHp > 0) {
     const sw = M.minionSwing(minion, dt, rng);
     if (sw) {
-      const dmg = M.mitigateMinionHit(sw.damage, E.damageReduction); // r29
+      // 3.0.0 L1133846-1133870: the enemy's Block and Miss can stop the swing
+      const av = M.rollMinionSwingAvoidance(minion, E.blockChance, E.missChance, rng);
+      const dmg = av.avoided && av.leak <= 0 ? 0 : M.mitigateMinionHit(av.avoided ? av.leak : sw.damage, E.damageReduction); // r32
       const s = absorbWithShield(defShield, dmg);
       defShield = s.shieldHp;
       defHp = Math.max(0, defHp - s.hpDamage);
       M.healMinionLifesteal(minion, dmg);
-      events.push({ timestamp: ts, type: sw.isCrit ? 'minion_crit' : 'minion_hit', damage: dmg, attackerHp: atkHp, defenderHp: defHp });
+      events.push({
+        timestamp: ts, type: !av.avoided && sw.isCrit ? 'minion_crit' : 'minion_hit', damage: dmg, attackerHp: atkHp, defenderHp: defHp,
+        ...(av.avoided ? (av.isMiss ? { swingMissed: true } : { swingBlocked: true }) : {}),
+      });
       if (defHp <= 0) {
         // L1087374-1087400
         events.push({ timestamp: ts, type: 'defender_dead', damage: 0, attackerHp: atkHp, defenderHp: 0 });

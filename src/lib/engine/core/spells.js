@@ -261,6 +261,9 @@ const SPELL_RESIST_HARD = capConfig('SPELL_RESIST').hard;
  * @property {boolean} [minionAlive=false]  [19]
  * @property {number} [damageMult=1]        [20] `damageMult` of the 2.8.2 options: PVP damage ramp on every
  *   spell hit (rampSpellDmg; updates-2.8.2.md §2)
+ * @property {number} [vampCutPercent]      [21] 3.0.1: the cut on spell vamp heals; undefined means
+ *   `healReductionPercent`, which is what cut them before (3.0.0 L1138845-1138858). The duel passes the
+ *   Wound's regen cut x WOUND_VAMP_FACTOR
  */
 
 /**
@@ -387,6 +390,7 @@ export function processSpellsTick(runtimes, input, rng) {
   const spellVamp = input.spellVamp ?? 0;
   const healingMult = input.healingMult ?? 1;
   const damageMult = input.damageMult ?? 1;
+  const vampCutPercent = input.vampCutPercent === undefined ? healReductionPercent : input.vampCutPercent;
   const healBase = healBaseMaxHp > 0 ? healBaseMaxHp : maxHp;
 
   // activeSpellStatBuff L1090767-1090834: SPELL_DAMAGE / SPELL_CRIT / SPELL_VAMP from active buffs
@@ -425,13 +429,13 @@ export function processSpellsTick(runtimes, input, rng) {
   // wound on a spell heal (L1091276-1091289 and its copies)
   const wounded = (heal) => (healReductionPercent > 0
     ? Math.max(1, Math.round(heal * (1 - healReductionPercent / 100))) : heal);
-  // vampHeal L1090989-1091046
+  // vampHeal L1090989-1091046; since 3.0.1 cut by vampCutPercent (3.0.0 L1139187-1139244)
   const vampHeal = (damage) => {
     const vamp = applyCombatCeiling(
       spellVamp + activeSpellStatBuff('SPELL_VAMP') + mom().spellVampPoints, SPELL_VAMP_CEILING);
     if (vamp <= 0 || damage <= 0) return 0;
     const heal = Math.floor((damage * healingMult * vamp) / 100);
-    return heal > 0 && healReductionPercent > 0 ? wounded(heal) : heal;
+    return heal > 0 && vampCutPercent > 0 ? Math.max(1, Math.round(heal * (1 - vampCutPercent / 100))) : heal;
   };
 
   let ownerHpDelta = 0;

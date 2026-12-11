@@ -338,7 +338,9 @@ export function simulateArenaPvP(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a1
     const undoStack = R.applyStackToTarget(defE, defStack, atkStack);
     defE.shieldHp = def.shieldHp;
     const undoCrit = R.applyCritDownToSwinger(atkE, atkDebuffs);
+    const undoWound = R.applyWoundToSwinger(atkE, atkDebuffs); // 3.0.1 (3.0.0 L1731592-1731606)
     const evs = processAttack(atkE, defE, t, isAttacker, maxHp, defMinion, rng, swingRows, s.damageMult);
+    undoWound();
     undoCrit();
     undoStack();
     atk.hp = atkE.hp;

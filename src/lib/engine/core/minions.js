@@ -78,6 +78,8 @@ export function createMinion(d, p, stats, mode = 'PVE') {
     ...(dominion?.reap ? { reap: dominion.reap, reapCooldownMs: 0 } : {}),
     // 2.8.2 Death Ward glyph (L1105525-1105708): the shield the owner gets when this minion dies
     ...(d.deathWardPercent > 0 ? { deathWardPercent: d.deathWardPercent, deathWard: 0 } : {}),
+    // 3.0.1 (3.0.0 L1143822-1143830): the owner's Penetration, read when a swing is blocked
+    ...((p.penetration ?? 0) > 0 ? { penetration: p.penetration } : {}),
   };
 }
 
@@ -210,6 +212,41 @@ export function mitigateMinionHit(damage, drPercent) {
   if (!(drPercent > 0) || !(damage > 0)) return damage;
   return Math.max(1, Math.round(damage * (1 - drPercent / 100)));
 }
+
+const SWING_LANDED = Object.freeze({ avoided: false, isMiss: false, leak: 0 });
+const SWING_MISSED = Object.freeze({ avoided: true, isMiss: true, leak: 0 });
+
+// port of rollMinionSwingAvoidance 3.0.0 L1144309-1144372 (Math.random in the client; a lane here)
+/**
+ * Whether the target's Block and Miss stop a minion swing (combat-pve.md §12, 3.0.1). Chances at or below 0
+ * count as 0; one draw when their sum is above 0, none otherwise. An avoided swing is flagged a miss
+ * whenever the target has any Miss Chance, and only a swing that is not a miss leaks
+ * round(the minion's current attack x its Penetration / 100).
+ * @returns {{avoided: boolean, isMiss: boolean, leak: number}} shared frozen objects: do not mutate
+ */
+export function rollMinionSwingAvoidance(m, blockChance, missChance, rng) {
+  const block = blockChance > 0 ? blockChance : 0;
+  const miss = missChance > 0 ? missChance : 0;
+  const total = block + miss;
+  if (total <= 0 || !(rng() * 100 < total)) return SWING_LANDED;
+  if (miss > 0) return SWING_MISSED;
+  const pen = m.penetration ?? 0;
+  return { avoided: true, isMiss: false, leak: pen > 0 ? Math.round((minionCurrentAttack(m) * pen) / 100) : 0 };
+}
+
+/**
+ * The damage of a minion swing after rollMinionSwingAvoidance and the target's Damage Reduction: a
+ * landed swing is mitigated as before, an avoided one deals its mitigated leak, or 0 without one
+ * (3.0.0 L1133851-1133870, the same in the duel and the Crusade).
+ */
+export function minionSwingDamage(swingDamage, avoidance, drPercent) {
+  if (!avoidance.avoided) return mitigateMinionHit(swingDamage, drPercent);
+  return avoidance.leak <= 0 ? 0 : mitigateMinionHit(avoidance.leak, drPercent);
+}
+
+/** The log flag of an avoided swing (`swingBlocked` / `swingMissed`), or null for a landed one. */
+export const minionSwingFlag = (avoidance) => (!avoidance.avoided ? null
+  : avoidance.isMiss ? { swingMissed: true } : { swingBlocked: true });
 
 // port of healMinion: returns the HP actually gained.
 export function healMinion(m, amount) {

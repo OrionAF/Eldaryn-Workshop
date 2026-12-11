@@ -27,7 +27,7 @@ import {
 import { rollStanceDaze, rollShieldBash, tickDazedMs, SHIELD_BASH_STUN_SOURCE } from '../core/stances.js';
 import {
   advanceMinionRespawn, openingSummonWindowMs, openingSwingTimerStart, minionSummonMeta, soulLinkHeal, killMinion,
-  isMinionAlive, createMinion, summonMinion, carryMinionIntoNewFight, minionSwing, mitigateMinionHit,
+  isMinionAlive, createMinion, summonMinion, carryMinionIntoNewFight, minionSwing, minionSwingDamage, minionSwingFlag, rollMinionSwingAvoidance,
   healMinionLifesteal, damageMinion, minionDeathMeta, expireMinionDeathWard, minionDeathWardLeft, rollMinionReap,
   REAP_STUN_SOURCE,
 } from '../core/minions.js';
@@ -627,12 +627,17 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
         const ML = lane(rng, `p${i}:minion`);
         const sw = minionSwing(m, dtMs, ML);
         if (sw) {
-          const dmg = mitigateMinionHit(sw.damage, boss.damageReduction);
+          // 3.0.1 (3.0.0 L2389553-2389617): the boss's Block and Miss can stop the swing; no Reap then (L2389850)
+          const av = rollMinionSwingAvoidance(m, boss.blockChance, boss.missChance, lane(ML, 'avoid'));
+          const dmg = minionSwingDamage(sw.damage, av, boss.damageReduction);
           boss.hp = Math.max(0, boss.hp - dmg);
           healMinionLifesteal(m, dmg);
-          emit({ timestamp: elapsed, type: sw.isCrit ? 'minion_crit' : 'minion_hit', damage: dmg, playerIndex: i });
+          emit({
+            timestamp: elapsed, type: sw.isCrit && !av.avoided ? 'minion_crit' : 'minion_hit', damage: dmg, playerIndex: i,
+            ...minionSwingFlag(av),
+          });
           if (boss.hp <= 0) return bossDied();
-          const reap = rollMinionReap(m, lane(ML, 'reap'));
+          const reap = av.avoided ? 0 : rollMinionReap(m, lane(ML, 'reap'));
           if (reap > 0) {
             boss.paralyzedMs = Math.max(boss.paralyzedMs ?? 0, reap);
             emit({ timestamp: elapsed, type: 'boss_paralyzed', damage: 0, playerIndex: i, paralyzeMs: reap, stunSource: REAP_STUN_SOURCE });

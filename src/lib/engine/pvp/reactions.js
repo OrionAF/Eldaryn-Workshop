@@ -12,11 +12,11 @@ import { createPlayerEntity } from '../core/entity.js';
 import { absorbWithShield } from '../core/shield.js';
 import { lane } from '../rng.js';
 import { rampDamage } from './balance.js';
-import { critDownChance } from '../core/debuffs.js';
+import { critDownChance, woundedLifesteal } from '../core/debuffs.js';
 import { applyBulwarkDr, applyElusiveBuff, applySunderToTarget, createStackCombat } from '../core/stacks.js';
 import {
   createMinion, killMinion, minionDeathMeta, minionSwing, mitigateMinionHit, healMinionLifesteal, soulLinkHeal,
-  damageMinion, minionDeathWardLeft, rollMinionReap, REAP_STUN_SOURCE,
+  damageMinion, minionDeathWardLeft, rollMinionReap, REAP_STUN_SOURCE, rollMinionSwingAvoidance, minionSwingFlag,
 } from '../core/minions.js';
 
 /**
@@ -230,6 +230,16 @@ export function createReactions(s, deps) {
     return () => { swinger.critChance = saved; };
   }
 
+  // port of applyWoundToSwinger 3.0.0 L1728528-1728558
+  /** Temporarily cuts the swinger's lifesteal by the Wounds on it (3.0.1). Returns an undo function. */
+  function applyWoundToSwinger(swinger, debuffState) {
+    const cut = woundedLifesteal(swinger.lifesteal, debuffState);
+    if (cut === swinger.lifesteal) return NOOP;
+    const saved = swinger.lifesteal;
+    swinger.lifesteal = cut;
+    return () => { swinger.lifesteal = saved; };
+  }
+
   // port of reactToAttack L1454929-1455279
   /**
    * Stack and thorns reactions to the events of one attack. Event names are from the evader's view:
@@ -433,13 +443,19 @@ export function createReactions(s, deps) {
     }
     const undo = applyStackToTarget(drTarget, ownStack, foeStack);
     const dr = drTarget.damageReduction;
+    // 3.0.1 (3.0.0 L1729471-1729476): Block and Miss are read with the stack modifiers still applied
+    const av = rollMinionSwingAvoidance(minion, drTarget.blockChance, drTarget.missChance, lane(minionLane, 'avoid'));
     undo();
-    let damage = mitigateMinionHit(swing.damage, dr);
-    if (ownerAtk > 0) damage = Math.round(damage * (1 + deps.pvpRatingToFraction(ownerAtk))); // 2.9.3
-    if (target.pvpDefense > 0) {
-      damage = Math.max(1, Math.round(damage * (1 - deps.pvpRatingToFraction(target.pvpDefense))));
+    // an avoided swing without a leak deals 0 and skips the rating and ramp steps (L1729478-1729484)
+    let damage = 0;
+    if (!av.avoided || av.leak > 0) {
+      damage = mitigateMinionHit(av.avoided ? av.leak : swing.damage, dr);
+      if (ownerAtk > 0) damage = Math.round(damage * (1 + deps.pvpRatingToFraction(ownerAtk))); // 2.9.3
+      if (target.pvpDefense > 0) {
+        damage = Math.max(1, Math.round(damage * (1 - deps.pvpRatingToFraction(target.pvpDefense))));
+      }
+      damage = rampDamage(damage, s.damageMult ?? 1); // 2.8.2 L1607780-1607782
     }
-    damage = rampDamage(damage, s.damageMult ?? 1); // 2.8.2 L1607780-1607782
     const r = absorbWithShield(target.shieldHp, damage);
     target.shieldHp = r.shieldHp;
     target.hp -= r.hpDamage;
@@ -448,12 +464,14 @@ export function createReactions(s, deps) {
       drTarget.shieldHp = target.shieldHp;
     }
     healMinionLifesteal(minion, damage);
+    const crit = swing.isCrit && !av.avoided; // an avoided swing logs as a plain hit (L1729562-1729587)
     const type = side === 'attacker'
-      ? (swing.isCrit ? 'attacker_minion_crit' : 'attacker_minion_hit')
-      : (swing.isCrit ? 'defender_minion_crit' : 'defender_minion_hit');
-    s.events.push({ timestamp: s.timestamp, type, damage, ...hpAfter() });
-    // Reap (Reaper's Call Dominion 4-5; 2.8.2 L1607846-1607893): stuns a target the hit left alive
-    const reap = target.hp > 0 ? rollMinionReap(minion, lane(minionLane, 'reap')) : 0;
+      ? (crit ? 'attacker_minion_crit' : 'attacker_minion_hit')
+      : (crit ? 'defender_minion_crit' : 'defender_minion_hit');
+    s.events.push({ timestamp: s.timestamp, type, damage, ...hpAfter(), ...minionSwingFlag(av) });
+    // Reap (Reaper's Call Dominion 4-5; 2.8.2 L1607846-1607893): stuns a target the hit left alive;
+    // since 3.0.1 not after an avoided swing (L1729625-1729633)
+    const reap = !av.avoided && target.hp > 0 ? rollMinionReap(minion, lane(minionLane, 'reap')) : 0;
     if (reap > 0) {
       target.paralyzedMs = Math.max(target.paralyzedMs ?? 0, reap);
       if (drTarget !== target) drTarget.paralyzedMs = target.paralyzedMs;
@@ -468,6 +486,7 @@ export function createReactions(s, deps) {
     applyStackToTarget,
     applyElusiveToSwinger,
     applyCritDownToSwinger,
+    applyWoundToSwinger,
     reactToAttack,
     tagShieldSnapshots,
     tagMinionSnapshots,

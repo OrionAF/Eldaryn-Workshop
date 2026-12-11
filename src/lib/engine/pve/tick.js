@@ -28,7 +28,9 @@ import { absorbWithShield, regenShieldRefillAmount, spendHealBudget } from '../c
 import { lane } from '../rng.js';
 import {
   minionSwing,
-  mitigateMinionHit,
+  minionSwingDamage,
+  minionSwingFlag,
+  rollMinionSwingAvoidance,
   healMinion,
   healMinionLifesteal,
   damageMinion,
@@ -332,20 +334,24 @@ export function processCombatTick(player, enemy, attackerHp, defenderHp, timers,
     const minionLane = lane(rng, 'minion');
     const sw = minionSwing(minion, dtMs, minionLane);
     if (sw) {
-      const dmg = cutBy(mitigateMinionHit(sw.damage, enemy.damageReduction), attackerOutputMult);
+      // 3.0.1 (3.0.0 L1133846-1133870): the enemy's Block and Miss can stop the swing
+      const av = rollMinionSwingAvoidance(minion, enemy.blockChance, enemy.missChance, lane(minionLane, 'avoid'));
+      const dmg = cutBy(minionSwingDamage(sw.damage, av, enemy.damageReduction), attackerOutputMult);
       const s = absorbWithShield(defShield, dmg);
       defShield = s.shieldHp;
       defHp = Math.max(0, defHp - s.hpDamage);
       healMinionLifesteal(minion, dmg);
       events.push({
         timestamp,
-        type: sw.isCrit ? 'minion_crit' : 'minion_hit',
+        type: sw.isCrit && !av.avoided ? 'minion_crit' : 'minion_hit',
         damage: dmg,
         attackerHp: atkHp,
         defenderHp: defHp,
+        ...minionSwingFlag(av),
       });
-      // Reap (Reaper's Call Dominion 4-5; 2.8.2 L1096840-1096870): the stun lands on a living target
-      const reap = defHp > 0 ? rollMinionReap(minion, lane(minionLane, 'reap')) : 0;
+      // Reap (Reaper's Call Dominion 4-5; 2.8.2 L1096840-1096870): the stun lands on a living target,
+      // and since 3.0.1 only after a swing that was not avoided (3.0.0 L1133923-1133932)
+      const reap = defHp > 0 && !av.avoided ? rollMinionReap(minion, lane(minionLane, 'reap')) : 0;
       if (reap > 0) {
         paralyzedMs = Math.max(paralyzedMs, reap);
         events.push({

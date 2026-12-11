@@ -362,20 +362,64 @@ describe('minionStrike (L1455564-1455680)', () => {
     expect(s.rng.draws).toBe(0);
   });
 
-  it('hit: DR mitigates (50 * 0.8 = 40), shield absorbs, event typed by side, 0 draws without crit chance', () => {
+  it('hit: DR mitigates (50 * 0.8 = 40), shield absorbs, event typed by side, no crit draw without crit chance', () => {
     const s = setup({ defenderShield: { hpPercent: 1 } }); // shield 10
-    s.rng = scripted([]);
+    s.rng = scripted([0.99]); // 3.0.1: the Block / Miss roll, which the swing gets past
     createReactions(s, deps()).minionStrike(s.attackerMinion, 'attacker', s.defender, s.defender, s.defenderStack, s.attackerStack);
     expect(s.defender).toMatchObject({ shieldHp: 0, hp: 970 });
     expect(s.events).toEqual([{ timestamp: 70, type: 'attacker_minion_hit', damage: 40, attackerHpAfter: 1000, defenderHpAfter: 970 }]);
   });
 
-  it('crit consumes exactly one draw (round(50 * 1.5) = 75, * 0.8 = 60); defender-side type name', () => {
+  it('crit consumes one draw, then the Block / Miss roll (round(50 * 1.5) = 75, * 0.8 = 60); defender-side type name', () => {
     const s = setup({ minionCrit: 50 });
-    s.rng = scripted([0.1]);
+    s.rng = scripted([0.1, 0.99]);
     createReactions(s, deps()).minionStrike(s.attackerMinion, 'defender', s.defender, s.defender, s.defenderStack, s.attackerStack);
-    expect(s.rng.draws).toBe(1);
+    expect(s.rng.draws).toBe(2);
     expect(s.events[0]).toMatchObject({ type: 'defender_minion_crit', damage: 60 });
+  });
+
+  it('3.0.1: a blocked swing deals 0, logs a plain hit flagged swingBlocked, and rolls no Reap', () => {
+    const s = setup({ minionCrit: 50 });
+    s.defender.blockChance = 30;
+    s.defender.missChance = 0;
+    s.attackerMinion.reap = { chancePercent: 100, paralyzeMs: 1000, cooldownMs: 5000 };
+    s.rng = scripted([0.1, 0.29]); // crit, then blocked
+    createReactions(s, deps()).minionStrike(s.attackerMinion, 'attacker', s.defender, s.defender, s.defenderStack, s.attackerStack);
+    expect(s.rng.draws).toBe(2);
+    expect(s.defender.hp).toBe(1000);
+    expect(s.events).toEqual([
+      { timestamp: 70, type: 'attacker_minion_hit', damage: 0, attackerHpAfter: 1000, defenderHpAfter: 1000, swingBlocked: true },
+    ]);
+  });
+
+  it('3.0.1: a blocked swing leaks the minion attack x Penetration, mitigated by DR; a miss leaks nothing', () => {
+    const s = setup();
+    s.defender.blockChance = 30;
+    s.defender.missChance = 0;
+    s.attackerMinion.penetration = 50;
+    s.rng = scripted([0]);
+    createReactions(s, deps()).minionStrike(s.attackerMinion, 'attacker', s.defender, s.defender, s.defenderStack, s.attackerStack);
+    expect(s.events[0]).toMatchObject({ type: 'attacker_minion_hit', damage: 20, swingBlocked: true }); // round(50 * 0.5) = 25, * 0.8
+    const t = setup();
+    t.defender.blockChance = 30;
+    t.defender.missChance = 5;
+    t.attackerMinion.penetration = 50;
+    t.rng = scripted([0]);
+    createReactions(t, deps()).minionStrike(t.attackerMinion, 'attacker', t.defender, t.defender, t.defenderStack, t.attackerStack);
+    expect(t.events[0]).toMatchObject({ type: 'attacker_minion_hit', damage: 0, swingMissed: true });
+    expect(t.events[0].swingBlocked).toBeUndefined();
+  });
+
+  it('3.0.1: applyWoundToSwinger cuts lifesteal by 2/3 of the Wound and restores it', () => {
+    const s = setup();
+    const r = createReactions(s, deps());
+    s.attacker.lifesteal = 30;
+    const undo = r.applyWoundToSwinger(s.attacker, [{ type: 'WOUND', regenReductionPercent: 60 }]);
+    expect(s.attacker.lifesteal).toBe(18);
+    undo();
+    expect(s.attacker.lifesteal).toBe(30);
+    r.applyWoundToSwinger(s.attacker, [])();
+    expect(s.attacker.lifesteal).toBe(30);
   });
 
   it('target PVP defense: round(40 * (1 - fraction)), min 1', () => {

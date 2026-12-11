@@ -9,7 +9,7 @@
 import { PVP_RATING } from '../../game/stats.js';
 import { castLockoutMs } from '../core/stances.js';
 import { processSpellsTick, spellsTickIsQuiet } from '../core/spells.js';
-import { applyDebuff, computeDebuffModifiers, weakenedAttack } from '../core/debuffs.js';
+import { applyDebuff, computeDebuffModifiers, weakenedAttack, woundVampCutPercent } from '../core/debuffs.js';
 import { getBuffedMaxHp } from '../core/buffs.js';
 import { absorbWithShield, shieldRefillAmount } from '../core/shield.js';
 import {
@@ -126,6 +126,7 @@ const SPELL_INPUT = {
   maxHp: 0, dtMs: 0, timestamp: 0, attack: 0, healReductionPercent: 0, hp: 0, enemyHp: 0, enemyMaxHp: 0,
   offensiveConditions: true, selfConditionsMet: false, spellDamage: 0, targetSpellResist: 0, spellCritChance: 0,
   critDamage: 0, spellVamp: 0, silencedMs: 0, healingMult: 1, healBaseMaxHp: 0, minionAlive: false, damageMult: 1,
+  vampCutPercent: 0,
 };
 
 // What processArenaSpells hands processSpellsTick, reduced to the fields spellsTickIsQuiet reads.
@@ -205,6 +206,7 @@ export function processArenaSpells(runtimes, input, rng) {
   si.healingMult = 1 - defFraction;
   si.healBaseMaxHp = caster.rawMaxHp;
   si.minionAlive = isMinionAlive(casterMinion);
+  si.vampCutPercent = woundVampCutPercent(woundPercent); // 3.0.1 (3.0.0 L1727116-1727127)
   si.damageMult = damageMult; // 2.8.2 passes the fight's ramp as processSpellsTick's options (L1605410-1605459)
   const result = processSpellsTick(runtimes, si, rng);
 

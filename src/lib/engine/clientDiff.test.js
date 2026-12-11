@@ -209,6 +209,7 @@ describe('swing rolls and damage mitigation (combat-pve.md §5, §7, §8.3)', ()
     m.timer = g.int(0, 2000);
     if (g.chance(0.3)) m.hp = g.int(1, m.maxHp);
     if (g.chance(0.3)) m.frenzy = { attackPercent: g.some(0, 50), attackSpeedPercent: g.some(0, 50), lifesteal: g.some(0, 30) };
+    if (g.chance(0.5)) m.penetration = g.some(0, 80); // 3.0.1: the leak of a blocked swing
     return m;
   };
   const tickInput = (g) => {
