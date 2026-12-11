@@ -14,7 +14,7 @@
    */
   import { rosterStore } from '../../lib/rosterStore.svelte.js';
   import { startJob, cancelJob, resumeJob, isStale, jobSignature, jobsStore } from '../../lib/jobs.svelte.js';
-  import { statWeightsRequest, statWeightsInputs, STAT_WEIGHT_PRECISION } from '../../lib/features/statWeights.js';
+  import { statWeightsRequest, statWeightsInputs, STAT_WEIGHT_PRECISION, PVP_BUCKET, PVP_BUCKET_LABEL } from '../../lib/features/statWeights.js';
   import { statWeightGoals, statWeightProfiles, defaultStatWeightProfile } from '../../lib/ui/statWeightGoals.js';
   import { otherCharacters } from '../../lib/ui/optimiserSetup.js';
   import { forestDomain } from '../../lib/ui/forestScale.js';
@@ -26,13 +26,14 @@
   import SegmentedControl from '../ui/SegmentedControl.svelte';
   import ForestAxis from '../ui/ForestAxis.svelte';
   import CIForest from '../ui/CIForest.svelte';
-  import { weightRows, scaleFormat, scaleAxis, rowSentence } from './statWeightsView.js';
+  import { weightRows, scaleFormat, scaleAxis, rowSentence, bucketSummary, viewLabel, viewBase } from './statWeightsView.js';
 
   let { character, preset, realm = 'base' } = $props();
 
   let precision = $state('standard');
   let goalId = $state('');
   let profileId = $state(null);
+  let viewId = $state('');
 
   const scope = $derived({ characters: otherCharacters(character, rosterStore.roster?.characters ?? []), realm, presetId: preset.id });
   const profiles = $derived(statWeightProfiles(character));
@@ -40,7 +41,7 @@
   const profile = $derived(profiles.find((p) => p.id === profileId) ?? profiles.find((p) => p.id === defaultStatWeightProfile(character, scope)));
   /** The goals of the picked profile that run for this preset in this realm. */
   const goals = $derived(statWeightGoals(character, { ...scope, profileId: profile.id }));
-  const SOURCE = { drop: '', run: 'From a saved Optimiser result', default: '' };
+  const SOURCE = { drop: '', pvp: 'Every saved opponent in both seats. The run sorts them by how close each fight is.', run: 'From a saved Optimiser result', default: '' };
   const goal = $derived(goals.find((g) => g.id === goalId) ?? goals[0] ?? null);
 
   const jobFor = (g) => [...jobsStore.list].reverse().find((j) => j.tool === 'stat-weights' && j.request?.characterId === character.id
@@ -52,9 +53,14 @@
   const running = $derived(job?.status === 'running' || job?.status === 'queued');
   const stale = $derived(!!job && !running && isStale(job));
   const result = $derived(job?.result?.stats ? job.result : null);
-  const rows = $derived(weightRows(result));
+  /** A PVP result has one table per bucket and opponent; `shown` is the picked one (default: the result's own). */
+  const views = $derived(result?.views ?? null);
+  const shown = $derived(views ? views.find((v) => v.id === viewId) ?? views[0] ?? null : null);
+  const buckets = $derived(views ? bucketSummary(result, PVP_BUCKET_LABEL) : []);
+  const table = $derived(views ? shown : result);
+  const rows = $derived(weightRows(table));
   const domain = $derived(forestDomain(rows));
-  const f = $derived(scaleFormat(result?.scale, result?.unit));
+  const f = $derived(scaleFormat(table?.scale, result?.unit));
   const fights = $derived(STAT_WEIGHT_PRECISION[precision]);
 
   function signatureFor(ch, req) {
@@ -134,7 +140,7 @@
       {/if}
     </div>
     <p class="caption">
-      {fmtCount(fights)} fights per stat and roll count{#if goal.goal.target.kind === 'pvp'}, against each opponent and seat{/if}.
+      {fmtCount(fights)} fights per stat and roll count{#if goal.goal.target.kind === 'pvp'}, against each opponent and seat. Opponents you already beat {PVP_BUCKET.beaten * 100}% of the time are fought once and then skipped{/if}.
       {#if goals.length > 1}Each goal is its own run and its own table: pick a goal to see its result.{/if}
     </p>
   {/if}
@@ -148,17 +154,39 @@
     </Banner>
   {/if}
 
-  {#if result?.base}
+  {#if views}
+    <div class="buckets" data-testid="pvp-buckets">
+      <h3 class="micro-label">Opponents by how close the fight is</h3>
+      {#each buckets as b (b.id)}
+        <p class="bucket" data-bucket={b.id}>
+          <strong>{b.label} ({b.opponents.length}):</strong>
+          {#each b.opponents as o, i (o.id)}{i ? ', ' : ''}{o.name} <span class="num">{o.text}</span>{/each}.
+          <span class="muted">{b.note}</span>
+        </p>
+      {/each}
+    </div>
+    {#if !shown}
+      <Banner variant="info" lead="Nothing to measure.">This preset already wins {PVP_BUCKET.beaten * 100}% or more against every opponent of the goal, so no stone roll has anything to win.</Banner>
+    {:else if views.length > 1}
+      <div class="setup"><div class="goal"><Select label="Show" options={views.map((v) => ({ value: v.id, label: viewLabel(v) }))} value={shown.id} onchange={(v) => (viewId = v)} /></div></div>
+    {/if}
+  {/if}
+  {#if result?.base && table}
     <div class="chart" data-chart="weights">
       <h3 class="micro-label">Worth per stone roll</h3>
       <p class="caption" data-testid="chart-label">
-        {result.label}. Simulated, not a game value; this preset scores <span class="num">{baseText(result)}</span>
-        over <span class="num">{fmtCount(result.n)}</span> fights{#if result.lanes > 1}&nbsp;per matchup{/if}.
+        {#if shown}
+          {result.label}, {shown.kind === 'bucket' ? `${shown.label.toLowerCase()} opponents` : `against ${shown.label}`}. Simulated, not a game value; this preset {viewBase(shown)},
+          <span class="num">{fmtCount(result.n)}</span> per matchup.
+        {:else}
+          {result.label}. Simulated, not a game value; this preset scores <span class="num">{baseText(result)}</span>
+          over <span class="num">{fmtCount(result.n)}</span> fights{#if result.lanes > 1}&nbsp;per matchup{/if}.
+        {/if}
       </p>
       <div class="tbl" role="table" aria-label="Stat weights per stone roll, with likely ranges">
         <div class="trow thead" role="row">
           <span role="columnheader" class="cap-label">Stat · one roll</span>
-          <div role="columnheader"><ForestAxis {domain} title={scaleAxis(result.scale)} format={(t) => String(Number(t.toFixed(3)))} /></div>
+          <div role="columnheader"><ForestAxis {domain} title={scaleAxis(table.scale, table.measure)} format={(t) => String(Number(t.toFixed(3)))} /></div>
           <span role="columnheader" class="cap-label right">One roll · likely range</span>
           {#each result.rolls.slice(1) as k (k)}<span role="columnheader" class="cap-label right">{k} rolls</span>{/each}
           <span role="columnheader" class="cap-label">Rank</span>
@@ -186,7 +214,7 @@
     </div>
     <p class="caption">
       A stat whose likely range includes 0 has no clear effect at one roll at this effort and gets no rank; its three and nine roll cells may still show one.
-      The Enchant stones tab scores each owned stone from the latest result.
+      The Enchant stones tab scores each owned stone from the latest result{#if views}&nbsp;({views[0]?.kind === 'bucket' ? `its ${views[0].label.toLowerCase()} opponents` : 'this table'}){/if}.
     </p>
     <details class="basis">
       <summary>How this works</summary>
@@ -196,6 +224,8 @@
 </Panel>
 
 <style>
+  .buckets { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-3); }
+  .bucket { margin: 0; font-size: var(--fs-13); }
   .cap-label { font-size: var(--fs-11); font-weight: var(--fw-heavy); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--text-soft); }
   .basis { font-size: var(--fs-12); color: var(--text-muted); }
   .basis summary { cursor: pointer; color: var(--brass-400); }

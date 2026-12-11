@@ -19,17 +19,19 @@ const RESULT = {
 };
 
 let requests;
+let reply;
 let target;
 let app;
 
 beforeEach(() => {
   localStorage.clear();
   requests = [];
+  reply = RESULT;
   __resetJobs({
     run: (req, { onProgress } = {}) => {
       requests.push(req);
       onProgress?.({ done: 10, total: 100, phases: [] });
-      return { cancel() {}, promise: Promise.resolve(RESULT) };
+      return { cancel() {}, promise: Promise.resolve(reply) };
     },
   });
   rosterStore.addCharacter('Weights', 'WARRIOR');
@@ -122,4 +124,50 @@ it('shows progress while running; Cancel keeps the finished stats and offers Res
   expect(target.textContent).toContain('Showing the stats finished so far');
   expect(target.querySelectorAll('[data-chart="weights"] [data-stat]')).toHaveLength(1);
   expect([...target.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Resume')).toBe(true);
+});
+
+it('a PVP result lists the opponents by bucket and switches between the bucket and opponent tables', async () => {
+  const ATTACK = ['totalAttackPercent', 'ATTACK_PERCENT', 'Attack (bonus)', 7.5];
+  const view = (id, kind, label, measure, opponents, est, one) => ({ id, kind, label, measure, scale: 'points', opponents, base: { est, n: 1024 }, stats: [stat(...ATTACK, [[1, one], [3, one * 3], [9, one * 8]], 1)] });
+  const views = [
+    view('contested', 'bucket', 'Contested', 'win', ['a'], 0.48, 2.5),
+    view('reach', 'bucket', 'Out of reach', 'margin', ['b'], -0.4, 1.2),
+    view('opp:a', 'opponent', 'Mirror', 'win', ['a'], 0.48, 2.5),
+    view('opp:b', 'opponent', 'Wall', 'margin', ['b'], -0.4, 1.2),
+  ];
+  reply = {
+    aborted: false, label: 'PVP vs all saved opponents (3), both seats: PVP win rate', unit: 'p', scale: 'points', measure: 'win', view: 'contested', n: 512, lanes: 6, rolls: [1, 3, 9],
+    base: { est: 0.5, lo: 0.45, hi: 0.55, n: 3072 }, stats: views[0].stats, views,
+    opponents: [{ id: 'a', name: 'Mirror', winRate: 0.48, margin: 0, bucket: 'contested' }, { id: 'b', name: 'Wall', winRate: 0, margin: -0.4, bucket: 'reach' }, { id: 'c', name: 'Pushover', winRate: 1, margin: 0.9, bucket: 'beaten' }],
+  };
+  const ch = rosterStore.current;
+  rosterStore.setSheet?.(ch.activePresetId, { totalHp: 10000, totalAttack: 1000, totalAttackSpeed: 1 });
+  rosterStore.cloneOpponentFromPreset(ch.activePresetId, 'WARRIOR_TANK', 'Mirror');
+  app = mount(BuildsSheetPage, { target });
+  flushSync();
+  pick('Goal profile', 'other');
+  expect(select('Goal').options[0].textContent).toMatch(/^PVP vs all saved opponents \(1\), both seats/);
+  expect(select('Goal').value).toBe('pvp-all');
+  target.querySelector('[data-testid="stat-weights-run"]').click();
+  flushSync();
+  expect(requests[0].goal).toEqual({ target: expect.objectContaining({ kind: 'pvp', all: true, seats: 'both' }), objective: { kind: 'pvp-winrate' } });
+  await vi.waitFor(() => expect(jobsStore.list[0].status).toBe('finished'));
+  flushSync();
+
+  const buckets = [...target.querySelectorAll('[data-testid="pvp-buckets"] [data-bucket]')];
+  expect(buckets.map((b) => b.dataset.bucket)).toEqual(['contested', 'reach', 'beaten']);
+  expect(buckets[0].textContent).toContain('Mirror 48%');
+  expect(buckets[2].textContent).toContain('Pushover 100%');
+  expect([...select('Show').options].map((o) => o.textContent)).toEqual(['Contested: 1 opponent (win rate)', 'Out of reach: 1 opponent (health margin)', 'Mirror (win rate)', 'Wall (health margin)']);
+  const label = () => target.querySelector('[data-testid="chart-label"]').textContent.replace(/\s+/g, ' ');
+  const one = () => target.querySelector('[data-stat] .delta .v').textContent;
+  expect(label()).toContain('contested opponents');
+  expect(label()).toContain('wins 48.0% of these duels');
+  expect(one()).toBe('+2.50 pts');
+  pick('Show', 'reach');
+  expect(label()).toContain('ends these duels 40.0 points of health behind');
+  expect(one()).toBe('+1.20 pts');
+  expect(target.querySelector('.axis').textContent).toContain('health margin');
+  pick('Show', 'opp:b');
+  expect(label()).toContain('against Wall');
 });

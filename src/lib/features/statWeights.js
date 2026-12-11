@@ -35,6 +35,12 @@ export const STAT_WEIGHT_ALPHA = 0.05;
 
 /** A stat "flattens" at the first roll count whose worth per roll is below this share of its first clear one. */
 export const FLATTEN_SHARE = 0.6;
+/**
+ * A PVP goal's opponents are sorted by the preset's own win rate against each (both seats pooled): at or above
+ * `beaten` a stone roll has nothing to win, at or below `reach` it cannot win yet (simulation.md §Stat weights).
+ */
+export const PVP_BUCKET = Object.freeze({ beaten: 0.9, reach: 0.1 });
+export const PVP_BUCKET_LABEL = Object.freeze({ contested: 'Contested', reach: 'Out of reach', beaten: 'Already beaten' });
 
 /** The goal used when the character has none: the Drop Check default. */
 export const DEFAULT_GOAL = Object.freeze({ target: { kind: 'dummy', seconds: 60 }, objective: { kind: 'dps' } });
@@ -157,27 +163,64 @@ export function rankStats(stats) {
   return [...ranked, ...rest];
 }
 
+/** The lanes `idx` of a sample set. */
+const lanesOf = (set, idx) => ({ main: idx.map((j) => set.main[j]), side: Object.fromEntries(Object.entries(set.side).map(([k, v]) => [k, idx.map((j) => v[j])])), n: set.n });
+const mean = (lanes) => { let t = 0; let c = 0; for (const l of lanes) { for (const v of l) t += v; c += l.length; } return c ? t / c : 0; };
+
+/** The bucket a win rate falls in. */
+export const bucketOf = (p) => (p >= PVP_BUCKET.beaten ? 'beaten' : p <= PVP_BUCKET.reach ? 'reach' : 'contested');
+
+/**
+ * A PVP goal's opponents by the base build's duels: each with its pooled win rate, mean margin and bucket.
+ * @param {{matchups: Array<{opponentId: string, seat: string}>, opponents: Array<{id: string, name: string}>}} target
+ * @param {{main: number[][], side: Object, n: number}} baseSet
+ */
+export function bucketOpponents(target, baseSet) {
+  return target.opponents.map((o) => {
+    const lanes = target.matchups.map((m, j) => (m.opponentId === o.id ? j : -1)).filter((j) => j >= 0);
+    const winRate = mean(lanes.map((j) => baseSet.main[j]));
+    return { id: o.id, name: o.name || 'Opponent', winRate, margin: mean(lanes.map((j) => baseSet.side.margin?.[j] ?? [])), bucket: bucketOf(winRate), lanes };
+  });
+}
+
 /**
  * Run the measurement.
  * @param {ReturnType<typeof statWeightsRequest>} request
  * @param {{signal?: AbortSignal, onProgress?: Function, sample?: Function}} [ctx]  `sample(fighter, from, to,
- *   {signal})` draws fights from..to-1 of the goal and promises a chunk `{main, side, aborted}` (default: the
- *   objective's own sampler, in this thread). Progress: {done, total, phases} in fights.
+ *   {signal, target})` draws fights from..to-1 of the goal, or of `target` when given (a PVP goal narrowed to the
+ *   opponents still worth fighting), and promises a chunk `{main, side, aborted}` (default: the objective's own
+ *   sampler, in this thread). Progress: {done, total, phases} in fights.
  * @returns {Promise<{label: string, unit: string, scale: string, base: Object, stats: Array, n: number, lanes: number,
- *   rolls: number[], aborted: boolean}>}  cancelling returns the stats finished so far
+ *   rolls: number[], aborted: boolean, measure?: string, opponents?: Array, views?: Array, view?: string}>}
+ *   cancelling returns the stats finished so far. A PVP goal adds `opponents` (bucketOpponents, without lanes),
+ *   `views` (one table per bucket and per opponent: {id, kind, label, measure, scale, base, stats}) and `view`,
+ *   the id of the view `stats`, `scale`, `measure` and `base` repeat.
  */
 export async function runStatWeights(request, { signal, onProgress, sample } = {}) {
-  const { base, probes = [], n = STAT_WEIGHT_PRECISION.standard, seed = 1 } = request ?? {};
+  const { base, probes = [], n = STAT_WEIGHT_PRECISION.standard, seed = 1, character = null, partner = null } = request ?? {};
   if (!base) throw new Error('statWeights: base Fighter is required');
-  const { target, objective } = resolveGoal(request);
-  const draw = sample ?? ((fighter, from, to, o) => objective.sample(fighter, { seed, from, to, signal: o?.signal }));
+  const { goal, target, objective } = resolveGoal(request);
+  const own = new Map();
+  const draw = sample ?? ((fighter, from, to, o) => {
+    let obj = objective;
+    if (o?.target) {
+      const k = JSON.stringify(o.target);
+      if (!own.has(k)) own.set(k, makeObjective(goal.objective, resolveTarget(o.target, { character, partner })));
+      obj = own.get(k);
+    }
+    return obj.sample(fighter, { seed, from, to, signal: o?.signal });
+  });
   const lanes = objective.lanes ?? 1;
-  const total = n * lanes * (probes.length + 1);
+  let probeLanes = lanes;
+  let narrowed = null;
   let done = 0;
   let finished = false;
-  const report = () => onProgress?.({ done, total, phases: [{ id: 'fights', label: 'Fights', done, total, state: finished ? 'done' : 'current' }] });
-  const take = async (fighter) => {
-    const c = await draw(fighter, 0, n, { signal });
+  const report = () => {
+    const total = n * (lanes + probeLanes * probes.length);
+    onProgress?.({ done, total, phases: [{ id: 'fights', label: 'Fights', done, total, state: finished ? 'done' : 'current' }] });
+  };
+  const take = async (fighter, o = {}) => {
+    const c = await draw(fighter, 0, n, { signal, ...o });
     const set = setOf(c.main ?? [], c.side ?? {});
     done += set.n * set.main.length;
     report();
@@ -189,19 +232,65 @@ export async function runStatWeights(request, { signal, onProgress, sample } = {
     label: `${target.label}: ${objective.label}`, unit: objective.unit, scale: 'raw', base: null, stats: [], n, lanes,
     rolls: [...new Set(probes.map((p) => p.rolls))].sort((a, b) => a - b), aborted: false,
   };
+  const alpha = STAT_WEIGHT_ALPHA / Math.max(1, probes.length);
+  const complete = (byStat) => rankStats([...byStat.values()].filter((s) => s.points.length === probes.filter((q) => q.key === s.key).length));
+  const row = (byStat, p) => {
+    if (!byStat.has(p.key)) byStat.set(p.key, { key: p.key, stat: p.stat, type: p.type, label: p.label, roll: p.roll, points: [] });
+    return byStat.get(p.key).points;
+  };
   try {
     report();
     const baseSet = await take(base);
     const value = objective.estimate(baseSet).value;
     out.base = { est: value.est, lo: value.lo, hi: value.hi, n: value.n };
     out.scale = scaleOf(objective, value.est);
-    const view = { scale: out.scale, baseEst: value.est, higherIsBetter: objective.higherIsBetter };
-    const alpha = STAT_WEIGHT_ALPHA / Math.max(1, probes.length);
-    const byStat = new Map();
-    for (const p of probes) {
-      if (!byStat.has(p.key)) byStat.set(p.key, { key: p.key, stat: p.stat, type: p.type, label: p.label, roll: p.roll, points: [] });
-      byStat.get(p.key).points.push(pointOf(p.rolls, objective.contrast(await take(p.fighter), baseSet, { alpha, seed }), view));
-      out.stats = rankStats([...byStat.values()].filter((s) => s.points.length === probes.filter((q) => q.key === s.key).length));
+
+    if (target.kind === 'pvp' && baseSet.side.margin) {
+      // PVP: sort the opponents, drop the beaten ones from the probes, one table per bucket and opponent
+      const opps = bucketOpponents(target, baseSet);
+      out.opponents = opps.map(({ lanes: _l, ...o }) => o);
+      const kept = opps.filter((o) => o.bucket !== 'beaten');
+      const keptLanes = kept.flatMap((o) => o.lanes).sort((a, b) => a - b);
+      const at = new Map(keptLanes.map((j, i) => [j, i])); // full lane -> lane of the narrowed sets
+      probeLanes = keptLanes.length;
+      if (kept.length < opps.length && kept.length) narrowed = { ...target.spec, opponentIds: kept.map((o) => o.id), ...(target.spec.all ? { skip: [...(target.spec.skip ?? []), ...opps.filter((o) => o.bucket === 'beaten').map((o) => o.id)] } : {}) };
+      const baseKept = lanesOf(baseSet, keptLanes);
+      const mk = (id, kind, label, os) => {
+        const idx = os.flatMap((o) => o.lanes).map((j) => at.get(j)).sort((a, b) => a - b);
+        const measure = os.every((o) => o.bucket === 'reach') ? 'margin' : 'win';
+        const b = lanesOf(baseKept, idx);
+        const est = measure === 'margin' ? mean(b.side.margin) : mean(b.main);
+        return { id, kind, label, measure, scale: 'points', opponents: os.map((o) => o.id), base: { est, n: b.n * idx.length }, stats: [], idx, b, byStat: new Map() };
+      };
+      const views = [
+        ...['contested', 'reach'].map((k) => [k, kept.filter((o) => o.bucket === k)]).filter(([, os]) => os.length).map(([k, os]) => mk(k, 'bucket', PVP_BUCKET_LABEL[k], os)),
+        ...(kept.length > 1 ? kept.map((o) => mk(`opp:${o.id}`, 'opponent', o.name, [o])) : []),
+      ];
+      const publish = () => {
+        out.views = views.map(({ idx: _i, b: _b, byStat, ...v }) => ({ ...v, stats: complete(byStat) }));
+        const main = out.views[0];
+        if (main) Object.assign(out, { view: main.id, measure: main.measure, scale: main.scale, stats: main.stats });
+      };
+      publish();
+      report();
+      if (views.length) {
+        for (const p of probes) {
+          const set = await take(p.fighter, narrowed ? { target: narrowed } : {});
+          for (const v of views) {
+            const x = lanesOf(set, v.idx);
+            const c = v.measure === 'margin' ? objective.contrastMargin(x, v.b, { alpha }) : objective.contrast(x, v.b, { alpha, seed });
+            row(v.byStat, p).push(pointOf(p.rolls, c, { scale: 'points', baseEst: v.base.est, higherIsBetter: true }));
+          }
+          publish();
+        }
+      }
+    } else {
+      const view = { scale: out.scale, baseEst: value.est, higherIsBetter: objective.higherIsBetter };
+      const byStat = new Map();
+      for (const p of probes) {
+        row(byStat, p).push(pointOf(p.rolls, objective.contrast(await take(p.fighter), baseSet, { alpha, seed }), view));
+        out.stats = complete(byStat);
+      }
     }
     finished = true;
     report();

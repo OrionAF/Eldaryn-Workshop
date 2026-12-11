@@ -2,7 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { statWeightGoals, statWeightProfiles, defaultStatWeightProfile, RUN_GOAL_MAX, OTHER_FIGHTS } from './statWeightGoals.js';
 
 const other = (c, o = {}) => statWeightGoals(c, { ...o, profileId: OTHER_FIGHTS });
-import { newCharacter } from '../model/index.js';
+import { newCharacter, normaliseCharacter } from '../model/index.js';
+import { fixtureCharacter } from '../build/fixtures.js';
+import { cloneAsOpponent } from '../features/duel.js';
 
 const run = (id, target, objective) => ({ id, kind: 'optimise', schema: 2, target, objective });
 const character = (over = {}) => ({ ...newCharacter('Goals', 'WARRIOR'), ...over });
@@ -54,5 +56,18 @@ describe('statWeightGoals', () => {
     const g = other(c);
     expect(g.some((x) => x.id === 'run:gone')).toBe(false);
     expect(g.filter((x) => x.source === 'run')).toHaveLength(RUN_GOAL_MAX);
+  });
+
+  it('Other fights starts with every saved opponent at once, when one can duel', () => {
+    const base = fixtureCharacter('WARRIOR');
+    const c = normaliseCharacter({ ...JSON.parse(JSON.stringify(base)), opponents: [{ ...cloneAsOpponent(base, 'p1', 'WARRIOR_TANK', 'Mirror'), id: 'a' }] });
+    const g = other(c);
+    expect(g.map((x) => [x.id, x.source])).toEqual([['pvp-all', 'pvp'], ['dummy', 'default']]);
+    expect(g[0].label).toBe('PVP vs all saved opponents (1), both seats: PVP win rate');
+    expect(g[0].goal.target).toMatchObject({ kind: 'pvp', all: true, seats: 'both' });
+    // an opponent with an empty sheet cannot duel: no such goal
+    const blank = JSON.parse(JSON.stringify(c));
+    blank.opponents[0].sheet.values = {};
+    expect(other(normaliseCharacter(blank)).map((x) => x.id)).toEqual(['dummy']);
   });
 });

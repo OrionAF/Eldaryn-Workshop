@@ -15,13 +15,16 @@ export async function statWeights(request, { signal, onProgress, pool } = {}) {
   if (!request.goal?.target || !request.goal?.objective) throw new Error('statWeights: a goal is required');
   const { character = null, partner = null, seed = 1 } = request;
   const scope = poolScope(pool);
-  let fights = null;
-  const sample = (fighter, from, to, { signal: s } = {}) => {
-    if (!fights) {
-      const { goal } = resolveGoal(request);
-      fights = scope.open('objective', { target: goal.target, objective: goal.objective, character, partner });
+  // one prepared kernel per target: the goal's own, and a PVP goal narrowed to the opponents still worth fighting
+  const fights = new Map();
+  let own = null;
+  const sample = (fighter, from, to, { signal: s, target } = {}) => {
+    const key = target ? JSON.stringify(target) : '';
+    if (!fights.has(key)) {
+      own ??= resolveGoal(request).goal;
+      fights.set(key, scope.open('objective', { target: target ?? own.target, objective: own.objective, character, partner }));
     }
-    return fights.run({ fighter, seed }, from, to, { signal: s });
+    return fights.get(key).run({ fighter, seed }, from, to, { signal: s });
   };
   try {
     return await runStatWeights(request, { signal, onProgress, sample });
