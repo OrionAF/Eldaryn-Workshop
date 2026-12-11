@@ -25,7 +25,7 @@ import {
 import {
   advanceMinionRespawn, elapseMinionRespawn, resummonIfDead, expireMinionDeathWard, minionDeathWardLeft, openingSummonWindowMs, openingSwingTimerStart,
   minionSummonMeta, soulLinkHeal, killMinion, isMinionAlive, createMinion, minionSwing, minionSwingIntervalMs,
-  mitigateMinionHit, healMinionLifesteal,
+  healMinionLifesteal, minionSwingDamage, minionSwingFlag, rollMinionSwingAvoidance,
 } from '../core/minions.js';
 import { STANCE_FIELDS } from '../core/stances.js';
 import {
@@ -842,8 +842,11 @@ export function simulateFight(player, enemy, ctx, rng) {
     if (bystanders && minion && minion.alive && enemyHp <= 0
       && !events.some((ev) => ev.type === 'minion_hit' || ev.type === 'minion_crit')) {
       const next = bystanders.find((b) => b.hp > 0);
-      const sw = next ? minionSwing(minion, dtMs, lane(rng, 'minion')) : null;
-      const dmg = sw ? cutBy(mitigateMinionHit(sw.damage, next.entity.damageReduction), tickOpts.attackerOutputMult) : 0;
+      const minionLane = lane(rng, 'minion');
+      const sw = next ? minionSwing(minion, dtMs, minionLane) : null;
+      // 3.0.1: the next target's Block and Miss apply as in the tick (not seen in a raid log yet)
+      const av = sw ? rollMinionSwingAvoidance(minion, next.entity.blockChance, next.entity.missChance, lane(minionLane, 'avoid')) : null;
+      const dmg = sw ? cutBy(minionSwingDamage(sw.damage, av, next.entity.damageReduction), tickOpts.attackerOutputMult) : 0;
       if (sw && dmg < next.hp) {
         next.hp -= dmg;
         healMinionLifesteal(minion, dmg);
@@ -851,8 +854,8 @@ export function simulateFight(player, enemy, ctx, rng) {
         raidClock.carryDealt += dmg;
         if (emit) {
           events.push({
-            timestamp: ts, type: sw.isCrit ? 'minion_crit' : 'minion_hit', damage: dmg, attackerHp: hp,
-            defenderHp: next.hp, mobIndex: next.index,
+            timestamp: ts, type: sw.isCrit && !av.avoided ? 'minion_crit' : 'minion_hit', damage: dmg, attackerHp: hp,
+            defenderHp: next.hp, mobIndex: next.index, ...minionSwingFlag(av),
           });
         }
       } else if (sw) minion.timer += minionSwingIntervalMs(minion);

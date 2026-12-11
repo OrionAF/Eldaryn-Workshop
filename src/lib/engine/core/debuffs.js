@@ -22,6 +22,8 @@ export const SLOW_REDUCTION_CAP = 50;
 export const ATTACK_REDUCTION_CAP = 50;
 /** Cap on the summed WOUND regen reduction, percent (computeDebuffModifiers, min(sum, 100)). */
 export const WOUND_REDUCTION_CAP = 100;
+/** The share of a Wound's regen cut that also cuts Lifesteal and Spell Vamp in PvP (WOUND_VAMP_FACTOR, 3.0.0 L1114324). */
+export const WOUND_VAMP_FACTOR = 2 / 3;
 /** Default crit multiplier of a damage-over-time tick. */
 export const DEFAULT_DOT_CRIT_MULT = 1.5;
 
@@ -395,6 +397,19 @@ export function critDownChance(chance, state) {
   if (!state || state.length === 0) return chance;
   const red = n0(computeDebuffModifiers(state).critChanceReduction);
   return red > 0 ? Math.max(0, chance - red) : chance;
+}
+
+// port of woundVampCutPercent 3.0.0 L1141886-1141899
+/** The Lifesteal and Spell Vamp cut of a Wound, percent: its regen cut x WOUND_VAMP_FACTOR; 0 at or below 0. */
+export const woundVampCutPercent = (regenReductionPercent) => (regenReductionPercent > 0
+  ? regenReductionPercent * WOUND_VAMP_FACTOR : 0);
+
+// port of woundedLifesteal 3.0.0 L1142513-1142545
+/** Lifesteal after the Wounds in `state` (combat-pvp.md §8, 3.0.1): lifesteal x (1 - cut / 100). Unchanged with no debuffs. */
+export function woundedLifesteal(lifesteal, state) {
+  if (!state || state.length === 0 || lifesteal <= 0) return lifesteal;
+  const cut = woundVampCutPercent(computeDebuffModifiers(state).regenReductionPercent);
+  return cut > 0 ? lifesteal * (1 - cut / 100) : lifesteal;
 }
 
 // port of slowedAttackSpeed L1093904-1093938
