@@ -72,15 +72,32 @@ it('the Stat Sheet page runs stat weights on a goal as a job for the active pres
   expect(chart.querySelectorAll('.forest .bar').length).toBe(3);
 });
 
-it('offers the Drop Check goals of this realm before the training dummy', () => {
+const select = (label) => document.getElementById([...target.querySelectorAll('label')].find((l) => l.textContent.trim() === label).htmlFor);
+const pick = (label, value) => {
+  const el = select(label);
+  el.value = value;
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+  flushSync();
+};
+
+it('opens on the Drop Check profile that has goals, and Simulate all starts one job per goal', async () => {
   rosterStore.addDropGoal({ target: { kind: 'worldBoss' }, objective: { kind: 'dps' }, role: 'judge', presetIds: null });
+  rosterStore.addDropGoal({ target: { kind: 'chapter', chapter: 1, level: 1 }, objective: { kind: 'win-chance' }, role: 'judge', presetIds: null });
   app = mount(BuildsSheetPage, { target });
   flushSync();
-  const select = [...target.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'dummy'));
-  const labels = [...select.options].map((o) => o.textContent);
-  expect(labels.at(-1)).toBe('Training dummy: Damage per second');
-  expect(labels.length).toBe(2);
-  expect(labels[0]).toMatch(/World Boss/i);
+  const profile = rosterStore.current.dropCheck.profiles[0];
+  expect(select('Goal profile').value).toBe(profile.id);
+  expect([...select('Goal profile').options].map((o) => o.textContent)).toEqual([profile.name, 'Other fights']);
+  expect([...select('Goal').options]).toHaveLength(2);
+  expect(select('Goal').options[0].textContent).toMatch(/World Boss/i);
+  target.querySelector('[data-testid="stat-weights-run-all"]').click();
+  flushSync();
+  await vi.waitFor(() => expect(requests).toHaveLength(2));
+  expect(requests.map((r) => r.goal.target.kind).sort()).toEqual(['chapter', 'worldBoss']);
+  // Other fights holds the training dummy
+  pick('Goal profile', 'other');
+  expect([...select('Goal').options].map((o) => o.textContent)).toEqual([expect.stringMatching(/^Training dummy/)]);
+  expect(target.querySelector('[data-testid="stat-weights-run-all"]')).toBeNull();
 });
 
 it('shows progress while running; Cancel keeps the finished stats and offers Resume', async () => {
