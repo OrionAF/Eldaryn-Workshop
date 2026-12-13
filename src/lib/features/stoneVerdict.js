@@ -8,12 +8,13 @@
 // of those nine free, and the swap loses nothing. Values are compared as they stand, after Amplify and at the
 // Oblivion grade owned (neither is refunded by a grind). Inactive stones and base stones with no stat entered
 // get no verdict and do not count. A socketed stone counts but is never marked: the game cannot grind it.
-import { BASE_SLOTS } from '../game/gear.js';
+import { socketSlots } from '../game/gear.js';
 import { STONE_TYPES } from '../game/stones.js';
 import { stonePoolOf } from '../model/stones.js';
 import { stoneStatValue, oblivionPowerForQuality, oblivionPowerGradeMult, normalizeOblivionLevel } from '../engine/sources/stones.js';
 
-const SOCKETS = BASE_SLOTS.length; // stones.md §4: TOTAL_ENCHANT_SLOTS 9
+// stones.md §4: 9 sockets per base set, 12 in the rift
+const socketCount = (type) => socketSlots(stonePoolOf(type) === 'oblivion' ? 'oblivion' : 'set1').length;
 
 /** Stone Dust from grinding one stone (stones.md §1 getStoneDustYield): by type, an Oblivion stone 4 + (grade - 1). */
 export function stoneDustYield(stone) {
@@ -56,7 +57,7 @@ export function stoneVerdicts(stones, sets = []) {
       if (b === a || stonePoolOf(b.stone.type) !== stonePoolOf(a.stone.type) || !covers(b.worth, a.worth)) continue;
       if (!covers(a.worth, b.worth) || first(b.stone, a.stone) < 0) ahead++;
     }
-    if (ahead >= SOCKETS) out.set(a.stone.id, { kind: 'surplus', ahead, dust: stoneDustYield(a.stone) });
+    if (ahead >= socketCount(a.stone.type)) out.set(a.stone.id, { kind: 'surplus', ahead, dust: stoneDustYield(a.stone) });
   }
   return out;
 }

@@ -18,14 +18,13 @@
    */
   import { STONE_TYPES, oblivionGrade } from '../../lib/game/stones.js';
   import { slotLabel, statLabel, formatStatValue, STONE_COLOR } from './gearFormat.js';
-  import { BASE_SLOTS } from '../../lib/game/gear.js';
   import { statRollFraction, stoneRollGrade } from '../../lib/model/stones.js';
   import { stoneStatValue } from '../../lib/engine/sources/stones.js';
 
   let { stones, sets, cls = null, selectedStoneId = null, onSelect, equippedStoneId = null, typeFilter = '', sortBy = 'default', verdicts = new Map(), usage = new Map(), only = null, worth = new Map(), worthFormat = String, worthTitle = '' } = $props();
 
   const typeRank = new Map(STONE_TYPES.map((t, i) => [t.enum, i]));
-  const socketedIds = $derived(new Set(sets.flatMap((s) => BASE_SLOTS.map((slot) => s.enchantSlots[slot]).filter(Boolean))));
+  const socketedIds = $derived(new Set(sets.flatMap((s) => Object.values(s.enchantSlots).filter(Boolean))));
   const grades = $derived(new Map(stones.map((s) => [s.id, stoneRollGrade(s)])));
   const sorted = $derived(
     [...stones.filter((x) => (!typeFilter || x.type === typeFilter) && (!only || only.has(x.id)))].sort((a, b) => {
@@ -51,7 +50,7 @@
   function socketStatus(stoneId) {
     return sets
       .map((s) => {
-        const slot = BASE_SLOTS.find((x) => s.enchantSlots[x] === stoneId);
+        const slot = Object.keys(s.enchantSlots).find((x) => s.enchantSlots[x] === stoneId);
         return `${s.label}: ${slot ? slotLabel(cls, slot) : 'No'}`;
       })
       .join(' | ');

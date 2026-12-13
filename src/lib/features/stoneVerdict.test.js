@@ -55,11 +55,11 @@ describe('stoneVerdicts', () => {
 
   it('Oblivion stones also compare on grade and on Power from quality', () => {
     const ob = (id, over) => stone(id, { PVP_ATTACK: 10, PVP_DEFENSE: 10 }, { type: 'OBLIVION', oblivionLevel: 3, quality: 50, ...over });
-    const nine = Array.from({ length: 9 }, (_, i) => ob(`o${i}`));
-    expect([...stoneVerdicts([...nine, ob('hi', { oblivionLevel: 4 })]).keys()]).toEqual(['o8']);
-    expect([...stoneVerdicts([...nine, ob('q', { quality: 90 })]).keys()]).toEqual(['o8']);
+    const nine = Array.from({ length: 12 }, (_, i) => ob(`o${String(i).padStart(2, '0')}`)); // the rift has 12 sockets (stones.md §4)
+    expect([...stoneVerdicts([...nine, ob('hi', { oblivionLevel: 4 })]).keys()]).toEqual(['o11']);
+    expect([...stoneVerdicts([...nine, ob('q', { quality: 90 })]).keys()]).toEqual(['o11']);
     const v = stoneVerdicts([...nine, ob('lo', { oblivionLevel: 2 })]);
-    expect(v.get('lo')).toEqual({ kind: 'surplus', ahead: 9, dust: 5 });
+    expect(v.get('lo')).toEqual({ kind: 'surplus', ahead: 12, dust: 5 });
   });
 });
 

@@ -7,7 +7,7 @@
 //   mergeByEngine(space, arms)   one arm per engineKey, the one with the fewest changes kept
 //   writesOf(space, B, X)        the changes grouped as Apply review shows them (A.11)
 import { metricKey } from '../engine/metrics.js';
-import { BASE_SLOTS, slotDisplayName } from '../game/gear.js';
+import { socketSlots, slotDisplayName } from '../game/gear.js';
 import { stoneBlock, stoneLine, stoneText } from '../build/statText.js';
 import { stonePool, stoneSlots } from './stoneAssignments.js';
 import { preparePveFighter } from '../engine/pve/fight.js';
@@ -160,7 +160,7 @@ export function changesOf(space, B0, X0, { bundles = true } = {}) {
   for (const setKey of stoneSets) {
     const from = stoneSlots(character, B, setKey);
     const to = stoneSlots(character, X, setKey);
-    const changed = BASE_SLOTS.filter((slot) => (from[slot] ?? null) !== (to[slot] ?? null));
+    const changed = socketSlots(setKey).filter((slot) => (from[slot] ?? null) !== (to[slot] ?? null));
     if (!changed.length) continue;
     const stones = new Map(stonePool(character, setKey).map((s) => [s.id, s]));
     const label = (slots) => changed.map((slot) => {
