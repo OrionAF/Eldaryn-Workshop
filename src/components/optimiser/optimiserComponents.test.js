@@ -264,6 +264,14 @@ it('edits explicit Ichor capacity and explains saved capacity and unknown Awaken
   expect(mounted.q('[data-testid="awakening-cost-warning"]').textContent).toMatch(/gem price.*unknown/);
 });
 
+it('shows the Ichor earned in the game as what a blank capacity stands for', () => {
+  mounted = setup(SpaceGroups, { space: { ...SPACE_DEFAULTS }, boardIchorBudget: null, ichorEarned: 1500 });
+  const input = mounted.q('[data-testid="board-budget"] input');
+  expect(input.value).toBe('');
+  expect(input.placeholder).toBe('1.500');
+  expect(mounted.q('[data-testid="board-budget-note"]').textContent).toMatch(/Blank uses the 1\.500 Ichor your last game profile says you have earned/);
+});
+
 it('keeps board/Awakening cost notes when viewing saved results and Apply review', () => {
   const result = richResult();
   result.rows[0].changes[0].costNote = 'Path reset: gem price unknown; check in-game.';

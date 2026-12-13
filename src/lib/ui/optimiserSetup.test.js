@@ -93,6 +93,13 @@ describe('request and signature', () => {
     expect(Object.keys(req.space).sort()).toEqual(Object.keys(SPACE_DEFAULTS).sort());
     for (const k of ['maxMs', 'finalMs', 'maxEvals', 'maxPasses', 'budget']) expect(req).not.toHaveProperty(k);
   });
+  it('a blank Ichor capacity goes out as the Ichor the game profile says is earned; a typed one wins', () => {
+    const s = { ...defaultSetup('quick'), presetId: 'p1' };
+    expect(requestOf(s, character()).boardIchorBudget).toBeNull();
+    const earned = character((raw) => { raw.transcendence = { ...raw.transcendence, ichorEarned: 150 }; });
+    expect(requestOf(s, earned).boardIchorBudget).toBe(150);
+    expect(requestOf({ ...s, boardIchorBudget: 90 }, earned).boardIchorBudget).toBe(90);
+  });
   it('a time limit goes out as the effort object with budgetMs; no limit keeps the plain level', () => {
     const s = { ...defaultSetup('quick'), presetId: 'p1', timeLimit: 30 };
     expect(requestOf(s, character()).effort).toEqual({ level: 'quick', budgetMs: 30000 });
