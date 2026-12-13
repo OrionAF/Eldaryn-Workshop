@@ -7,7 +7,7 @@ import { stoneSlots } from './stoneAssignments.js';
 import { allocationOf } from './boardAllocation.js';
 import { awakeningOf } from './awakeningChoices.js';
 import { relicLevel } from './relicProgression.js';
-import { BASE_SLOTS, slotDisplayName } from '../game/gear.js';
+import { socketSlots, slotDisplayName } from '../game/gear.js';
 
 const sameSet = (a = [], b = []) => a.length === b.length && a.every((x) => b.includes(x));
 const FIELD = { equipmentSet: 'equipmentSet', spec: 'talentSet', pet: 'petId', mount: 'mountId', utility: 'utilitySigilSpecies', ancient: 'ancientSigilSpecies' };
@@ -60,8 +60,8 @@ export function appliedChanges(character, presetId, row) {
       const now = stoneSlots(character, L, setKey), want = X.stoneAssignment.slots;
       const same = (slot) => slot != null && (now[slot] ?? null) === (want[slot] ?? null);
       // a listed stone names its slot the way the list shows it
-      const stones = (c.toStones ?? []).map((s) => same(BASE_SLOTS.find((slot) => slotDisplayName(slot) === s.slot)));
-      out[c.id] = { done: BASE_SLOTS.every(same), stones };
+      const stones = (c.toStones ?? []).map((s) => same(socketSlots(setKey).find((slot) => slotDisplayName(slot) === s.slot)));
+      out[c.id] = { done: socketSlots(setKey).every(same), stones };
       continue;
     }
     let done = false;

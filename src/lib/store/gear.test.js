@@ -103,7 +103,10 @@ describe('stone store', () => {
     expect(rosterStore.socketStone('oblivion', 'HEAD', a)).toBe(false); // base stone in the Oblivion set
     expect(rosterStore.socketStone('set1', 'HEAD', o)).toBe(false); // Oblivion stone in a base set
     expect(rosterStore.socketStone('oblivion', 'HEAD', o)).toBe(true);
-    expect(rosterStore.socketStone('set1', 'BELT', a)).toBe(false); // sockets exist on the 9 base slots only
+    expect(rosterStore.socketStone('set1', 'BELT', a)).toBe(false); // a base set has no rift slots
+    expect(rosterStore.socketStone('oblivion', 'RIFT_CORE', o)).toBe(true); // the rift sockets all twelve slots
+    expect(rosterStore.current.equipment.oblivion.enchantSlots).toMatchObject({ HEAD: null, RIFT_CORE: o });
+    expect(rosterStore.unsocketStone('oblivion', 'RIFT_CORE')).toBe(true);
   });
 
   it('removing a stone clears every socket that held it', () => {

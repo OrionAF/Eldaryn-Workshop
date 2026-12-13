@@ -1,7 +1,7 @@
 // model/equipment.js (B1): the three equipment sets (set1, set2, oblivion) and their stone sockets.
 // Persisted character field: equipment. Shape: rebuild-plan §3 Equip/Item.
 //
-//   Equip = { items: Record<Slot, Item|null>, enchantSlots: Record<BaseSlot, stoneId|null> }
+//   Equip = { items: Record<Slot, Item|null>, enchantSlots: Record<Slot, stoneId|null> }  (one socket per slot of the realm)
 //   Item  = { rarity: RarityId|null, itemType: ItemType|null, itemLevel: int|null, quality: 1..100|null,
 //             primaryStats: {attack, hp}, secondaryStats: [{type, value}], conduit: {type, value}|null }
 //
@@ -192,14 +192,14 @@ export function emptyEquip(realm = 'base') {
   const items = {};
   for (const slot of slotsForRealm(realm)) items[slot] = null;
   const enchantSlots = {};
-  for (const slot of BASE_SLOTS) enchantSlots[slot] = null;
+  for (const slot of slotsForRealm(realm)) enchantSlots[slot] = null;
   return { items, enchantSlots };
 }
 
 function normaliseEquip(raw, realm, cls, report) {
   const out = emptyEquip(realm);
   for (const slot of Object.keys(out.items)) out.items[slot] = normaliseItem(raw?.items?.[slot], { cls, realm, report, slot });
-  for (const slot of BASE_SLOTS) {
+  for (const slot of Object.keys(out.enchantSlots)) {
     const id = raw?.enchantSlots?.[slot];
     out.enchantSlots[slot] = typeof id === 'string' && id ? id : null;
   }
@@ -280,7 +280,7 @@ export function reconcileEquipment(character) {
     const stones = (key === 'oblivion' ? character.oblivionEnchantStones : character.enchantStones) ?? [];
     const pool = new Set(stones.map((s) => s.id));
     const used = new Set();
-    for (const slot of BASE_SLOTS) {
+    for (const slot of Object.keys(set.enchantSlots)) {
       const id = set.enchantSlots[slot];
       if (id == null) continue;
       if (!pool.has(id) || used.has(id)) set.enchantSlots[slot] = null;

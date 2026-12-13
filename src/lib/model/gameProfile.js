@@ -73,7 +73,7 @@ export function mapItem(raw) {
 function mapEquip(items, sockets, slots) {
   const out = { items: {}, enchantSlots: {} };
   for (const slot of slots) out.items[slot] = mapItem(items?.[slot]);
-  for (const slot of BASE_SLOTS) out.enchantSlots[slot] = str(sockets?.[slot]);
+  for (const slot of slots) out.enchantSlots[slot] = str(sockets?.[slot]);
   return out;
 }
 

@@ -18,7 +18,7 @@
   import { rosterStore } from '../../lib/rosterStore.svelte.js';
   import { EQUIP_SETS } from '../../lib/model/equipment.js';
   import { dropAscension } from '../../lib/model/drop.js';
-  import { BASE_SLOTS, slotsForRealm } from '../../lib/game/gear.js';
+  import { slotsForRealm, socketSlots } from '../../lib/game/gear.js';
   import { STONE_TYPES } from '../../lib/game/stones.js';
   import Tabs from '../ui/Tabs.svelte';
   import Panel from '../ui/Panel.svelte';
@@ -155,15 +155,15 @@
   /** Slot -> colour of the stone socketed there in the selected set (dot on the silhouette). */
   const stoneColors = $derived.by(() => {
     const out = {};
-    for (const s of BASE_SLOTS) {
+    for (const s of socketSlots(setKey)) {
       const stone = pool?.find((x) => x.id === equip?.enchantSlots[s]);
       out[s] = stone ? STONE_COLOR[stone.type]?.color : null;
     }
     return out;
   });
-  const equippedStoneId = $derived(BASE_SLOTS.includes(slot) ? (equip?.enchantSlots[slot] ?? null) : null);
+  const equippedStoneId = $derived(socketSlots(setKey).includes(slot) ? (equip?.enchantSlots[slot] ?? null) : null);
   const equippedStone = $derived(pool.find((s) => s.id === equippedStoneId) ?? null);
-  const socketable = $derived(BASE_SLOTS.includes(slot));
+  const socketable = $derived(socketSlots(setKey).includes(slot));
   const typeName = (t) => STONE_TYPES.find((x) => x.enum === t)?.name ?? t;
   const typeOptions = $derived([
     { value: '', label: 'All types' },
