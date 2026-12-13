@@ -21,7 +21,7 @@
   import { FASTEST_CLEAR_TRIES } from '../../lib/search/objectives.js';
   import { GUARD_TARGET } from '../../lib/model/dropCheck.js';
   import { OBJECTIVE_LABEL } from '../../lib/ui/optimiserView.js';
-  import { dropObjectiveKinds, resolveDropGoal, NEW_GOAL } from '../../lib/ui/dropGoals.js';
+  import { dropObjectiveKinds, resolveDropGoal, goalInRealm, NEW_GOAL } from '../../lib/ui/dropGoals.js';
 
   let { resolved = [], character, characters = [], realm = 'base', max = 8, onadd, onupdate, onremove } = $props();
 
@@ -82,14 +82,14 @@
     const names = presets.filter((p) => r.presetIds.includes(p.id)).map((p) => p.name);
     return names.length ? `Only ${names.join(', ')}` : '';
   };
-  const realmNote = (r) => (!r.ok ? r.error : r.realm !== realm ? (r.realm === 'oblivion' ? 'Judges Oblivion drops only' : 'Judges base-realm drops only') : '');
+  const realmNote = (r) => (!r.ok ? r.error : !goalInRealm(r, realm) ? (r.realm === 'oblivion' ? 'Judges Oblivion drops only' : 'Judges base-realm drops only') : '');
 </script>
 
 <div class="goals" data-testid="drop-goals">
   {#if resolved.length}
     <ul class="list" aria-label="Goals">
       {#each resolved as r (r.goal.id)}
-        <li class:off={!r.ok || r.realm !== realm} data-goal={r.goal.id} data-role={r.role}>
+        <li class:off={!r.ok || !goalInRealm(r, realm)} data-goal={r.goal.id} data-role={r.role}>
           <div class="txt">
             <span class="lbl">{#if r.role === 'guard'}<span class="role">{roleOf(r)}</span>{/if}{r.label}</span>
             {#if presetNote(r)}<span class="note">{presetNote(r)}</span>{/if}

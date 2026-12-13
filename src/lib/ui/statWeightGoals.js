@@ -10,7 +10,7 @@ import { activeDropProfile, normaliseDropGoal } from '../model/dropCheck.js';
 export const OTHER_FIGHTS = 'other';
 import { DROP_OBJECTIVE_KINDS } from '../features/swap.js';
 import { DEFAULT_GOAL } from '../features/statWeights.js';
-import { resolveDropGoal, resolveDropGoals, goalsForRealm, goalJudgesPreset } from './dropGoals.js';
+import { resolveDropGoal, resolveDropGoals, goalsForRealm, goalInRealm, goalJudgesPreset } from './dropGoals.js';
 
 /** Saved results looked at, newest first, and the most goals taken from them. */
 const RUNS_SCANNED = 60;
@@ -45,7 +45,7 @@ export function statWeightGoals(character, { characters = [], realm = 'base', pr
   const out = [];
   const seen = new Set();
   const add = (r, source) => {
-    if (!r.ok || r.realm !== realm || seen.has(r.label)) return;
+    if (!r.ok || !goalInRealm(r, realm) || seen.has(r.label)) return;
     seen.add(r.label);
     out.push({ id: r.goal.id, label: r.label, source, goal: { target: r.goal.target, objective: r.goal.objective }, partner: r.partner });
   };
