@@ -158,6 +158,7 @@
     font: inherit;
     text-align: right;
   }
+  input::placeholder { color: var(--text-muted); opacity: 1; }
   input:focus-visible { outline: none; }
   .input:has(input:focus-visible) { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-offset); }
   .unit { color: var(--text-muted); font-family: var(--font-ui); font-size: var(--fs-12); }
