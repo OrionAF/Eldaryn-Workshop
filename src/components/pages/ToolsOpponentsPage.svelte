@@ -12,6 +12,8 @@
   import { SPECS, classLabel } from '../../lib/game/classes.js';
   import { MAX_OPPONENTS } from '../../lib/model/opponents.js';
   import { opponentFighter, missingStats } from '../../lib/features/duel.js';
+  import { deleteAllOpponentsWithUndo } from '../../lib/deleteUndo.js';
+  import ConfirmButton from '../ConfirmButton.svelte';
   import Panel from '../ui/Panel.svelte';
   import Select from '../ui/Select.svelte';
   import Button from '../ui/Button.svelte';
@@ -78,6 +80,9 @@
     if (id) pick(id);
     else setStatus(`At most ${MAX_OPPONENTS} saved opponents.`);
   }
+  function removeAll() {
+    if (deleteAllOpponentsWithUndo()) pick(null);
+  }
   function clone() {
     const id = rosterStore.cloneOpponentFromPreset(clonePreset, cloneSpec);
     if (id) {
@@ -113,6 +118,10 @@
               </li>
             {/each}
           </ul>
+          <div class="clear">
+            <ConfirmButton size="small" variant="ghost" label="Remove all" confirmLabel="Confirm remove all"
+              prompt={`Remove all ${character.opponents.length} saved opponents?`} onConfirm={removeAll} />
+          </div>
         {:else if allRows.length}
           <EmptyState title="No opponent matches" text="Clear the filter to see all saved opponents." />
         {:else}
@@ -221,4 +230,5 @@
   .state { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--text-muted); font-size: var(--fs-12); }
   .state.warn { color: var(--verdict-warn, var(--text-soft)); }
   .note { margin: 0; font-size: var(--fs-13); color: var(--text-soft); }
+  .clear { display: flex; justify-content: flex-end; margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--line-hairline); }
 </style>
