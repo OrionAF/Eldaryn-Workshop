@@ -184,6 +184,8 @@ function verdictOf(objective, x, y, o, alpha, final) {
     // only where it can still matter: the comparison is open (a race reads it) or stopped on it
     ...(verdict === 'unresolved' || verdict === 'futile' ? { futile } : {}),
     ...(c.winRate ? { winRate: c.winRate } : {}),
+    // a margin between builds that won no fight (pure progress): readers that size an effect need to know
+    ...(c.deltaKind === 'progress' ? { deltaKind: 'progress', ref: c.ref } : {}),
   };
 }
 

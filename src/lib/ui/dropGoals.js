@@ -45,7 +45,7 @@ export function resolveDropGoal(goal, character, characters = []) {
   const partner = target?.kind === 'celestial' ? rosterPartnerFor(target, characters) : null;
   try {
     const { target: t, objective } = goalObjective(fixed, { character, partner });
-    return { goal: fixed, ok: true, error: '', realm: t.realm ?? 'base', label: `${t.label}: ${objective.label}`, partner, damageOnly: goalIsDamageOnly(t, objective), ...scope };
+    return { goal: fixed, ok: true, error: '', realm: t.realm ?? null, label: `${t.label}: ${objective.label}`, partner, damageOnly: goalIsDamageOnly(t, objective), ...scope };
   } catch (e) {
     const label = `${TARGET_KIND_LABEL[target?.kind] ?? target?.kind ?? 'Goal'}: ${OBJECTIVE_LABEL[goal.objective?.kind] ?? goal.objective?.kind ?? ''}`;
     return { goal: fixed, ok: false, error: e?.message ?? String(e), realm: null, label, partner: null, ...scope };
@@ -55,8 +55,14 @@ export function resolveDropGoal(goal, character, characters = []) {
 /** Every goal of a list, resolved (resolveDropGoal). */
 export const resolveDropGoals = (goals, character, characters = []) => (goals ?? []).map((g) => resolveDropGoal(g, character, characters));
 
-/** The resolved goals a drop in `realm` is judged by: the ones that run, in that realm. */
-export const goalsForRealm = (resolved, realm) => resolved.filter((r) => r.ok && r.realm === realm);
+/**
+ * The resolved goals a drop in `realm` is judged by: the ones that run, in that realm. A target with no realm
+ * of its own (`realm: null`: the dummy, World Boss, dungeons, PVP...) is fought by whichever hero is active
+ * (pve-content.md §9), so it judges the drops of both realms, each with that realm's Fighter. Only a target
+ * that fixes its realm (an Oblivion floor; Celestial and Crusade, base) is limited to that realm's drops.
+ */
+export const goalInRealm = (r, realm) => r.realm == null || r.realm === realm;
+export const goalsForRealm = (resolved, realm) => resolved.filter((r) => r.ok && goalInRealm(r, realm));
 
 /** The request's `goals` (plain JSON; a Celestial roster partner rides along, the worker never sees the roster). */
 export function requestGoals(resolved) {

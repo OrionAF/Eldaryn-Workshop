@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import * as swap from './swap.js';
 import {
   itemRawDelta, autoAttackDps, prepareSwap, groupBySet, runSwapMetrics,
-  metricSignal, verdictFor, aggregateVerdict, aggregateCaveat, statDeltas, secondaryKey, NEUTRAL_PCT,
+  metricSignal, signalZone, verdictFor, aggregateVerdict, aggregateCaveat, statDeltas, secondaryKey, NEUTRAL_PCT,
   applyFamily, goalObjective, goalIsDamageOnly, goalEffort, DROP_OBJECTIVE_KINDS, DROP_PRECISION,
 } from './swap.js';
 import { fixtureCharacter } from '../build/fixtures.js';
@@ -248,6 +248,28 @@ describe('runSwapMetrics', () => {
     expect(results[0].goals[0].delta).toMatchObject({ delta: 0, lo: 0, hi: 0 });
   });
 
+  it('a step neither build can clear is judged on how far the fights get, sized against that progress', async () => {
+    // a step this 1000-attack fighter never clears but does damage on: the win chance is 0 with and without the drop
+    const wall = { id: 'wall', target: { kind: 'chapter', chapter: 6, level: 5 }, objective: { kind: 'win-chance' } };
+    const run = async (after) => {
+      const { results } = await runSwapMetrics([{ presetId: 'p1', before: plain(1000), after: plain(after) }], { goals: [wall], precision: 'quick', seed: 5 });
+      return results[0];
+    };
+    const up = await run(1100);
+    const d = up.goals[0].delta;
+    expect(up.goals[0].before.mean).toBe(0);
+    expect(up.goals[0].after.mean).toBe(0);
+    expect(d).toMatchObject({ basis: 'margin', progress: true, verdict: 'better' });
+    // 10 % more attack moves progress by far less than the comparator's own 10-point progress zone...
+    expect(d.delta).toBeGreaterThan(0);
+    expect(d.delta).toBeLessThan(0.1);
+    // ...so the zone Drop Check reads it against is 1 % of the build's own progress (Quick), and it counts
+    expect(d.zone).toBeLessThan(d.delta);
+    expect(verdictFor({ closed: { pct: null } }, up).verdict).toBe('upgrade');
+    expect(verdictFor({ closed: { pct: null } }, await run(900)).verdict).toBe('downgrade');
+    expect(verdictFor({ closed: { pct: null } }, await run(1000)).verdict).toBe('sidegrade');
+  });
+
   it('runs a clear-chance goal next to the dummy and shares one "before" across items with a baseKey', async () => {
     let calls = 0;
     const sampleFor = (goal) => {
@@ -318,6 +340,14 @@ describe('verdict', () => {
   });
   const goal = (goalId, delta, damageOnly = false) => ({ goalId, label: goalId, damageOnly, before: { mean: 1 }, after: { mean: 1 }, delta });
   const res = (...goals) => ({ goals });
+
+  it('signalZone: the comparator zone, except for pure progress, which is sized against the build\'s progress', () => {
+    expect(signalZone({ zone: 0.02, ref: 0.4 }, 'thorough')).toBe(0.02);
+    expect(signalZone({ zone: 0.05, deltaKind: 'progress', ref: 0.4 }, 'thorough')).toBeCloseTo(0.001, 10);
+    expect(signalZone({ zone: 0.1, deltaKind: 'progress', ref: 0.4 }, 'quick')).toBeCloseTo(0.004, 10);
+    expect(signalZone({ zone: 0.07, deltaKind: 'progress', ref: 0 }, 'standard')).toBe(0.07); // no progress at all: nothing to size against
+    expect(signalZone(null)).toBeUndefined();
+  });
 
   it('metricSignal: better and worse need to clear the zone, equivalent is flat, unresolved is unknown', () => {
     expect(metricSignal(ci(5, 1, 9))).toBe('up');

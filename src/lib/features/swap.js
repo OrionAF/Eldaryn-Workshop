@@ -328,6 +328,20 @@ export function goalEffort(objective, precision = 'standard', maxN = null, first
 }
 
 /**
+ * The zone Drop Check reads an effect against (`metricSignal`: a resolved effect smaller than it is flat).
+ * It is the comparator's own zone, except for a win-rate goal decided on pure progress (neither build won a
+ * fight): there the comparator's δ_progress is the gap the rate's fights can settle by themselves, 5 to 10
+ * points of the step's HP (simulation.md §Win rate), not a size below which a change stops mattering. One
+ * item moves progress by about a point, so every drop on a floor the build cannot clear yet read as a
+ * sidegrade. A progress contrast that resolved is sized like a relative goal: the precision's `rel` of the
+ * build's own progress.
+ */
+export function signalZone(c, precision = 'standard') {
+  if (c?.deltaKind === 'progress' && Number.isFinite(c.ref) && c.ref > 0) return precisionOf(precision).rel * c.ref;
+  return c?.zone;
+}
+
+/**
  * The unit a contrast is shown in: its basis decides (a win-rate goal decided on the HP margin is still in
  * points; Fastest clear falls back to the clear rate when neither build reaches the quantile).
  */
@@ -477,7 +491,8 @@ export async function runSwapMetrics(items, o = {}, { signal, onProgress, sample
           after: briefOf(g.objective, sliceSet(after, n)),
           delta: {
             delta: c.delta, lo: c.lo, hi: c.hi, n, significant: c.significant, verdict: c.verdict, pct: c.pct,
-            zone: c.zone, p: c.p, sd: c.sd, nNeeded: c.nNeeded, method: c.method, basis: c.basis ?? null,
+            zone: signalZone(c, precision), p: c.p, sd: c.sd, nNeeded: c.nNeeded, method: c.method, basis: c.basis ?? null,
+            ...(c.deltaKind === 'progress' ? { progress: true } : {}),
             higherIsBetter: c.higherIsBetter, alphaAdj: c.alphaAdj, looks: c.looks,
             nLooks: looksFor(g.objective, { ...effort, alpha }).length, maxN: effort.maxN, seed,
           },
