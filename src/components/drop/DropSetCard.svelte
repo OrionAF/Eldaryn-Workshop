@@ -46,8 +46,11 @@
     }
     return { text: fmtContrast(m.unit, m.m.delta), ci: fmtContrastCi(m.unit, m.m.delta) };
   }
-  /** A win-rate goal whose rates tied is decided on the HP margin: say so next to the figure. */
-  const basisNote = (m) => (m.m.delta.basis === 'margin' ? ' · decided on HP left' : '');
+  /**
+   * A win-rate goal whose rates tied is decided on the margin: say so next to the figure. With no fight won
+   * on either side the margin is how far the fights got (the share of the enemy's HP dealt).
+   */
+  const basisNote = (m) => (m.m.delta.basis !== 'margin' ? '' : m.m.delta.progress ? ' · no fight won: decided on how far the fights got' : ' · decided on HP left');
   /** Plain-words verdict of one metric; a close call names the fights it stopped at. */
   const verdictLine = (c) =>
     c.verdict === 'better' ? 'Clearly better' : c.verdict === 'worse' ? 'Clearly worse' : c.verdict === 'equivalent' ? 'About the same' : `Too close to call after ${fmtCount(c.n)} fights`;
