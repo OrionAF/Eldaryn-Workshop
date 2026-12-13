@@ -129,6 +129,7 @@ function fixture() {
       extraSlotsPurchased: 1,
     },
     awakeningState: { path: 'RADIANT', level: 9 },
+    mythicIchorEarned: 150,
     transcendencePresets: [
       { id: 'default', name: 'DEFAULT', allocatedNodeIds: ['n_0,-1'] },
       { id: 'tp2', name: 'Second', allocatedNodeIds: ['n_0,-1', 'n_0,-2'] },
@@ -361,6 +362,7 @@ describe('gameProfileToCharacter', () => {
       ['tp2', 'Second', ['n_0,-1', 'n_0,-2']],
     ]);
     expect(c.transcendence.activePresetId).toBe('tp2');
+    expect(c.transcendence.ichorEarned).toBe(150); // mythicIchorEarned: the capacity every board can spend
     expect(c.presets[0].transcendencePresetId).toBe('tp2');
   });
 

@@ -86,6 +86,8 @@ export function mergeProfileIntoCharacter(existing, incoming, { report } = {}) {
     merged[key] = KEPT_ON_UPDATE.includes(key) ? clone(existing[key]) : clone(incoming[key]);
   }
   for (const key of KEPT_ON_UPDATE) if (!(key in merged)) merged[key] = clone(existing[key]);
+  // a profile that does not say how much Ichor is earned (an older capture) keeps the figure already known
+  if (merged.transcendence && merged.transcendence.ichorEarned == null) merged.transcendence.ichorEarned = existing.transcendence?.ichorEarned ?? null;
 
   const { presets, activePresetId, liveId, dropped } = mergePresets(existing, incoming);
   merged.presets = presets;

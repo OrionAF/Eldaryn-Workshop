@@ -23,6 +23,7 @@
     min = null,
     max = null,
     nullable = false,
+    placeholder = null, // a number shown greyed while the field is empty (what a blank field stands for)
     error = '',
     disabled = false,
     hideLabel = false, // the label stays for assistive tech and tests, visually hidden (a column header names it)
@@ -79,6 +80,7 @@
         autocomplete="off"
         {disabled}
         value={shown}
+        placeholder={placeholder == null ? undefined : fmt(placeholder)}
         aria-invalid={shownError ? 'true' : undefined}
         aria-describedby={describedBy}
         oninput={(e) => (draft = e.currentTarget.value)}

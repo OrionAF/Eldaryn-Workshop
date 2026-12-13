@@ -387,7 +387,8 @@ function mapTranscendence(profile) {
   if (presets.length === 0 && Array.isArray(profile.transcendence?.allocatedNodeIds)) {
     presets = [{ id: 'default', name: 'Default', allocatedNodeIds: profile.transcendence.allocatedNodeIds.filter((x) => typeof x === 'string') }];
   }
-  return { presets, activePresetId: str(profile.activeTranscendencePresetId) };
+  // `mythicIchorEarned` is the capacity every board can spend (transcendence.md §1); a Rankings profile has none
+  return { presets, activePresetId: str(profile.activeTranscendencePresetId), ichorEarned: profile.mythicIchorEarned };
 }
 
 // --- skills, fortress ---

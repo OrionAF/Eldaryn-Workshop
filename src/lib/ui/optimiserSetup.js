@@ -236,7 +236,8 @@ export function requestOf(setup, character, characters = []) {
     objective: JSON.parse(JSON.stringify(setup.objective)),
     space: { ...setup.space },
     relicBudget: normaliseRelicBudget(setup.relicBudget),
-    boardIchorBudget: normaliseIchorBudget(setup.boardIchorBudget),
+    // blank: the Ichor the game says the character has earned, when a profile brought it (else each board's own spend)
+    boardIchorBudget: normaliseIchorBudget(setup.boardIchorBudget) ?? normaliseIchorBudget(character?.transcendence?.ichorEarned),
     ...(setup.powerFloor != null ? { powerFloor: setup.powerFloor } : {}),
     effort: timeLimitOf(setup.timeLimit) ? { level: setup.effort, budgetMs: setup.timeLimit * 1000 } : setup.effort,
     seed: setup.seed,

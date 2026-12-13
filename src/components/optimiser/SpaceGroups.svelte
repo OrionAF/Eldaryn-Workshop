@@ -12,8 +12,9 @@
   import NumberField from '../ui/NumberField.svelte';
   import { MEDAL_TIERS, normaliseRelicBudget } from '../../lib/search/relicProgression.js';
   import { normaliseIchorBudget } from '../../lib/search/boardAllocation.js';
+  import { formatFlat } from '../../lib/format.js';
 
-  let { space = $bindable(), relicCap = 0, relicBudget = $bindable(normaliseRelicBudget(null)), boardIchorBudget = $bindable(null) } = $props();
+  let { space = $bindable(), relicCap = 0, relicBudget = $bindable(normaliseRelicBudget(null)), boardIchorBudget = $bindable(null), ichorEarned = null } = $props();
 
   const flip = (key) => (space = { ...space, [key]: !space[key] });
   const groupOn = (g) => g.items.every(([k]) => space[k]);
@@ -48,9 +49,9 @@
   {/each}
   {#if space.boardAllocation}
     <div class="group" data-testid="board-budget">
-      <NumberField label="Total Ichor capacity per board" value={boardIchorBudget} min={0} max={Number.MAX_SAFE_INTEGER} flat nullable
+      <NumberField label="Total Ichor capacity per board" value={boardIchorBudget} placeholder={ichorEarned} min={0} max={Number.MAX_SAFE_INTEGER} flat nullable
         onchange={(value) => (boardIchorBudget = normaliseIchorBudget(value == null ? null : Math.floor(value)))} />
-      <p class="note">Leave blank to reuse each saved board's current Ichor allocation. Enter your total earned capacity to allow more. Boards share capacity, not spending. Equipped Ancient nodes stay allocated. No new board is purchased; any live reset charge is unknown.</p>
+      <p class="note" data-testid="board-budget-note">{#if ichorEarned != null}Blank uses the <span class="num">{formatFlat(ichorEarned)}</span> Ichor your last game profile says you have earned. Enter another total to override it.{:else}Leave blank to reuse each saved board's current Ichor allocation. Enter your total earned capacity to allow more.{/if} Boards share capacity, not spending. Equipped Ancient nodes stay allocated. No new board is purchased; any live reset charge is unknown.</p>
     </div>
   {/if}
   {#if space.awakening}
