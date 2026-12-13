@@ -3,7 +3,7 @@ import { it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { rosterStore } from './rosterStore.svelte.js';
 import { notifications, runAction, resetNotifications } from './notify.svelte.js';
 import { MAX_PRESETS } from './model/presets.js';
-import { deletePresetWithUndo, deleteOpponentWithUndo } from './deleteUndo.js';
+import { deletePresetWithUndo, deleteOpponentWithUndo, deleteAllOpponentsWithUndo } from './deleteUndo.js';
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -88,4 +88,19 @@ it('two opponent deletes: Undo on the first toast warns and does not restore the
   expect(rosterStore.current.opponents).toHaveLength(0);
   expect(onRestored).not.toHaveBeenCalled();
   expect(lastToast()).toMatchObject({ kind: 'warn', message: 'Can no longer undo deleting Wall.' });
+});
+
+it('removing all opponents shows one Undo toast; Undo restores them, and a second Undo says it cannot', () => {
+  expect(deleteAllOpponentsWithUndo()).toBe(0); // nothing to remove, no toast
+  const ids = [rosterStore.addOpponent('WARRIOR_TANK', 'Wall'), rosterStore.addOpponent('MYSTIC_MAGE', 'Mage')];
+  resetNotifications();
+  const onRestored = vi.fn();
+  expect(deleteAllOpponentsWithUndo(onRestored)).toBe(2);
+  expect(rosterStore.current.opponents).toHaveLength(0);
+  const toast = lastToast();
+  expect(toast).toMatchObject({ message: 'Removed 2 opponents', action: { label: 'Undo' } });
+  runAction(toast.id);
+  expect(rosterStore.current.opponents.map((o) => o.id)).toEqual(ids);
+  expect(onRestored).toHaveBeenCalledTimes(1);
+  expect(lastToast().message).toBe('Restored 2 opponents');
 });

@@ -194,3 +194,17 @@ describe('order, filter and remembered selection', () => {
     expect(view.q('.row.is-sel .name').textContent).toBe('Amy');
   });
 });
+
+it('Remove all asks once, then empties the library; with no opponents there is no such button', () => {
+  expect(buttonByText(/^Remove all$/)).toBeUndefined();
+  rosterStore.addOpponent('WARRIOR_DPS', 'Mia');
+  rosterStore.addOpponent('MYSTIC_MAGE', 'Zed');
+  flushSync();
+  click(buttonByText(/^Remove all$/));
+  expect(rosterStore.current.opponents).toHaveLength(2); // the first press only asks
+  expect(view.target.textContent).toContain('Remove all 2 saved opponents?');
+  click(buttonByText(/^Confirm remove all$/));
+  expect(rosterStore.current.opponents).toHaveLength(0);
+  expect(view.q('[data-testid="opponent-count"]').textContent).toContain('0 of');
+  expect(buttonByText(/^Remove all$/)).toBeUndefined();
+});

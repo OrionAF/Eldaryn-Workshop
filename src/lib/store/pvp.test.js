@@ -105,3 +105,30 @@ it('restoreRemovedOpponent(id) refuses an older delete once a later one replaced
   expect(rosterStore.restoreRemovedOpponent(b)).toBe(b);
   expect(opps().map((o) => o.id)).toContain(b);
 });
+
+it('removeAllOpponents empties the library; restoreAllOpponents brings it back once, in order, ahead of later additions', () => {
+  expect(rosterStore.removeAllOpponents()).toBe(0);
+  expect(rosterStore.restoreAllOpponents()).toBe(0);
+  const a = rosterStore.addOpponent('WARRIOR_TANK', 'Wall');
+  const b = rosterStore.addOpponent('MYSTIC_MAGE', 'Mage');
+  rosterStore.setOpponentSheet(b, { totalHp: 4321, totalAttack: 99 });
+  expect(rosterStore.removeAllOpponents()).toBe(2);
+  expect(opps()).toHaveLength(0);
+  expect(loadRoster().characters.find((c) => c.id === rosterStore.current.id).opponents).toHaveLength(0);
+  const later = rosterStore.addOpponent('WARRIOR_DPS', 'Later');
+  expect(rosterStore.restoreAllOpponents()).toBe(2);
+  expect(opps().map((o) => o.id)).toEqual([a, b, later]);
+  expect(opps()[1].sheet.values).toEqual({ totalHp: 4321, totalAttack: 99 });
+  expect(loadRoster().characters.find((c) => c.id === rosterStore.current.id).opponents).toHaveLength(3);
+  expect(rosterStore.restoreAllOpponents()).toBe(0); // one step only
+});
+
+it('restoreAllOpponents brings back only as many as the cap leaves room for', () => {
+  rosterStore.addOpponent('WARRIOR_TANK', 'First');
+  rosterStore.addOpponent('WARRIOR_TANK', 'Second');
+  rosterStore.removeAllOpponents();
+  for (let i = 0; i < MAX_OPPONENTS - 1; i++) rosterStore.addOpponent();
+  expect(rosterStore.restoreAllOpponents()).toBe(1);
+  expect(opps()).toHaveLength(MAX_OPPONENTS);
+  expect(opps()[0].name).toBe('First');
+});
