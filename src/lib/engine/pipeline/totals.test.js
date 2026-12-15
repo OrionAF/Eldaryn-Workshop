@@ -225,6 +225,17 @@ describe('calculateTotalStats (L1215735-1217872)', () => {
       expect(out.totalMinionAttackSpeed).toBe(5);
       expect(out.rawMinionAttackSpeed).toBeUndefined();
     });
+    it('Minion Penetration sums gear, pet, stones, mounts and Awakening, then takes the 30 / 70 curve (3.0.2 L1327936)', () => {
+      const g = { RING: item(0, 0, sec('MINION_PENETRATION', 5)) };
+      const src = { pet: { minionPenetration: 4 }, stones: { minionPenetration: 3 }, mounts: { minionPenetration: 2 }, awakening: { minionPenetrationFlat: 9 } };
+      const out = calc(g, { playerClass: 'NECROMANCER' }, src);
+      expect(out.totalMinionPenetration).toBe(23);
+      expect(out.rawMinionPenetration).toBeUndefined();
+      expect(out.totalPenetration).toBe(0);
+      const high = calc({ RING: item(0, 0, sec('MINION_PENETRATION', 50)) }, { playerClass: 'NECROMANCER' });
+      expect(high.rawMinionPenetration).toBe(50);
+      expect(high.totalMinionPenetration).toBe(calc({ RING: item(0, 0, sec('PENETRATION', 50)) }, { playerClass: 'WARRIOR' }).totalPenetration);
+    });
     it('Dominion without Necromancer is 0 and never read from gear', () => {
       expect(calc(gear, { playerClass: 'SENTINEL' }, { talents: { dominionFlat: 2 } }).totalDominion).toBe(0);
     });
@@ -240,6 +251,7 @@ describe('calculateTotalStats (L1215735-1217872)', () => {
       ['SPELL_RESIST', 'rawSpellResist', 41], ['SPELL_VAMP', 'rawSpellVamp', 41],
       ['DISRUPTION_CHANCE', 'rawDisruptionChance', 11], ['MINION_CRIT_CHANCE', 'rawMinionCritChance', 51],
       ['MINION_LIFESTEAL', 'rawMinionLifesteal', 41], ['SOUL_LINK', 'rawSoulLink', 41],
+      ['MINION_PENETRATION', 'rawMinionPenetration', 31],
     ];
     for (const [type, rawKey, v] of pairs) {
       const out = calc({ RING: item(0, 0, sec(type, v)) }, { playerClass: 'WARRIOR' });

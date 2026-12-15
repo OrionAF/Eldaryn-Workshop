@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  createMinion, minionSwing, minionAttackSpeed, minionSwingIntervalMs, minionCurrentAttack,
+  createMinion, minionPenetration, minionSwing, minionAttackSpeed, minionSwingIntervalMs, minionCurrentAttack,
   advanceMinionRespawn, elapseMinionRespawn, resummonIfDead, damageMinion, killMinion, summonMinion,
   soulLinkHeal, healMinionLifesteal, endMinionEmpower, carryMinionIntoNewFight, minionMsUntilSwing,
   mitigateMinionHit, openingSummonWindowMs, openingSwingTimerStart, minionCurrentLifesteal, currentSoulLink,
@@ -328,5 +328,14 @@ describe('rollMinionSwingAvoidance (3.0.0 L1144309-1144372)', () => {
     expect(createMinion(d, { ...p, penetration: 40 }, {}).penetration).toBe(40);
     expect('penetration' in createMinion(d, { ...p, penetration: 0 }, {})).toBe(false);
     expect('penetration' in createMinion(d, p, {})).toBe(false);
+  });
+  it('Minion Penetration adds to the owner Penetration and is ceilinged at 80 (3.0.2 L1144221)', () => {
+    const d = { species: 'S', name: 'M', icon: 'i', minion: 'SKELETON', hpPercent: 50, attackPercent: 50 };
+    const p = { maxHp: 1000, attack: 100, attackSpeed: 1, critDamage: 1.5 };
+    expect(createMinion(d, p, { totalMinionPenetration: 25 }).penetration).toBe(25);
+    expect(createMinion(d, { ...p, penetration: 10 }, { totalMinionPenetration: 25 }).penetration).toBe(35);
+    expect(createMinion(d, { ...p, penetration: 60 }, { totalMinionPenetration: 25 }).penetration).toBe(80);
+    expect(minionPenetration(95, 0)).toBe(95); // without the stat the owner's value is not ceilinged
+    expect(minionPenetration(-5, 10)).toBe(10);
   });
 });

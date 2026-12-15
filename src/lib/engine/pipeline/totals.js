@@ -37,6 +37,7 @@ const PET_LIKE = [
   ['minionAttack', 'minionAttack'], ['minionHealth', 'minionHealth'],
   ['minionCritChance', 'minionCritChance'], ['minionLifesteal', 'minionLifesteal'],
   ['soulLink', 'soulLink'], ['minionAttackSpeed', 'minionAttackSpeed'],
+  ['minionPenetration', 'minionPenetration'], // 3.0.2
 ];
 const PVP = [['pvpAttack', 'pvpAttack'], ['pvpDefense', 'pvpDefense']];
 const STONE_EXTRA = [...PVP, ['oblivionPower', 'oblivionPower']];
@@ -46,7 +47,7 @@ const SIGIL = [
   ['hpRegen', 'hpRegen'], ['spellDamage', 'spellDamage'],
 ];
 // Awakening's spell and minion fields are nullable (count as 0); minion health and soul link since 2.7.4
-// (Radiant Necromancer, awakening.md §4).
+// (Radiant Necromancer), minion penetration since 3.0.2 (Shadow Necromancer, awakening.md §4).
 const AWAKENING = [
   ['attackPercent', 'attackPercent'], ['healthPercent', 'hpPercent'],
   ['attackSpeed', 'attackSpeedFlat'], ['critChance', 'critChanceFlat'],
@@ -57,6 +58,7 @@ const AWAKENING = [
   ['paralyzeChance', 'paralyzeChanceFlat'], ['spellResist', 'spellResistFlat'],
   ['spellDamage', 'spellDamageFlat'], ['spellCritChance', 'spellCritChanceFlat'],
   ['spellVamp', 'spellVampFlat'], ['minionHealth', 'minionHealthPercent'], ['soulLink', 'soulLinkFlat'],
+  ['minionPenetration', 'minionPenetrationFlat'],
 ];
 // a7 is never populated by the client (stats.md §3.1); kept so a caller can still pass one.
 const UNUSED_A7 = [
@@ -95,6 +97,7 @@ const MOUNT = [
   ['minionAttack', 'minionAttack'], ['minionHealth', 'minionHealth'],
   ['minionCritChance', 'minionCritChance'], ['minionLifesteal', 'minionLifesteal'],
   ['soulLink', 'soulLink'], ['minionAttackSpeed', 'minionAttackSpeed'],
+  ['minionPenetration', 'minionPenetration'], // 3.0.2
 ];
 
 // SecondaryStatType -> accumulator (port of the equipment switch L1215912-1216210).
@@ -110,6 +113,7 @@ const SECONDARY_ACC = {
   MINION_ATTACK: 'minionAttack', MINION_HEALTH: 'minionHealth',
   MINION_CRIT_CHANCE: 'minionCritChance', MINION_LIFESTEAL: 'minionLifesteal',
   SOUL_LINK: 'soulLink', MINION_ATTACK_SPEED: 'minionAttackSpeed',
+  MINION_PENETRATION: 'minionPenetration',
   OBLIVION_POWER: 'oblivionPower',
 };
 const CONDUIT_ACC = { FLAME: 'flame', EARTHEN: 'earthen', DARK: 'dark' };
@@ -164,6 +168,9 @@ const CAPPED_D = [
   ['totalMinionLifesteal', 'minionLifesteal', 'rawMinionLifesteal', 1],
   ['totalSoulLink', 'soulLink', 'rawSoulLink', 1],
 ];
+// after Minion Attack Speed in the client's output (3.0.2 L1327936, L1328308)
+const CAPPED_E = [['totalMinionPenetration', 'minionPenetration', 'rawMinionPenetration', 1]];
+const CAPPED_ALL = [...CAPPED_HEAD, ...CAPPED_B, ...CAPPED_C, ...CAPPED_D, ...CAPPED_E];
 
 /**
  * port of calculateTotalStats L1215735-1217872 (verbatim semantics; see stats.md §3).
@@ -207,7 +214,7 @@ export function calculateTotalStatsExact(
     blockChance: 0, missChance: 0, blindChance: 0, paralyzeChance: 0, penetration: 0,
     spellDamage: 0, spellResist: 0, spellCritChance: 0, spellVamp: 0, disruptionChance: 0,
     fearChance: 0, minionAttack: 0, minionHealth: 0, minionCritChance: 0, minionLifesteal: 0,
-    soulLink: 0, minionAttackSpeed: 0, oblivionPower: 0,
+    soulLink: 0, minionAttackSpeed: 0, minionPenetration: 0, oblivionPower: 0,
     flame: 0, earthen: 0, dark: 0, pvpAttack: 0, pvpDefense: 0,
   };
 
@@ -306,6 +313,7 @@ export function calculateTotalStatsExact(
   CAPPED_D.forEach(capped);
   // Minion Attack Speed: toFixed(2) only. The client applies no soft cap and emits no raw key.
   out.totalMinionAttackSpeed = fix(acc.minionAttackSpeed, 2);
+  CAPPED_E.forEach(capped);
   out.totalDominion = Math.round(dominion);
   out.totalOblivionPower = Math.round(acc.oblivionPower);
   out.totalFlameConduit = Math.round(acc.flame);
@@ -314,11 +322,11 @@ export function calculateTotalStatsExact(
 
   // 7. raw* only when raw exceeds the soft cap (L1217495-1217870), rounded like the totals
   // (stats.md §3.2 step 7).
-  for (const [key, a, rawKey, digits] of [...CAPPED_HEAD, ...CAPPED_B, ...CAPPED_C, ...CAPPED_D]) {
+  for (const [key, a, rawKey, digits] of CAPPED_ALL) {
     if (acc[a] > capConfig(key).soft) out[rawKey] = fix(acc[a], digits);
   }
   const raw = {};
-  for (const [key, a] of [...CAPPED_HEAD, ...CAPPED_B, ...CAPPED_C, ...CAPPED_D]) raw[key] = acc[a];
+  for (const [key, a] of CAPPED_ALL) raw[key] = acc[a];
   const exact = {
     attackFlat: acc.attack, attackPercent: acc.attackPercent, attackMult,
     hpFlat: acc.hp + acc.gearHp * (gearHpMult - 1), healthPercent: acc.healthPercent, raw,

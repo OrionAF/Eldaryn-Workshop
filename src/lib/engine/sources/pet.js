@@ -19,14 +19,14 @@ export const secondaryKey = (type) =>
     .toLowerCase()
     .replace(/_([a-z])/g, (_, c) => c.toUpperCase());
 
-/** A zeroed PetBonuses (the 28-key set, L1221760). @returns {import('../types.js').PetBonuses} */
+/** A zeroed PetBonuses (the 28-key set, L1221760, plus minionPenetration since 3.0.2). @returns {import('../types.js').PetBonuses} */
 export const emptyPetBonuses = () => ({
   flatAttack: 0, flatHp: 0, attackSpeed: 0, doubleHit: 0, critChance: 0, critDamage: 0,
   hpRegen: 0, lifesteal: 0, healthPercent: 0, attackPercent: 0, damageReduction: 0,
   blockChance: 0, missChance: 0, blindChance: 0, paralyzeChance: 0, penetration: 0,
   spellDamage: 0, spellResist: 0, spellCritChance: 0, spellVamp: 0, disruptionChance: 0,
   fearChance: 0, minionAttack: 0, minionHealth: 0, minionCritChance: 0, minionLifesteal: 0,
-  soulLink: 0, minionAttackSpeed: 0,
+  soulLink: 0, minionAttackSpeed: 0, minionPenetration: 0,
 });
 
 const clampTier = (t) => Math.max(1, Math.min(MAX_TIER, Math.floor(t || 1)));

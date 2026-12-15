@@ -3,9 +3,10 @@
 import { AWAKENING_PATHS, AWAKENING_KEYS } from '../../game/awakening.js';
 
 // keys the client reads as (perLevel[k] ?? 0): a bundle literal may leave them out (awakening.md §3)
-const OPTIONAL_KEYS = ['spellResistFlat', 'spellDamageFlat', 'spellCritChanceFlat', 'spellVampFlat', 'minionHealthPercent', 'soulLinkFlat'];
+const OPTIONAL_KEYS = ['spellResistFlat', 'spellDamageFlat', 'spellCritChanceFlat', 'spellVampFlat', 'minionHealthPercent', 'soulLinkFlat',
+  'minionPenetrationFlat'];
 
-/** All-zero bundle, one entry per catalogue key (19 since 2.7.4). */
+/** All-zero bundle, one entry per catalogue key (20 since 3.0.2). */
 export function zeroAwakening() {
   const o = {};
   for (const k of AWAKENING_KEYS) o[k] = 0;
