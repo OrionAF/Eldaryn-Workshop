@@ -16,7 +16,7 @@
    */
   import { untrack } from 'svelte';
   import { rosterStore } from '../../lib/rosterStore.svelte.js';
-  import { EQUIP_SETS } from '../../lib/model/equipment.js';
+  import { EQUIP_SETS, otherGodstoneEffect } from '../../lib/model/equipment.js';
   import { dropAscension } from '../../lib/model/drop.js';
   import { slotsForRealm, socketSlots } from '../../lib/game/gear.js';
   import { STONE_TYPES } from '../../lib/game/stones.js';
@@ -262,6 +262,8 @@
             ascension={dropAscension(character) || null}
             score={scores[slot]}
             specName={basis?.spec.specName ?? ''}
+            godstones
+            godstoneTaken={otherGodstoneEffect(equip.items, slot)}
             onchange={(item) => rosterStore.setEquipmentItem(setKey, slot, item)}
           />
         </div>

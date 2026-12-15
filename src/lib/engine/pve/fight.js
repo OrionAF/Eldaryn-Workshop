@@ -302,7 +302,7 @@ function sameBuffSet(a, b) {
  *   combat-pve.md §23)
  * @property {Object|null} [mythic]  3.0.2: the player's mythic glyph runtime, shared by the mobs of one run (mutated)
  * @property {Object|null} [godstone]  3.0.2: the player's Godstone runtime, shared the same way, so a
- *   once-per-fight effect fires once per level or dungeon step (forge.md §4.2); default: one for this fight
+ *   once-per-fight effect fires once per level or dungeon step (forge.md §6); default: one for this fight
  */
 
 /**

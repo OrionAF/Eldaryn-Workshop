@@ -1,5 +1,5 @@
 // Shield breaks in a duel: Barrier Surge (Godstone) and the flag Shatter (mythic glyph) reads.
-// Port of shieldJustBroke and arenaBarrierSurge (client 3.0.2, module 6317). Rules: Game/forge.md §4.2,
+// Port of shieldJustBroke and arenaBarrierSurge (client 3.0.2, module 6317). Rules: Game/forge.md §6,
 // Game/mounts-glyphs.md §11.
 import { barrierSurgeId, godstoneBarrierSurge } from '../core/godstones.js';
 

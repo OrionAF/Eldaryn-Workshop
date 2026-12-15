@@ -19,6 +19,7 @@ import { petSecondaryValue } from '../engine/sources/pet.js';
 import { stoneStatValue } from '../engine/sources/stones.js';
 import { formatFlat, formatPct } from '../format.js';
 import { STONE_TYPES } from '../game/stones.js';
+import { mythicGlyphProperty } from '../game/professions.js';
 
 // A stone's stats as the build receives them: the rolls times its Amplify level (stones.md §8).
 const stoneStatLines = (stone) => (stone.stats ?? []).map((s) => statLine(s.type, stoneStatValue(stone, s)));
@@ -110,7 +111,7 @@ function twinsText(list, item, sig) {
 
 const petSig = (p) => JSON.stringify([p.rarity, p.baseAttack, p.baseHp, [...(p.secondaries ?? [])].map((s) => [s.type, s.value]).sort()]);
 const mountSig = (m) => JSON.stringify([m.species, m.rarity ?? null, m.level, m.baseHp ?? null, m.baseAtk ?? null]);
-const glyphSig = (g) => JSON.stringify([g.glyphType, g.rarity, !!g.sealed, g.secondary?.stat ?? null, g.secondary ? glyphSecondaryValue(g.secondary) : null]);
+const glyphSig = (g) => JSON.stringify([g.glyphType, g.rarity, !!g.sealed, g.secondary?.stat ?? null, g.secondary ? glyphSecondaryValue(g.secondary) : null, g.property ?? null]);
 
 /** "Mythic Core (Crit Chance +3%, Health +4.5%)": the core's rarity and secondaries (base rolls). */
 export function petText(character, pet) {
@@ -131,10 +132,10 @@ export function mountText(character, mount) {
   return `${name} (level ${mount.level}${rolls ? ` · ${rolls}` : ''})${twinsText(character.mounts, mount, mountSig)}`;
 }
 
-/** "Quickstep (Common · Health +4.5%)": type, rarity and the rolled stat. */
+/** "Quickstep (Common · Health +4.5%)": type, rarity, the property of a crafted mythic glyph and the rolled stat. */
 export function glyphText(character, glyph) {
   if (!glyph) return 'Empty';
   const name = glyphTypeInfo(glyph.glyphType)?.name ?? glyph.glyphType;
   const stat = glyph.secondary ? glyphStatLine(glyph.secondary) : '';
-  return `${name} (${[glyph.rarity, stat].filter(Boolean).join(' · ')})${twinsText(character.glyphs, glyph, glyphSig)}`;
+  return `${name} (${[glyph.rarity, mythicGlyphProperty(glyph.property)?.name, stat].filter(Boolean).join(' · ')})${twinsText(character.glyphs, glyph, glyphSig)}`;
 }

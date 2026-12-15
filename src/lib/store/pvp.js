@@ -144,7 +144,7 @@ export function createPvpStore(ctx) {
   }
 
   /**
-   * Patch any of name, class, spec, sigils, utility, ancient, conditions, majorGlyphs, altarTier.
+   * Patch any of name, class, spec, sigils, utility, ancient, conditions, majorGlyphs, godstones, mythicGlyph, altarTier.
    * Changing the class or spec re-normalises, which drops loadout parts the new spec cannot use.
    * The id and the sheet are not patchable here (see setOpponentSheet).
    */

@@ -211,3 +211,28 @@ it('shows the gear score with a roll bar per secondary', () => {
   expect(target.querySelectorAll('.stat-fill')).toHaveLength(1);
   unmount(app);
 });
+
+it('Godstone fields: only where the page asks for them, only on the Weapon and Offhand', () => {
+  for (const props of [{}, { godstones: true, slot: 'CHEST' }, { godstones: true, value: null }]) {
+    const { app } = render({ value: legendary, ...props });
+    expect(q('Godstone effect')).toBeNull();
+    unmount(app);
+  }
+  const { app, changes } = render({ value: legendary, godstones: true, godstoneTaken: 'aegis' });
+  const effect = q('Godstone effect');
+  expect([...effect.options].find((o) => o.value === 'aegis').disabled).toBe(true);
+  expect(q('Godstone rarity').disabled).toBe(true);
+  change(effect, 'flurry');
+  expect(changes.at(-1).godstone).toEqual({ effect: 'flurry', rarity: 'EPIC' });
+  unmount(app);
+});
+
+it('a set Godstone says what it does, changes rarity and can be taken off', () => {
+  const { app, changes } = render({ value: { ...legendary, godstone: { effect: 'flurry', rarity: 'RARE' } }, godstones: true });
+  expect(target.querySelector('[data-testid="godstone-text"]').textContent).toBe('20% chance per hit to strike again for 4.2% of your Attack.');
+  change(q('Godstone rarity'), 'EPIC');
+  expect(changes.at(-1).godstone).toEqual({ effect: 'flurry', rarity: 'EPIC' });
+  change(q('Godstone effect'), '');
+  expect(changes.at(-1).godstone ?? null).toBeNull();
+  unmount(app);
+});

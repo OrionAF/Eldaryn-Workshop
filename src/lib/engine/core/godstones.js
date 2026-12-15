@@ -1,5 +1,5 @@
 // Godstone procs: what a Godstone baked into the Weapon or Offhand does in a fight.
-// Port of client module 4218 (3.0.2 L1139902-1140733). Rules: Game/forge.md §4.2.
+// Port of client module 4218 (3.0.2 L1139902-1140733). Rules: Game/forge.md §6.
 //
 // An entity carries up to three lists (godstoneStrike, godstoneGuard, godstoneSpell), filled from the
 // sheet by godstoneEntityFields. A fight gives each side one runtime (the once-per-fight flags and the

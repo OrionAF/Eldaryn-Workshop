@@ -9,6 +9,7 @@
   import { formatFlat } from '../lib/format.js';
   import { classifyDuelEvent } from '../lib/features/duel.js';
   import { parseEventType } from '../lib/engine/pvp/events.js';
+  import { fightEffectNames } from '../lib/game/professions.js';
 
   /** @type {{events?: import('../lib/engine/pvp/events.js').DuelEvent[], attackerName?: string, defenderName?: string, durationMs?: number}} */
   let { events = [], attackerName = 'You', defenderName = 'Opponent', durationMs = 0 } = $props();
@@ -59,7 +60,7 @@
     const what = (ev.stunSource === 'SHIELD_BASH' ? 'Shield Bash ' : '') + (ev.spell?.name ? `${ev.spell.name} ` : '') + kind.replace(/_/g, ' ');
     if (mark === 'death') return `${at} - ${who} died`;
     const num = amount > 0 ? ` ${formatFlat(Math.round(amount))}` : '';
-    const flags = `${ev.isCrit ? ' CRIT' : ''}${ev.doubleHit ? ' double hit' : ''}`;
+    const flags = `${ev.isCrit ? ' CRIT' : ''}${ev.doubleHit ? ' double hit' : ''}${fightEffectNames(ev).map((n) => ` ${n}`).join('')}`;
     return `${at} - ${who}: ${what}${num}${flags}${ev.dazeMs ? ` (${secs(ev.dazeMs)}s)` : ev.paralyzeMs ? ` (${secs(ev.paralyzeMs)}s)` : ''}`;
   }
 </script>

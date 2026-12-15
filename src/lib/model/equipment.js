@@ -6,7 +6,7 @@
 //             primaryStats: {attack, hp}, secondaryStats: [{type, value}], conduit: {type, value}|null,
 //             godstone?: {effect, rarity} }
 //
-// `godstone` (forge.md §4.2) exists only on an equipped Weapon or Offhand that has one; the key is absent
+// `godstone` (forge.md §6) exists only on an equipped Weapon or Offhand that has one; the key is absent
 // otherwise. It belongs to the item, so a replaced item takes it along: a drop never has one.
 //
 // `quality` is derived, never entered: the game's calculateItemQuality over the secondaries at the

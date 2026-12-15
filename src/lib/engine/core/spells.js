@@ -485,7 +485,7 @@ export function processSpellsTick(runtimes, input, rng) {
     return dmg;
   };
 
-  // --- Godstones (3.0.2; forge.md §4.2) ---
+  // --- Godstones (3.0.2; forge.md §6) ---
   // an extra hit of a Godstone: no crit and no mythic hit multiplier, but it vamps
   const godstoneSpellHit = (base, spellRef, id) => {
     const dmg = rampSpellDmg(modSpellDmg(base));

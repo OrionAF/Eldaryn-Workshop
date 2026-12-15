@@ -1,11 +1,12 @@
 <script>
   /**
    * AddGlyphForm.svelte - add one glyph instance to the inventory.
-   * Minor types have a fixed rarity; major and mythic types pick a rarity per instance (§8). Majors are listed only
+   * Minor types have a fixed rarity; major and mythic types pick a rarity per instance (§8), and the Artificer's
+   * Glyph also its property (§11). Majors are listed only
    * if the character's class (and talent-set specs, when known) can use them (§10).
    */
   import { MAJOR_GLYPHS, MINOR_GLYPH_TYPES, MYTHIC_GLYPH_TYPES } from '../../lib/game/mountsGlyphs.js';
-  import { FREE_GLYPH_RARITIES, glyphRarityOptions, majorGlyphAllowed } from '../../lib/model/glyphs.js';
+  import { FREE_GLYPH_RARITIES, glyphPropertiesFor, glyphRarityOptions, hasGlyphProperty, majorGlyphAllowed } from '../../lib/model/glyphs.js';
   import { TIER_LABELS } from './mountsView.js';
   import Select from '../ui/Select.svelte';
   import Checkbox from '../ui/Checkbox.svelte';
@@ -17,6 +18,7 @@
   let glyphType = $state('');
   let rarityPick = $state('Common');
   let sealed = $state(false);
+  let propertyPick = $state('');
 
   const types = $derived.by(() => {
     if (tier === 'minor') return MINOR_GLYPH_TYPES.map((t) => ({ id: t.id, label: `${t.name} (${t.rarity})` }));
@@ -31,9 +33,12 @@
   const typeOptions = $derived(types.map((t) => ({ value: t.id, label: t.label })));
   const rarityOptions = $derived(rarities.map((r) => ({ value: r, label: r })));
 
+  const properties = $derived(hasGlyphProperty(selected) ? glyphPropertiesFor(playerClass).map((p) => ({ value: p.id, label: p.name })) : []);
+  const property = $derived(properties.some((p) => p.value === propertyPick) ? propertyPick : (properties[0]?.value ?? null));
+
   function add() {
     if (!selected) return;
-    onAdd({ glyphType: selected, rarity, sealed });
+    onAdd({ glyphType: selected, rarity, sealed, ...(property ? { property } : {}) });
   }
 </script>
 
@@ -41,6 +46,9 @@
   <div class="tier"><Select label="Tier" options={tierOptions} bind:value={tier} /></div>
   <div class="glyph"><Select label="Glyph" options={typeOptions} value={selected} onchange={(v) => (glyphType = v)} /></div>
   <div class="rarity"><Select label="Rarity" options={rarityOptions} value={rarity} disabled={rarities.length < 2} onchange={(v) => (rarityPick = v)} /></div>
+  {#if properties.length}
+    <div class="glyph"><Select label="Property" options={properties} value={property} onchange={(v) => (propertyPick = v)} /></div>
+  {/if}
   <div class="control-align on-line"><Checkbox bind:checked={sealed} label="Sealed" /></div>
   <div class="control-align"><Button variant="primary" disabled={!selected} onclick={add}>Add to inventory</Button></div>
 </div>

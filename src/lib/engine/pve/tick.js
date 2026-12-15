@@ -135,7 +135,7 @@ const SHOCK = 'lingering_shock';
 const glyphTag = (id) => (id === undefined ? null : { mythicGlyph: id });
 
 /**
- * What a landed enemy hit sets off on the player's side (3.0.2; forge.md §4.2): Barrier Surge when it broke
+ * What a landed enemy hit sets off on the player's side (3.0.2; forge.md §6): Barrier Surge when it broke
  * the shield, Second Wind (not after an avoided swing) when it left the player low.
  * @returns {{hp: number, shield: number, broke: boolean}}  with the rows pushed to `events`
  */

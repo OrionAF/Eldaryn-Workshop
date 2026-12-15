@@ -10,6 +10,7 @@ import { petText, mountText, glyphText } from './statText.js';
 import { sigilBySpecies, isSigilSpeciesActiveForSpec } from '../game/sigils.js';
 import { mountGlyphLoadout, activeMajorGlyphs } from '../model/mounts.js';
 import { glyphTypeInfo } from '../model/glyphs.js';
+import { mythicGlyphProperty } from '../game/professions.js';
 import { DEFAULT_CONDITION, SIGIL_CONDITIONS_LEVEL, conditionLabel } from '../model/sigils.js';
 import { ancientActive } from '../model/legality.js';
 import { presetSpec, equipSetKey, resolvePreset, transcendencePreset } from './presetInputs.js';
@@ -87,7 +88,7 @@ export function describeBuild(character, presetOrId, { realm = 'base', talentAll
   lines.push(line('Mount', mount ? mountText(character, mount) : NONE));
   const loadout = mount ? mountGlyphLoadout(character, mount, spec) : { minors: [], mythics: [] };
   const typeName = (t) => glyphTypeInfo(t)?.name ?? t;
-  const glyphName = (g) => `${typeName(g.glyphType)} (${g.rarity})`;
+  const glyphName = (g) => `${typeName(g.glyphType)} (${[g.rarity, mythicGlyphProperty(g.property)?.name].filter(Boolean).join(' · ')})`;
   // Each minor socket's glyph instance, named by statText (never the raw stat key, backlog §6).
   const byId = new Map((character.glyphs ?? []).map((g) => [g.id, g]));
   const minors = mount ? mount.glyphs.minor.map((id) => byId.get(id)).filter((g) => g && !g.sealed && g.secondary) : [];

@@ -1,5 +1,7 @@
 // Pure display helpers for the Mounts screen (labels only; the numbers come from model/glyphs.js and the catalogue).
-import { glyphTypeInfo, glyphStatLabel, glyphSecondaryValue, glyphSecondaryDef, majorEffectAtRarity } from '../../lib/model/glyphs.js';
+import { mythicGlyphProperty } from '../../lib/game/professions.js';
+import { propertyText } from '../../lib/build/effectText.js';
+import { glyphTypeInfo, glyphStatLabel, glyphSecondaryValue, glyphSecondaryDef, majorEffectAtRarity, hasGlyphProperty } from '../../lib/model/glyphs.js';
 
 export const TIER_LABELS = { minor: 'Minor', major: 'Major', mythic: 'Mythic' };
 export const SOCKET_LAYOUT = [
@@ -70,5 +72,9 @@ export function glyphText(glyph) {
   if (glyph.sealed) return `${info.name} (sealed)`;
   if (info.tier === 'minor') return `${info.name}: ${secondaryText(glyph.secondary) ?? 'no stat entered'}`;
   if (info.tier === 'major') return `${info.name}: ${majorText(glyph.glyphType, glyph.rarity)}`;
+  if (hasGlyphProperty(glyph.glyphType)) {
+    const prop = mythicGlyphProperty(glyph.property);
+    return [prop ? `${prop.name}: ${propertyText(prop.id, glyph.rarity)}` : `${info.name}: no property entered`, secondaryText(glyph.secondary)].filter(Boolean).join(' · ');
+  }
   return `${info.name}: ${info.def.effectText}`;
 }

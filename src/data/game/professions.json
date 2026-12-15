@@ -1,5 +1,5 @@
 {
-  "_source": "client 3.0.2: Godstones L1140737-1141064 (module 4219), mythic mount glyph L1142262-1142518 (module 4221). Docs: forge.md §4.2, mounts-glyphs.md §11.",
+  "_source": "client 3.0.2: Godstones L1140737-1141064 (module 4219), mythic mount glyph L1142262-1142518 (module 4221). Docs: forge.md §6, mounts-glyphs.md §11.",
   "godstone": {
     "enabled": true,
     "procs": {

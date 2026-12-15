@@ -10,6 +10,7 @@
   import { mountsUnlocked, UNLOCK_LEVELS, ancientActive, effectiveTranscendencePreset } from '../../lib/model/legality.js';
   import { mountGlyphLoadout, activeMajorGlyphs } from '../../lib/model/mounts.js';
   import { glyphTypeInfo } from '../../lib/model/glyphs.js';
+  import { mythicGlyphProperty } from '../../lib/game/professions.js';
   import { statLine } from '../../lib/build/statText.js';
   import { presetSpec } from '../../lib/build/presetInputs.js';
   import Panel from '../ui/Panel.svelte';
@@ -36,7 +37,7 @@
       minors: load.minors.length,
       active: active.map(name),
       inert: inert.map(name),
-      mythics: load.mythics.map(name),
+      mythics: load.mythics.map((g) => [name(g), mythicGlyphProperty(g.property)?.name].filter(Boolean).join(': ')),
     };
   });
   const others = $derived(

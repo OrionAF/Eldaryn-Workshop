@@ -1,5 +1,5 @@
 // L1 catalogue: what Professions adds to a fight, Godstones and the mythic mount glyph. Lookups only.
-// Sources: Game/forge.md §4.2, Game/mounts-glyphs.md §11; data/professions.json (client 3.0.2).
+// Sources: Game/forge.md §6, Game/mounts-glyphs.md §11; data/professions.json (client 3.0.2).
 import professionsJson from '../../data/game/professions.json';
 
 const { godstone, mythicGlyph } = professionsJson;
