@@ -57,6 +57,13 @@ export function godstoneTotals(godstones) {
   return out;
 }
 
+/** `stats` with its Godstone procs replaced by those of the equipped items (a gear swap on a typed sheet). */
+export function withGodstonesOf(stats, items) {
+  const out = { ...stats };
+  for (const f of FIELDS) delete out[f];
+  return Object.assign(out, godstoneTotals([items?.WEAPON?.godstone, items?.OFFHAND?.godstone]));
+}
+
 /** The proc lists of a sheet or entity, for copying onto an entity; {} without any. */
 export function godstoneEntityFields(x) {
   const out = {};

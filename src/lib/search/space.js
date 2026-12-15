@@ -648,7 +648,12 @@ export function createBuildSpace(character, presetOrId, {
         if (!b || cmpKeys(order(g), order(b)) < 0) best.set(g.glyphType, g);
       }
       const pool = [...best.values()].map((g) => g.id).sort(byString);
-      return subsetsUpTo(pool, MOUNT_GLYPH_SOCKETS.major).map((set) => legalise({ ...c, mountGlyphs: { ...cur, major: set } }));
+      // the mythic socket is part of this block: one glyph, so every other one that does something is a value
+      const mythics = (character.glyphs ?? [])
+        .filter((g) => glyphSocketable(character, g, 'mythic') && (g.property || g.secondary) && !cur.mythic.includes(g.id))
+        .map((g) => ({ ...cur, mythic: [g.id] }));
+      return [...subsetsUpTo(pool, MOUNT_GLYPH_SOCKETS.major).map((set) => ({ ...cur, major: set })), ...mythics]
+        .map((mountGlyphs) => legalise({ ...c, mountGlyphs }));
     },
     talents(c) {
       return talentMoves(c).map((talentAllocation) => legalise({ ...c, talentAllocation }));

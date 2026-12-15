@@ -43,6 +43,7 @@ export function normaliseDrop(rawCharacter, ctx) {
   const realm = raw.realm === 'oblivion' ? 'oblivion' : 'base';
   if (!slotsForRealm(realm).includes(raw.slot)) return defaultDrop();
   const item = normaliseItem(raw.item, { cls: ctx?.class ?? null, realm, ascension: dropAscension(rawCharacter), report: ctx?.report ?? null, slot: raw.slot }) ?? emptyItem();
+  delete item.godstone; // a Godstone stays with the item it was baked into; a fresh drop has none
   return { drop: { realm, slot: raw.slot, item } };
 }
 

@@ -23,6 +23,7 @@ import { BASE_SLOTS, OBLIVION_ONLY_SLOTS } from '../game/gear.js';
 import { PET_ALTAR_XP_NEEDED_BY_TIER, petSpeciesById } from '../game/pets.js';
 import { coreAltarProgress, coreAltarXpTableVersion } from '../game/petCores.js';
 import { GLYPH_SECONDARY_POOL, mountBySpecies } from '../game/mountsGlyphs.js';
+import { godstoneOfKey } from '../game/professions.js';
 import { SKILL_IDS } from '../game/skills.js';
 import { fortressById } from '../game/fortress.js';
 import { sigilBySpecies } from '../game/sigils.js';
@@ -67,6 +68,8 @@ export function mapItem(raw) {
     secondaryStats: arr(raw.secondaryStats).filter(isObj).map((s) => ({ type: s.type, value: s.value })),
     conduit: isObj(raw.conduit) ? { type: raw.conduit.type, value: raw.conduit.value } : null,
   };
+  const godstone = godstoneOfKey(raw.forge?.godstone);
+  if (godstone) item.godstone = godstone;
   return item;
 }
 
@@ -182,6 +185,7 @@ function mapGlyph(g) {
     rarity: capWord(g.rarity),
     sealed: g.sealed === true,
     secondary: isObj(g.secondary) ? { stat: POOL_KEY_BY_ENUM.get(g.secondary.stat) ?? null, quality: g.secondary.quality } : null,
+    ...(str(g.mythicProperty) ? { property: g.mythicProperty } : {}),
   };
 }
 

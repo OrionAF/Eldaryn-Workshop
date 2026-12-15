@@ -5,8 +5,8 @@ import { canonicalise } from './effect.js';
 import { glyphSocketable, MOUNT_GLYPH_SOCKETS } from '../model/mounts.js';
 import { GLYPH_RARITY_LADDER, glyphSecondaryValue } from '../model/glyphs.js';
 
-/** Socket tiers a fill may use, with the build-space block that must be on for it. Mythic glyphs are not modelled. */
-export const FILL_TIERS = Object.freeze([['major', 'majorGlyphs'], ['minor', 'minorGlyphs']]);
+/** Socket tiers a fill may use, with the build-space block that must be on for it. */
+export const FILL_TIERS = Object.freeze([['mythic', 'majorGlyphs'], ['major', 'majorGlyphs'], ['minor', 'minorGlyphs']]);
 
 const byString = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const rarityRank = (g) => GLYPH_RARITY_LADDER.indexOf(g.rarity);
@@ -14,9 +14,10 @@ const rarityRank = (g) => GLYPH_RARITY_LADDER.indexOf(g.rarity);
 /**
  * Owned glyphs that may go into an empty `tier` socket of `cand`'s mount, best first: unsealed and socketable,
  * not already on this mount; a major only when it acts for the candidate's spec and running sigils and its type
- * is not on the mount yet (two of a type never stack, mounts-glyphs.md §10); a minor only with a rolled stat.
+ * is not on the mount yet (two of a type never stack, mounts-glyphs.md §10); a minor only with a rolled stat; a
+ * mythic only with a property or a stat.
  * Order: a glyph in `first` (the baseline's own on this mount, so putting it back is no change), then higher
- * rarity, then (minor) the larger rolled value, then the id.
+ * rarity, then (minor and mythic) the larger rolled value, then the id.
  */
 export function fillCandidates(space, cand, tier, first = new Set()) {
   const { character } = space;
@@ -31,9 +32,9 @@ export function fillCandidates(space, cand, tier, first = new Set()) {
     const running = runningSigils(character, cand);
     pool = pool.filter((g) => !types.has(g.glyphType) && activeMajorIds(character, [g.id], spec, running).size > 0);
   } else {
-    pool = pool.filter((g) => g.secondary);
+    pool = pool.filter((g) => g.secondary || (tier === 'mythic' && g.property));
   }
-  const value = (g) => (tier === 'minor' ? glyphSecondaryValue(g.secondary) : 0);
+  const value = (g) => (tier !== 'major' && g.secondary ? glyphSecondaryValue(g.secondary) : 0);
   const own = (g) => (first.has(g.id) ? 0 : 1);
   return pool.sort((a, b) => own(a) - own(b) || rarityRank(b) - rarityRank(a) || value(b) - value(a) || byString(a.id, b.id));
 }

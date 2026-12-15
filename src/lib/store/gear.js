@@ -13,7 +13,7 @@ export function createGearStore(ctx) {
     const realm = realmOfSet(setKey);
     if (!slotsForRealm(realm).includes(slot)) return false;
     return ctx.edit((c) => {
-      c.equipment[setKey].items[slot] = normaliseItem(item, { cls: c.class, realm });
+      c.equipment[setKey].items[slot] = normaliseItem(item, { cls: c.class, realm, slot });
       return true;
     });
   }
@@ -59,7 +59,7 @@ export function createGearStore(ctx) {
       const from = c.equipment[fromKey];
       const to = c.equipment[toKey];
       for (const slot of BASE_SLOTS) {
-        to.items[slot] = normaliseItem(JSON.parse(JSON.stringify(from.items[slot])), { cls: c.class, realm: 'base' });
+        to.items[slot] = normaliseItem(JSON.parse(JSON.stringify(from.items[slot])), { cls: c.class, realm: 'base', slot });
         to.enchantSlots[slot] = from.enchantSlots[slot];
       }
       return true;

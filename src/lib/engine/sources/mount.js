@@ -1,4 +1,5 @@
-// Mount source (a10): the ridden mount's base percentages plus its socketed minor-glyph secondaries.
+// Mount source (a10): the ridden mount's base percentages plus its socketed glyphs' secondaries and the
+// mythic glyph's property.
 // Pure; the caller resolves which glyphs are socketed on the ridden mount. Facts:
 // docs/Reference/Game/mounts-glyphs.md §4, §5, §9.
 import { GLYPH_SECONDARY_POOL, GLYPH_MAX_QUALITY, MYTHIC_GLYPH_MAX_QUALITY } from '../../game/mountsGlyphs.js';
@@ -50,8 +51,9 @@ export function glyphSecondaryValue({ stat, quality }) {
 /**
  * port of calculateMountBonuses L1224876-1225023, on resolved inputs.
  * @param {{baseHp:number, baseAtk:number, level:number}|null} mount  the ridden mount (null = none: zeros)
- * @param {{sealed?: boolean, secondary?: {stat:string, quality:number}|null}[]} [glyphs]  the glyphs
- *   socketed on that mount. Sealed glyphs and glyphs without a secondary (major, mythic) add nothing.
+ * @param {{sealed?: boolean, rarity?: string, property?: string|null, secondary?: {stat:string, quality:number}|null}[]} [glyphs]  the glyphs
+ *   socketed on that mount. A sealed glyph adds nothing; a glyph without a secondary adds no stat. The first
+ *   glyph with a mythic `property` sets `mythicGlyph` (3.0.2 L1324068-1324087); the key is absent without one.
  * @returns {import('../types.js').MountBonuses}
  */
 export function calculateMountBonuses(mount, glyphs = []) {
@@ -61,7 +63,9 @@ export function calculateMountBonuses(mount, glyphs = []) {
   out.attackPercent += eff.atk;
   out.hpPercent += eff.hp;
   for (const g of glyphs) {
-    if (!g || g.sealed || !g.secondary) continue;
+    if (!g || g.sealed) continue;
+    if (g.property && !out.mythicGlyph) out.mythicGlyph = { property: g.property, rarity: g.rarity };
+    if (!g.secondary) continue;
     const d = poolByStat.get(g.secondary.stat);
     if (!d) continue;
     const key = secondaryKey(d.statEnum);

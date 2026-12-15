@@ -85,12 +85,12 @@ function petBonuses(character, preset) {
   }, altar.level, altar.tier);
 }
 
-/** The ridden mount plus the minor glyphs socketed on it (sealed glyphs add nothing). */
+/** The ridden mount plus the minor and mythic glyphs socketed on it (sealed glyphs add nothing; a major has no stat). */
 function mountInput(character, preset) {
   const mount = preset?.mountId ? (character.mounts ?? []).find((m) => m.id === preset.mountId) : null;
   if (!mount) return { mount: null, glyphs: [] };
   const byId = new Map((character.glyphs ?? []).map((g) => [g.id, g]));
-  const glyphs = (mount.glyphs?.minor ?? []).map((id) => byId.get(id)).filter((g) => g && !g.sealed);
+  const glyphs = [...(mount.glyphs?.minor ?? []), ...(mount.glyphs?.mythic ?? [])].map((id) => byId.get(id)).filter((g) => g && !g.sealed);
   return { mount, glyphs };
 }
 

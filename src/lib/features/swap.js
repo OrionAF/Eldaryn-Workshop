@@ -19,6 +19,7 @@ import { equipSetKey } from '../build/presetInputs.js';
 import { anchoredDeltaDetailed } from '../engine/pipeline/anchoredDelta.js';
 import { sheetKeyMeta, toDisplay } from '../engine/pipeline/sheet.js';
 import { holm } from '../engine/metrics.js';
+import { withGodstonesOf } from '../engine/core/godstones.js';
 import { statByEnum } from '../game/stats.js';
 import { resolveTarget, makeObjective, enemyDealsDamage, meetsTarget } from '../search/objectives.js';
 import { lookSchedule } from '../engine/stats/index.js';
@@ -210,7 +211,8 @@ export function swapBuilder(character, { realm = 'base', presetIds = null, sets 
     if (!changes.length) return { fighter, method, approx: false, errors: {} };
     if (method === 'anchored') {
       const a = anchoredDeltaDetailed(fighter.stats, changesRawDelta(character.equipment?.[p.setKey]?.items, changes), { ...res.ctx, exact: res.exact });
-      return { fighter: { ...fighter, stats: a.stats }, method, approx: a.approx, errors: a.errors };
+      const items = withItems(character, p.setKey, changes).equipment[p.setKey].items;
+      return { fighter: { ...fighter, stats: withGodstonesOf(a.stats, items) }, method, approx: a.approx, errors: a.errors };
     }
     return { fighter: buildFighter(withItems(character, p.setKey, changes), p.presetId, { realm }), method, approx: false, errors: {} };
   }

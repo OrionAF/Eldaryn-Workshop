@@ -1,5 +1,6 @@
 // model/glyphs.js - owned by B4. Persisted character field: glyphs (the character-wide inventory).
 // Shape (rebuild-plan §3): glyphs: [{ id, glyphType, rarity, sealed, secondary: {stat, quality}|null }].
+// The crafted Artificer's Glyph (doc §11) also has `property: id|null`; no other glyph has the key.
 // Equip state is NOT here: sockets live on the mount (model/mounts.js), glyph effects follow the ridden mount.
 // Game facts: Game/mounts-glyphs.md §8 (architecture), §9 (minor secondary), §10 (major), §11 (mythic).
 //
@@ -25,6 +26,7 @@ import {
   MYTHIC_GLYPH_MAX_QUALITY,
 } from '../game/mountsGlyphs.js';
 import { available } from '../game/classes.js';
+import { MYTHIC_GLYPH_TYPE, MYTHIC_GLYPH_RARITIES, MYTHIC_GLYPH_STATS, MYTHIC_GLYPH_PROPERTIES, mythicGlyphPoolForClass, mythicGlyphProperty } from '../game/professions.js';
 import { newId } from './character.js';
 
 /** Doc §8: rarity ladder for minor/major/mythic glyphs. Minor types fix their rarity; others pick per instance. */
@@ -61,10 +63,22 @@ export function glyphTypeInfo(glyphType) {
 
 export const glyphTier = (glyphType) => glyphTypeInfo(glyphType)?.tier ?? null;
 
+/** Whether this is the crafted mythic glyph, the one type that carries a property (doc §11). */
+export const hasGlyphProperty = (glyphType) => glyphType === MYTHIC_GLYPH_TYPE.id;
+
+/** Stats the crafted mythic glyph can carry (doc §11), as pool keys. */
+export const PROPERTY_GLYPH_STATS = GLYPH_SECONDARY_POOL.filter((s) => MYTHIC_GLYPH_STATS.includes(s.statEnum)).map((s) => s.stat);
+
+const PROPERTY_GLYPH_RARITIES = GLYPH_RARITY_LADDER.filter((r) => MYTHIC_GLYPH_RARITIES.includes(r.toUpperCase()));
+
+/** The properties this class can have on a crafted mythic glyph (all of them while the class is unknown). */
+export const glyphPropertiesFor = (cls) => (cls ? mythicGlyphPoolForClass(cls) : MYTHIC_GLYPH_PROPERTIES);
+
 /** Rarities an instance of this type can take (a single entry for minor types). */
 export function glyphRarityOptions(glyphType) {
   const info = glyphTypeInfo(glyphType);
   if (!info) return [];
+  if (hasGlyphProperty(glyphType)) return PROPERTY_GLYPH_RARITIES;
   return info.rarity ? [info.rarity] : FREE_GLYPH_RARITIES;
 }
 
@@ -164,12 +178,30 @@ function normaliseSecondary(raw, rarity) {
   return { stat: raw.stat, quality: Number.isFinite(q) ? Math.min(hi, Math.max(lo, q)) : lo };
 }
 
+// The client reads a rarity below Epic as Rare and the rest as Epic (mythicGlyphRarityOf 3.0.2 L1215821-1215868).
+const propertyGlyphRarity = (rarity) => (GLYPH_RARITY_LADDER.indexOf(rarity) >= GLYPH_RARITY_LADDER.indexOf('Epic') ? 'Epic' : 'Rare');
+
+function normalisePropertyGlyph(raw, ctx) {
+  const rarity = propertyGlyphRarity(raw.rarity);
+  const sealed = raw.sealed === true;
+  const prop = mythicGlyphProperty(raw.property);
+  return {
+    id: typeof raw.id === 'string' && raw.id ? raw.id : newId('g'),
+    glyphType: raw.glyphType,
+    rarity,
+    sealed,
+    secondary: !sealed && PROPERTY_GLYPH_STATS.includes(raw.secondary?.stat) ? normaliseSecondary(raw.secondary, rarity) : null,
+    property: prop && (!ctx.class || prop.classes.includes(ctx.class)) ? prop.id : null,
+  };
+}
+
 /** One raw glyph -> a valid glyph, or null when its type does not resolve (or is another class's major). */
 export function normaliseGlyph(raw, ctx = {}) {
   if (!raw || typeof raw !== 'object') return null;
   const info = glyphTypeInfo(raw.glyphType);
   if (!info) return null;
   if (info.tier === 'major' && ctx.class && info.def.playerClass !== ctx.class) return null;
+  if (hasGlyphProperty(info.id)) return normalisePropertyGlyph(raw, ctx);
   const rarity = info.rarity ?? (FREE_GLYPH_RARITIES.includes(raw.rarity) ? raw.rarity : 'Common');
   const sealed = raw.sealed === true;
   return {
@@ -182,8 +214,8 @@ export function normaliseGlyph(raw, ctx = {}) {
   };
 }
 
-export function newGlyph({ glyphType, rarity, sealed = false, secondary = null } = {}, ctx = {}) {
-  return normaliseGlyph({ id: newId('g'), glyphType, rarity, sealed, secondary }, ctx);
+export function newGlyph({ glyphType, rarity, sealed = false, secondary = null, property = null } = {}, ctx = {}) {
+  return normaliseGlyph({ id: newId('g'), glyphType, rarity, sealed, secondary, property }, ctx);
 }
 
 export function defaultGlyphs() {

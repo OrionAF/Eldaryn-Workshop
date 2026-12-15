@@ -3,7 +3,11 @@
 //
 //   Equip = { items: Record<Slot, Item|null>, enchantSlots: Record<Slot, stoneId|null> }  (one socket per slot of the realm)
 //   Item  = { rarity: RarityId|null, itemType: ItemType|null, itemLevel: int|null, quality: 1..100|null,
-//             primaryStats: {attack, hp}, secondaryStats: [{type, value}], conduit: {type, value}|null }
+//             primaryStats: {attack, hp}, secondaryStats: [{type, value}], conduit: {type, value}|null,
+//             godstone?: {effect, rarity} }
+//
+// `godstone` (forge.md §4.2) exists only on an equipped Weapon or Offhand that has one; the key is absent
+// otherwise. It belongs to the item, so a replaced item takes it along: a drop never has one.
 //
 // `quality` is derived, never entered: the game's calculateItemQuality over the secondaries at the
 // item's level (gear.md §5), null without an item level or secondaries. `itemType` is the cosmetic
@@ -30,6 +34,7 @@ import {
   calculateItemQuality,
   itemTypesFor,
 } from '../game/gear.js';
+import { GODSTONE_RARITIES, GODSTONE_SLOTS, godstoneEffect } from '../game/professions.js';
 
 export { itemStatLevel };
 
@@ -140,11 +145,24 @@ export function emptyItem() {
   return { rarity: null, itemType: null, itemLevel: null, quality: null, primaryStats: { attack: 0, hp: 0 }, secondaryStats: [], conduit: null };
 }
 
+/** A raw Godstone in a slot -> {effect, rarity}, or null: another slot, an unknown effect or an unknown rarity. */
+function normaliseGodstone(raw, slot) {
+  if (!GODSTONE_SLOTS.includes(slot) || !godstoneEffect(raw?.effect) || !GODSTONE_RARITIES.includes(raw.rarity)) return null;
+  return { effect: raw.effect, rarity: raw.rarity };
+}
+
+/** The Godstone effect the other of the two slots holds: the game refuses the same one twice. Null when none. */
+export function otherGodstoneEffect(items, slot) {
+  const other = GODSTONE_SLOTS.find((s) => s !== slot);
+  return GODSTONE_SLOTS.includes(slot) ? items?.[other]?.godstone?.effect ?? null : null;
+}
+
 /**
  * Any value -> a valid Item or null. `cls` gates the secondary pool (game/classes available());
  * a null class applies no class gating. Idempotent. Secondary values above the item-level ceiling are
  * clamped and illegal conduits dropped; `ascension` (Drop Check callers) caps the item level at the
  * character's own step, owned gear leaves it null (top step, see itemWarnings); both push an entry to `report` (an array) when given.
+ * A Godstone is kept only with the equipment `slot` it sits in (callers without one hold a drop).
  */
 export function normaliseItem(raw, { cls = null, realm = 'base', report = null, slot = null, ascension = null } = {}) {
   if (!raw || typeof raw !== 'object') return null;
@@ -177,6 +195,7 @@ export function normaliseItem(raw, { cls = null, realm = 'base', report = null, 
     }
   }
   const itemType = itemTypesFor(rarity).some((t) => t.type === raw.itemType) ? raw.itemType : null;
+  const godstone = normaliseGodstone(raw.godstone, slot);
   return {
     rarity,
     itemType,
@@ -185,6 +204,7 @@ export function normaliseItem(raw, { cls = null, realm = 'base', report = null, 
     primaryStats: { attack: nonNeg(raw.primaryStats?.attack), hp: nonNeg(raw.primaryStats?.hp) },
     secondaryStats,
     conduit,
+    ...(godstone ? { godstone } : {}),
   };
 }
 
@@ -270,13 +290,15 @@ export function migrateEquipmentFromV1(v1Character) {
   return { value, idMap: {} };
 }
 
-/** Sockets must point at a stone in the set's own pool, and one stone fills one slot per set. */
+/** Sockets must point at a stone in the set's own pool, one stone fills one slot per set, and the Offhand cannot repeat the Weapon's Godstone effect. */
 export function reconcileEquipment(character) {
   const eq = character?.equipment;
   if (!eq) return;
   for (const { key } of EQUIP_SETS) {
     const set = eq[key];
     if (!set) continue;
+    const offhand = set.items?.OFFHAND;
+    if (offhand?.godstone && offhand.godstone.effect === otherGodstoneEffect(set.items, 'OFFHAND')) delete offhand.godstone;
     const stones = (key === 'oblivion' ? character.oblivionEnchantStones : character.enchantStones) ?? [];
     const pool = new Set(stones.map((s) => s.id));
     const used = new Set();

@@ -1,12 +1,13 @@
 // L1 catalogue: mount species, glyph tiers and the 42 major glyph modifiers. Lookups only.
 // Sources: Game/mounts-glyphs.md; data/mounts-glyphs.json (majorGlyphModifiers: decompile L1083900-1084786).
 import mountsJson from '../../data/game/mounts-glyphs.json';
+import { MYTHIC_GLYPH_TYPE } from './professions.js';
 
 export const MOUNT_SPECIES = mountsJson.mountSpecies;
 export const MOUNT_RARITY_STAT_RANGE = mountsJson.mountRarityStatRange;
 export const MOUNT_ALTAR_TIERS = mountsJson.altarTiers;
 export const MINOR_GLYPH_TYPES = mountsJson.minorGlyphTypes;
-export const MYTHIC_GLYPH_TYPES = mountsJson.mythicGlyphTypes;
+export const MYTHIC_GLYPH_TYPES = [...mountsJson.mythicGlyphTypes, MYTHIC_GLYPH_TYPE];
 export const GLYPH_QUALITY_BANDS = mountsJson.glyphQualityBands;
 /** Highest secondary quality, 1.4 (Ancient and above; mounts-glyphs.md §9). */
 export const GLYPH_MAX_QUALITY = mountsJson.glyphMaxQuality;
