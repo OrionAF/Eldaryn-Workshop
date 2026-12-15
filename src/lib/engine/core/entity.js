@@ -35,9 +35,15 @@
  * @property {number} spellVamp
  * @property {number} shieldHp
  * @property {number} shieldMax
+ * @property {Object[]} [godstoneStrike]  Godstone procs (core/godstones.js), only when equipped
+ * @property {Object[]} [godstoneGuard]
+ * @property {Object[]} [godstoneSpell]
+ * @property {Object} [mythicGlyph]  the mythic glyph's proc (core/mythicGlyph.js), only when socketed
  */
 
 import { STANCE_FIELDS } from './stances.js';
+import { godstoneEntityFields } from './godstones.js';
+import { mythicGlyphEntityFields } from './mythicGlyph.js';
 
 const orZero = (v) => (v == null ? 0 : v);
 
@@ -79,6 +85,8 @@ export function createPlayerEntity(stats) {
     spellVamp: orZero(s.totalSpellVamp),
     shieldHp: 0,
     shieldMax: 0,
+    ...godstoneEntityFields(s), // 3.0.2
+    ...mythicGlyphEntityFields(s),
   };
 }
 

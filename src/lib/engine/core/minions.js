@@ -208,7 +208,13 @@ export function currentSoulLink(m) {
 // 0 draws otherwise. Returns null when no swing happens (dead, attackSpeed <= 0, timer short).
 // At most one swing per call, as in the client.
 export function minionSwing(m, dtMs, rng) {
-  if (!m.alive || !(m.attackSpeed > 0)) return null;
+  if (!m.alive) return null;
+  const undying = m.mythicUndying; // 3.0.2 Undying Servant: both timers run while the minion lives
+  if (undying) {
+    undying.invulnMs = Math.max(0, undying.invulnMs - dtMs);
+    undying.cooldownLeftMs = Math.max(0, undying.cooldownLeftMs - dtMs);
+  }
+  if (!(m.attackSpeed > 0)) return null;
   if ((m.reapCooldownMs ?? 0) > 0) m.reapCooldownMs = Math.max(0, m.reapCooldownMs - dtMs);
   m.timer += dtMs;
   const interval = minionSwingIntervalMs(m);
@@ -348,7 +354,7 @@ export function rollMinionReap(m, rng) {
 // port of damageMinion: clamps to hp; on death ends buffs, starts the respawn timer and (2.8.2,
 // L1106990-1107060) sets a Death Ward of max(1, floor(maxHp * deathWardPercent / 100)), returned as `deathWard`.
 export function damageMinion(m, amount, context = null, rng = null) {
-  if (!m.alive || !(amount > 0)) return { dealt: 0, died: false };
+  if (!m.alive || !(amount > 0) || m.mythicUndying?.invulnMs > 0) return { dealt: 0, died: false };
   let blocked = false;
   const { dominion, bastion } = m;
   if (dominion || bastion) {
@@ -373,6 +379,17 @@ export function damageMinion(m, amount, context = null, rng = null) {
  */
 export function takeMinionDamage(m, amount) {
   if (!m.alive || !(amount > 0)) return { dealt: 0, died: false };
+  const undying = m.mythicUndying; // 3.0.2 (mounts-glyphs.md §11): a killing blow leaves 1 HP, off cooldown
+  if (undying) {
+    if (undying.invulnMs > 0) return { dealt: 0, died: false };
+    if (amount >= m.hp && undying.cooldownLeftMs <= 0 && undying.durationMs > 0) {
+      const taken = Math.max(0, m.hp - 1);
+      m.hp = 1;
+      undying.invulnMs = undying.durationMs;
+      undying.cooldownLeftMs = undying.cooldownMs;
+      return { dealt: taken, died: false, undying: true };
+    }
+  }
   const dealt = Math.min(m.hp, amount);
   m.hp -= dealt;
   if (m.hp > 0) return { dealt, died: false };
@@ -384,6 +401,8 @@ export function takeMinionDamage(m, amount) {
   m.respawnMs = m.respawnCooldownMs;
   const ward = (m.deathWardPercent ?? 0) > 0 ? Math.max(1, Math.floor((m.maxHp * m.deathWardPercent) / 100)) : 0;
   if (ward > 0) m.deathWard = ward;
+  // 3.0.2 Death Pact: the caller takes the burst with takeMinionDeathPact and applies it
+  if (m.mythicDeathPactPct > 0) m.mythicDeathPactPending = Math.max(1, Math.floor((m.maxHp * m.mythicDeathPactPct) / 100));
   return { dealt, died: true, ...(ward > 0 ? { deathWard: ward } : {}) };
 }
 

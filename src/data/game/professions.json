@@ -1,0 +1,501 @@
+{
+  "_source": "client 3.0.2: Godstones L1140737-1141064 (module 4219), mythic mount glyph L1142262-1142518 (module 4221). Docs: forge.md §4.2, mounts-glyphs.md §11.",
+  "godstone": {
+    "enabled": true,
+    "procs": {
+      "pve": true,
+      "arena": true
+    },
+    "rarities": [
+      "COMMON",
+      "UNCOMMON",
+      "RARE",
+      "EPIC"
+    ],
+    "effects": [
+      {
+        "id": "sundering",
+        "type": "weapon",
+        "name": "Sundering",
+        "enabled": true,
+        "kind": "strike",
+        "chancePct": 5,
+        "value": {
+          "COMMON": 10,
+          "UNCOMMON": 13,
+          "RARE": 17,
+          "EPIC": 20
+        }
+      },
+      {
+        "id": "flurry",
+        "type": "weapon",
+        "name": "Flurry",
+        "enabled": true,
+        "kind": "strike",
+        "chancePct": 20,
+        "value": {
+          "COMMON": 2.5,
+          "UNCOMMON": 3.3,
+          "RARE": 4.2,
+          "EPIC": 5
+        }
+      },
+      {
+        "id": "executioner",
+        "type": "weapon",
+        "name": "Executioner",
+        "enabled": true,
+        "kind": "strike",
+        "chancePct": 10,
+        "belowHpPct": 30,
+        "value": {
+          "COMMON": 10,
+          "UNCOMMON": 13,
+          "RARE": 17,
+          "EPIC": 20
+        }
+      },
+      {
+        "id": "opening_blow",
+        "type": "weapon",
+        "name": "Opening Blow",
+        "enabled": true,
+        "kind": "strike",
+        "chancePct": 100,
+        "opening": true,
+        "value": {
+          "COMMON": 40,
+          "UNCOMMON": 60,
+          "RARE": 80,
+          "EPIC": 100
+        }
+      },
+      {
+        "id": "might",
+        "type": "weapon",
+        "name": "Might",
+        "enabled": false,
+        "kind": "stat",
+        "stat": "ATTACK_PERCENT",
+        "value": {
+          "COMMON": 0.8,
+          "UNCOMMON": 1,
+          "RARE": 1.3,
+          "EPIC": 1.5
+        }
+      },
+      {
+        "id": "sorcery",
+        "type": "weapon",
+        "name": "Sorcery",
+        "enabled": false,
+        "kind": "stat",
+        "stat": "SPELL_DAMAGE",
+        "value": {
+          "COMMON": 1,
+          "UNCOMMON": 1.5,
+          "RARE": 2,
+          "EPIC": 2.5
+        }
+      },
+      {
+        "id": "ferocity",
+        "type": "weapon",
+        "name": "Ferocity",
+        "enabled": false,
+        "kind": "stat",
+        "stat": "CRIT_DAMAGE",
+        "value": {
+          "COMMON": 0.015,
+          "UNCOMMON": 0.02,
+          "RARE": 0.025,
+          "EPIC": 0.03
+        }
+      },
+      {
+        "id": "bulwark",
+        "type": "offhand",
+        "name": "Bulwark",
+        "enabled": false,
+        "kind": "stat",
+        "stat": "HEALTH_PERCENT",
+        "value": {
+          "COMMON": 0.8,
+          "UNCOMMON": 1.2,
+          "RARE": 1.5,
+          "EPIC": 1.9
+        }
+      },
+      {
+        "id": "warding",
+        "type": "offhand",
+        "name": "Warding",
+        "enabled": false,
+        "kind": "stat",
+        "stat": "SPELL_RESIST",
+        "value": {
+          "COMMON": 0.3,
+          "UNCOMMON": 0.5,
+          "RARE": 0.6,
+          "EPIC": 0.8
+        }
+      },
+      {
+        "id": "renewal",
+        "type": "offhand",
+        "name": "Renewal",
+        "enabled": false,
+        "kind": "stat",
+        "stat": "HP_REGEN",
+        "value": {
+          "COMMON": 0.2,
+          "UNCOMMON": 0.3,
+          "RARE": 0.4,
+          "EPIC": 0.5
+        }
+      },
+      {
+        "id": "steadfast",
+        "type": "offhand",
+        "name": "Steadfast",
+        "enabled": false,
+        "kind": "stat",
+        "stat": "PVP_DEFENSE",
+        "value": {
+          "COMMON": 2,
+          "UNCOMMON": 3,
+          "RARE": 4,
+          "EPIC": 5
+        }
+      },
+      {
+        "id": "reprisal",
+        "type": "offhand",
+        "name": "Reprisal",
+        "enabled": true,
+        "kind": "reflect",
+        "chancePct": 10,
+        "value": {
+          "COMMON": 8,
+          "UNCOMMON": 12,
+          "RARE": 16,
+          "EPIC": 20
+        }
+      },
+      {
+        "id": "aegis",
+        "type": "offhand",
+        "name": "Aegis",
+        "enabled": true,
+        "kind": "mitigate",
+        "chancePct": 3,
+        "value": {
+          "COMMON": 8,
+          "UNCOMMON": 12,
+          "RARE": 16,
+          "EPIC": 20
+        }
+      },
+      {
+        "id": "second_wind",
+        "type": "offhand",
+        "name": "Second Wind",
+        "enabled": true,
+        "kind": "heal",
+        "belowHpPct": 30,
+        "value": {
+          "COMMON": 3,
+          "UNCOMMON": 4,
+          "RARE": 5,
+          "EPIC": 6
+        }
+      },
+      {
+        "id": "spell_echo",
+        "type": "weapon",
+        "name": "Spell Echo",
+        "enabled": true,
+        "kind": "spell",
+        "spell": "echo",
+        "requires": "spells",
+        "chancePct": {
+          "COMMON": 4,
+          "UNCOMMON": 5,
+          "RARE": 6,
+          "EPIC": 8
+        },
+        "value": {
+          "COMMON": 100,
+          "UNCOMMON": 100,
+          "RARE": 100,
+          "EPIC": 100
+        }
+      },
+      {
+        "id": "unstable_rune",
+        "type": "weapon",
+        "name": "Unstable Rune",
+        "enabled": true,
+        "kind": "spell",
+        "spell": "rune",
+        "requires": "dot_spells",
+        "chancePct": 10,
+        "value": {
+          "COMMON": 8,
+          "UNCOMMON": 11,
+          "RARE": 14,
+          "EPIC": 17
+        }
+      },
+      {
+        "id": "quickening",
+        "type": "weapon",
+        "name": "Quickening",
+        "enabled": true,
+        "kind": "spell",
+        "spell": "quicken",
+        "requires": "spells",
+        "chancePct": 10,
+        "value": {
+          "COMMON": 20,
+          "UNCOMMON": 30,
+          "RARE": 40,
+          "EPIC": 50
+        }
+      },
+      {
+        "id": "barrier_surge",
+        "type": "offhand",
+        "name": "Barrier Surge",
+        "enabled": true,
+        "kind": "spell",
+        "spell": "barrier",
+        "requires": "shield",
+        "chancePct": 100,
+        "value": {
+          "COMMON": 4,
+          "UNCOMMON": 6,
+          "RARE": 8,
+          "EPIC": 10
+        }
+      }
+    ]
+  },
+  "mythicGlyph": {
+    "enabled": true,
+    "procs": {
+      "pve": true,
+      "arena": true
+    },
+    "glyphType": {
+      "id": "g-artificer",
+      "name": "Artificer's Glyph",
+      "tier": "MYTHIC",
+      "icon": "gem",
+      "crafted": true
+    },
+    "rarities": [
+      "RARE",
+      "EPIC"
+    ],
+    "secondaryStats": [
+      "ATTACK_PERCENT",
+      "HEALTH_PERCENT",
+      "CRIT_DAMAGE",
+      "HP_REGEN",
+      "SPELL_RESIST"
+    ],
+    "properties": [
+      {
+        "id": "lingering_shock",
+        "name": "Lingering Shock",
+        "classes": [
+          "WARRIOR",
+          "SENTINEL",
+          "MYSTIC",
+          "NECROMANCER"
+        ],
+        "value": {
+          "RARE": 15,
+          "EPIC": 25
+        }
+      },
+      {
+        "id": "predators_feast",
+        "name": "Predator's Feast",
+        "classes": [
+          "WARRIOR",
+          "SENTINEL",
+          "MYSTIC",
+          "NECROMANCER"
+        ],
+        "value": {
+          "RARE": 50,
+          "EPIC": 100
+        }
+      },
+      {
+        "id": "festering_mark",
+        "name": "Festering Mark",
+        "classes": [
+          "WARRIOR",
+          "SENTINEL",
+          "MYSTIC",
+          "NECROMANCER"
+        ],
+        "value": {
+          "RARE": 6,
+          "EPIC": 10
+        }
+      },
+      {
+        "id": "defiance",
+        "name": "Defiance",
+        "classes": [
+          "WARRIOR",
+          "SENTINEL",
+          "MYSTIC",
+          "NECROMANCER"
+        ],
+        "value": {
+          "RARE": 10,
+          "EPIC": 15
+        },
+        "param": 30
+      },
+      {
+        "id": "twin_fang",
+        "name": "Twin Fang",
+        "classes": [
+          "WARRIOR",
+          "SENTINEL"
+        ],
+        "value": {
+          "RARE": 20,
+          "EPIC": 30
+        }
+      },
+      {
+        "id": "riposte",
+        "name": "Riposte",
+        "classes": [
+          "WARRIOR",
+          "SENTINEL"
+        ],
+        "value": {
+          "RARE": 10,
+          "EPIC": 15
+        }
+      },
+      {
+        "id": "momentum",
+        "name": "Momentum",
+        "classes": [
+          "WARRIOR",
+          "SENTINEL",
+          "MYSTIC"
+        ],
+        "gate": "MYSTIC_DRUID",
+        "value": {
+          "RARE": 4,
+          "EPIC": 6
+        },
+        "param": 5
+      },
+      {
+        "id": "spiked_fury",
+        "name": "Spiked Fury",
+        "classes": [
+          "WARRIOR"
+        ],
+        "value": {
+          "RARE": 25,
+          "EPIC": 40
+        }
+      },
+      {
+        "id": "shatter",
+        "name": "Shatter",
+        "classes": [
+          "MYSTIC"
+        ],
+        "gate": "MYSTIC_MAGE",
+        "value": {
+          "RARE": 25,
+          "EPIC": 40
+        },
+        "capPctTargetMaxHp": {
+          "RARE": 10,
+          "EPIC": 15
+        },
+        "cooldownMs": 15000
+      },
+      {
+        "id": "crushing_weight",
+        "name": "Crushing Weight",
+        "classes": [
+          "MYSTIC"
+        ],
+        "gate": "URSINE",
+        "value": {
+          "RARE": 20,
+          "EPIC": 35
+        }
+      },
+      {
+        "id": "pack_hunt",
+        "name": "Pack Hunt",
+        "classes": [
+          "MYSTIC"
+        ],
+        "gate": "LUPINE",
+        "value": {
+          "RARE": 15,
+          "EPIC": 25
+        }
+      },
+      {
+        "id": "undying_servant",
+        "name": "Undying Servant",
+        "classes": [
+          "NECROMANCER"
+        ],
+        "gate": "NECROMANCER_DEATHLORD",
+        "value": {
+          "RARE": 1500,
+          "EPIC": 2500
+        },
+        "cooldownMs": 20000
+      },
+      {
+        "id": "death_pact",
+        "name": "Death Pact",
+        "classes": [
+          "NECROMANCER"
+        ],
+        "gate": "NECROMANCER_DEATHLORD",
+        "value": {
+          "RARE": 15,
+          "EPIC": 25
+        },
+        "capPctTargetMaxHp": {
+          "RARE": 10,
+          "EPIC": 15
+        }
+      },
+      {
+        "id": "dread_harvest",
+        "name": "Dread Harvest",
+        "classes": [
+          "NECROMANCER"
+        ],
+        "gate": "NECROMANCER_DOOMWEAVER",
+        "value": {
+          "RARE": 10,
+          "EPIC": 15
+        }
+      }
+    ]
+  }
+}

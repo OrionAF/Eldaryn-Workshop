@@ -4,6 +4,8 @@
 // Module 3966, L1092930-1094002.
 
 import { lane } from '../rng.js';
+import { mythicScaleDamage } from './mythicGlyph.js';
+import { rollGodstoneChance } from './godstones.js';
 
 /** @typedef {'BLEED'|'POISON'|'WOUND'|'SLOW'|'CRIT_DOWN'|'ATTACK_DOWN'} DebuffType */
 
@@ -38,6 +40,8 @@ export const DEFAULT_DOT_CRIT_MULT = 1.5;
  * @property {number} [critChance]  percent, tick crit chance
  * @property {number} [critMult]    default 1.5
  * @property {string} [source]
+ * @property {{id: string, chance: number, damage: number, rng: () => number}} [godstoneRune]  the caster's
+ *   Unstable Rune (3.0.2): each tick may add one hit of `damage`
  */
 
 /**
@@ -212,6 +216,7 @@ export function applyDebuff(state, spec, timestamp, ctx = null) {
     d.critChance = n0(spec.critChance);
     d.critMult = spec.critMult == null ? DEFAULT_DOT_CRIT_MULT : spec.critMult;
     d.source = spec.source;
+    if (spec.godstoneRune !== undefined) d.godstoneRune = spec.godstoneRune;
     if (partySlot !== undefined) d.partyFeeders = [newFeeder(partySlot, spec)];
     state.push(d);
     return {
@@ -241,6 +246,7 @@ export function applyDebuff(state, spec, timestamp, ctx = null) {
     existing.critChance = n0(spec.critChance);
     existing.critMult = spec.critMult == null ? DEFAULT_DOT_CRIT_MULT : spec.critMult;
   }
+  if (spec.godstoneRune !== undefined) existing.godstoneRune = spec.godstoneRune;
   if (!existing.isPermanent && !shared) existing.remainingMs = spec.config.durationMs;
   return {
     timestamp,
@@ -307,9 +313,10 @@ export function weakenedAttack(attack, state) {
  * @param {number} dtMs
  * @param {number} timestamp
  * @param {() => number} rng
+ * @param {{id: string, mult: (d: Debuff) => number}} [mod]  the caster's mythic glyph (3.0.2; mythicDebuffTickMod)
  * @returns {{targetHpDelta: number, debuffModifiers: ReturnType<typeof computeDebuffModifiers>, events: Object[]}}
  */
-export function processDebuffsTick(state, dtMs, timestamp, rng) {
+export function processDebuffsTick(state, dtMs, timestamp, rng, mod = undefined) {
   const events = [];
   let targetHpDelta = 0;
   for (let i = state.length - 1; i >= 0; i--) {
@@ -342,7 +349,9 @@ export function processDebuffsTick(state, dtMs, timestamp, rng) {
           d.stackDamages.length > 0 ? d.stackDamages.reduce((a, b) => a + b, 0) : d.damagePerTickFlat * d.stacks;
         // one lane per source and type (engine/rng.js laneRng); a plain rng is its own lanes
         const crit = d.critChance > 0 && lane(rng, `debuff:${d.source?.species ?? ''}:${d.type}`)() * 100 < d.critChance;
-        const dmg = crit ? Math.floor(base * d.critMult) : base;
+        const rolled = crit ? Math.floor(base * d.critMult) : base;
+        const mult = mod !== undefined && rolled > 0 ? mod.mult(d) : 1;
+        const dmg = mythicScaleDamage(rolled, mult);
         targetHpDelta -= dmg;
         const ev = {
           timestamp,
@@ -355,7 +364,16 @@ export function processDebuffsTick(state, dtMs, timestamp, rng) {
         };
         if (crit) ev.isCrit = true;
         ev.source = d.source;
+        if (mult !== 1) ev.mythicGlyph = mod.id;
         events.push(ev);
+        const rune = d.godstoneRune;
+        if (rune && dmg > 0 && rune.damage > 0 && rollGodstoneChance(rune.rng, rune.id, rune.chance)) {
+          targetHpDelta -= rune.damage;
+          events.push({
+            timestamp, type: 'debuff_tick', value: rune.damage, stacks: d.stacks, maxStacks: d.maxStacks,
+            damagePerTick: rune.damage, permanent: d.isPermanent, source: d.source, godstone: rune.id,
+          });
+        }
         d.nextTickIn += d.tickIntervalMs;
       }
     }
