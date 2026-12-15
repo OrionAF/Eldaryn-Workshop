@@ -102,7 +102,15 @@ export function healMinion(a0, a1) {
   return r1.hp - before;
 }
 
-// transcribed from L1094500-1094612
+// transcribed from 3.0.2 L1144221
+export function minionPenetration(a0, a1) {
+  let r0 = 0;
+  if (a0 > 0) r0 = a0;
+  if (!(a1 > 0)) return r0;
+  return applyCombatCeiling(r0 + a1, COMBAT_CEILINGS.MINION_PENETRATION);
+}
+
+// transcribed from L1094500-1094612; penetration from 3.0.2 L1145263-1145275
 export function createMinion(a0, a1, a2) {
   const r1 = a0;
   const r5 = a1;
@@ -111,7 +119,8 @@ export function createMinion(a0, a1, a2) {
   const r6 = nz(r4.totalMinionAttack) / 100;
   const r0 = nz(r4.totalMinionHealth) / 100;
   const maxHp = Math.max(1, Math.floor(r5.maxHp * r1.hpPercent / 100 * (1 + r0)));
-  return {
+  const pen = minionPenetration(nz(r5.penetration), nz(r4.totalMinionPenetration));
+  const out = {
     species: r1.species,
     name: r1.name,
     icon: r1.icon,
@@ -130,6 +139,8 @@ export function createMinion(a0, a1, a2) {
     respawnMs: 0,
     summonCastMs: nz(r1.summonCastMs),
   };
+  if (pen > 0) out.penetration = pen;
+  return out;
 }
 
 // transcribed from L1094757-1094789

@@ -27,6 +27,7 @@
     blockChanceFlat: 'Block Chance', penetrationFlat: 'Penetration', missChanceFlat: 'Evasion', blindChanceFlat: 'Blind Chance',
     paralyzeChanceFlat: 'Paralyze Chance', spellResistFlat: 'Spell Resist', spellDamageFlat: 'Spell Damage',
     spellCritChanceFlat: 'Spell Crit', spellVampFlat: 'Spell Vamp', minionHealthPercent: 'Minion Health', soulLinkFlat: 'Soul Link',
+    minionPenetrationFlat: 'Minion Penetration',
   };
 
   const character = $derived(rosterStore.current);

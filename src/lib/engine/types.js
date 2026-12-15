@@ -6,7 +6,7 @@
 
 /**
  * SecondaryStatType enum names (stats.md §1.2, L665656-665713).
- * @typedef {'ATTACK_SPEED'|'DOUBLE_HIT'|'CRIT_CHANCE'|'CRIT_DAMAGE'|'HP_REGEN'|'LIFESTEAL'|'HEALTH_PERCENT'|'ATTACK_PERCENT'|'DAMAGE_REDUCTION'|'BLOCK_CHANCE'|'MISS_CHANCE'|'BLIND_CHANCE'|'PARALYZE_CHANCE'|'PENETRATION'|'PVP_ATTACK'|'PVP_DEFENSE'|'SPELL_DAMAGE'|'SPELL_RESIST'|'SPELL_CRIT_CHANCE'|'SPELL_VAMP'|'DISRUPTION_CHANCE'|'FEAR_CHANCE'|'MINION_ATTACK'|'MINION_HEALTH'|'MINION_CRIT_CHANCE'|'MINION_LIFESTEAL'|'SOUL_LINK'|'MINION_ATTACK_SPEED'|'OBLIVION_POWER'} SecondaryStatType
+ * @typedef {'ATTACK_SPEED'|'DOUBLE_HIT'|'CRIT_CHANCE'|'CRIT_DAMAGE'|'HP_REGEN'|'LIFESTEAL'|'HEALTH_PERCENT'|'ATTACK_PERCENT'|'DAMAGE_REDUCTION'|'BLOCK_CHANCE'|'MISS_CHANCE'|'BLIND_CHANCE'|'PARALYZE_CHANCE'|'PENETRATION'|'PVP_ATTACK'|'PVP_DEFENSE'|'SPELL_DAMAGE'|'SPELL_RESIST'|'SPELL_CRIT_CHANCE'|'SPELL_VAMP'|'DISRUPTION_CHANCE'|'FEAR_CHANCE'|'MINION_ATTACK'|'MINION_HEALTH'|'MINION_CRIT_CHANCE'|'MINION_LIFESTEAL'|'SOUL_LINK'|'MINION_ATTACK_SPEED'|'MINION_PENETRATION'|'OBLIVION_POWER'} SecondaryStatType
  */
 
 /**
@@ -113,6 +113,7 @@
  * @property {number} minionLifesteal
  * @property {number} soulLink
  * @property {number} minionAttackSpeed
+ * @property {number} minionPenetration  since 3.0.2
  */
 
 /**
@@ -156,6 +157,7 @@
  * @property {number|null} spellVampFlat
  * @property {number|null} minionHealthPercent  since 2.7.4 (Radiant Necromancer)
  * @property {number|null} soulLinkFlat  since 2.7.4 (Radiant Necromancer)
+ * @property {number|null} minionPenetrationFlat  since 3.0.2 (Shadow Necromancer)
  */
 
 /** @typedef {StoneBonuses} UnusedBonuses  (a7: never populated by the client; pass undefined) */
@@ -209,6 +211,7 @@
  * @property {number} minionCritChance
  * @property {number} minionLifesteal
  * @property {number} minionAttackSpeed
+ * @property {number} minionPenetration  since 3.0.2
  * @property {number} soulLink
  */
 
@@ -252,6 +255,7 @@
  * @property {number} totalMinionLifesteal
  * @property {number} totalSoulLink
  * @property {number} totalMinionAttackSpeed
+ * @property {number} totalMinionPenetration  since 3.0.2
  * @property {number} totalDominion
  * @property {number} totalOblivionPower
  * @property {number} totalFlameConduit
@@ -276,6 +280,7 @@
  * @property {number} [rawMinionCritChance]
  * @property {number} [rawMinionLifesteal]
  * @property {number} [rawSoulLink]
+ * @property {number} [rawMinionPenetration]
  */
 
 /**

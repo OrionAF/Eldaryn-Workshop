@@ -109,6 +109,8 @@ function corpus(c, opponent) {
 // 2.10.1: both Necromancer specs' PVP outcomes re-recorded for the minion HP cap (combat-pvp.md §3).
 // 2.10.2: log hashes re-recorded where a pierce through a block or miss crit: the row now carries isCrit
 // (combat-pve.md §5.4). No outcome hash and no PVP hash moved.
+// 3.0.2: both Necromancer specs re-recorded: Shadow Awakening gives Minion Penetration instead of Spell Vamp.
+// With the old awakening.json every hash still matched.
 const EXPECTED = {
   'WARRIOR_DPS': {
     dummy: ['218b107f', 'f6cca40d'],
@@ -210,25 +212,25 @@ const EXPECTED = {
     dummy: ['28e2e3bc', 'ab98c45e'],
     chapter: ['fcb00085', '79181664'],
     dungeon: ['0ae42125', '83ca9b98'],
-    'dungeon-hard': ['b38522f4', '096dee18'],
+    'dungeon-hard': ['a05c4222', '096dee18'],
     raid: ['3d93a935', '12311046'],
-    oblivion: ['90882480', '45026043'],
-    'oblivion-cut': ['f36ac5ea', '69468e17'],
+    oblivion: ['cf9be161', '1c22a7b2'],
+    'oblivion-cut': ['277127f7', '616c6f21'],
     worldBoss: ['48e5002a', '77176d6e'],
-    'pvp-attacker': ['caa8b51e', 'e98db7b4'],
-    'pvp-defender': ['fe2585c0', 'bbcc772a'],
+    'pvp-attacker': ['b6e89f0c', '22373a79'],
+    'pvp-defender': ['8f299a3e', 'f8e890ad'],
   },
   'NECROMANCER_DOOMWEAVER': {
-    dummy: ['d1206acf', 'bde86012'],
-    chapter: ['34354f5d', '4bc5c5d1'],
-    dungeon: ['75ec87eb', '8d96b004'],
-    'dungeon-hard': ['449fdecb', '77ffc295'],
-    raid: ['e16674f5', '6b3f89e4'],
-    oblivion: ['a17dc579', '12005892'],
-    'oblivion-cut': ['69c67159', 'f9613669'],
-    worldBoss: ['1d0fe468', '5982a49c'],
-    'pvp-attacker': ['63e56876', 'fe0510c2'],
-    'pvp-defender': ['eb05becd', '0e869203'],
+    dummy: ['d1206acf', '7f03a345'],
+    chapter: ['34354f5d', '1b939d68'],
+    dungeon: ['75ec87eb', '25ce1fe3'],
+    'dungeon-hard': ['449fdecb', '1c9a35b2'],
+    raid: ['e16674f5', 'cfeb4f3f'],
+    oblivion: ['fc20ffc9', 'e7022287'],
+    'oblivion-cut': ['42f971a8', '5d6ae738'],
+    worldBoss: ['b739c8d2', '5ad9e922'],
+    'pvp-attacker': ['eb65f29c', 'd48e49c9'],
+    'pvp-defender': ['c169a0de', '9dc5fcd3'],
   },
   'REAL_WARRIOR_L72': {
     dummy: ['754f8475', '3fafb564'],

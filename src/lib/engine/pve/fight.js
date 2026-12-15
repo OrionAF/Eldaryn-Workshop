@@ -1144,7 +1144,7 @@ const PVE_MOB_KEYS = Object.freeze([
 // createMinion reads the Dominion tier from the same totals (2.8.2 L1105537-1105540)
 const MINION_STAT_KEYS = Object.freeze([
   'totalMinionAttack', 'totalMinionHealth', 'totalMinionAttackSpeed', 'totalMinionCritChance',
-  'totalMinionLifesteal', 'totalSoulLink', 'totalDominion',
+  'totalMinionLifesteal', 'totalSoulLink', 'totalMinionPenetration', 'totalDominion',
 ]);
 
 /**

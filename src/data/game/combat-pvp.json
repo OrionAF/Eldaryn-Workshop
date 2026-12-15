@@ -593,7 +593,8 @@
    "MINION_CRIT_CHANCE": 95,
    "MINION_LIFESTEAL": 80,
    "SOUL_LINK": 80,
-   "MINION_ATTACK_SPEED": 4.5
+   "MINION_ATTACK_SPEED": 4.5,
+   "MINION_PENETRATION": 80
   },
   "note": "Caps applied to buff-boosted values inside combat (module 3959 slot1). Hard/soft stat caps are owned by stats.md."
  },

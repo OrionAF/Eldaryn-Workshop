@@ -6,7 +6,7 @@ const EXPECTED = {
   MYSTIC: 'Attack|Attack %|Health|Health %|Attack Speed|Crit Chance|Crit Spell %|Crit Damage|Spell Damage|Lifesteal|Spell Vamp|HP Regen|DMG Reduction|Block Chance|Disruption|Penetration|Spell Resist|PVP Attack|PVP Defense|Flame Conduit|Earthen Conduit|Dark Conduit',
   SENTINEL: 'Attack|Attack %|Health|Health %|Attack Speed|Crit Chance|Crit Damage|Double Hit|Spell Damage|Lifesteal|HP Regen|Miss Chance|Blind Chance|Paralyze Chance|Penetration|Spell Resist|PVP Attack|PVP Defense|Flame Conduit|Earthen Conduit|Dark Conduit',
   WARRIOR: 'Attack|Attack %|Health|Health %|Attack Speed|Crit Chance|Crit Damage|Double Hit|Spell Damage|Lifesteal|HP Regen|DMG Reduction|Block Chance|Penetration|Spell Resist|PVP Attack|PVP Defense|Flame Conduit|Earthen Conduit|Dark Conduit',
-  NECROMANCER: 'Attack|Attack %|Health|Health %|Attack Speed|Crit Spell %|Crit Damage|Spell Damage|Spell Vamp|HP Regen|Fear Chance|Spell Resist|Dominion|Minion Attack|Minion Health|Minion Attack Speed|Minion Crit|Minion Lifesteal|Soul Link|PVP Attack|PVP Defense|Flame Conduit|Earthen Conduit|Dark Conduit',
+  NECROMANCER: 'Attack|Attack %|Health|Health %|Attack Speed|Crit Spell %|Crit Damage|Spell Damage|Spell Vamp|HP Regen|Fear Chance|Spell Resist|Dominion|Minion Attack|Minion Health|Minion Attack Speed|Minion Crit|Minion Lifesteal|Soul Link|Minion Penetration|PVP Attack|PVP Defense|Flame Conduit|Earthen Conduit|Dark Conduit',
 };
 
 describe('class stat display order', () => {

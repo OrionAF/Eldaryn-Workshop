@@ -7,13 +7,14 @@ import { secondaryKey } from './pet.js';
 /** MOUNT_LEVEL_STAT_BONUS (mounts-glyphs.md §4) */
 const MOUNT_LEVEL_STAT_BONUS = 0.1;
 
-/** @returns {import('../types.js').MountBonuses} the 27 keys (EMPTY_MOUNT_BONUSES, L1225037) */
+/** @returns {import('../types.js').MountBonuses} the 28 keys (EMPTY_MOUNT_BONUSES, L1225037; minionPenetration since 3.0.2) */
 export const emptyMountBonuses = () => ({
   attackPercent: 0, hpPercent: 0, healthPercent: 0, attackSpeed: 0, critChance: 0, critDamage: 0,
   hpRegen: 0, lifesteal: 0, damageReduction: 0, blockChance: 0, missChance: 0, blindChance: 0,
   paralyzeChance: 0, penetration: 0, doubleHit: 0, spellDamage: 0, spellResist: 0,
   spellCritChance: 0, spellVamp: 0, disruptionChance: 0, fearChance: 0, minionAttack: 0,
   minionHealth: 0, minionCritChance: 0, minionLifesteal: 0, soulLink: 0, minionAttackSpeed: 0,
+  minionPenetration: 0,
 });
 
 // port of getMountEffectiveStats L1072522-1072546 (percent points)

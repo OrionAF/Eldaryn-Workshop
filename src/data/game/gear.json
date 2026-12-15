@@ -463,6 +463,16 @@
    "weightExponent": 2,
    "decimals": 2,
    "minRarity": "RARE"
+  },
+  {
+   "index": 26,
+   "type": "MINION_PENETRATION",
+   "label": "Minion Penetration",
+   "minValue": 2,
+   "maxValue": 6,
+   "weightExponent": 2,
+   "decimals": 1,
+   "minRarity": "RARE"
   }
  ],
  "slotOrder": [

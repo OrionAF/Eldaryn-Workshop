@@ -36,6 +36,17 @@ export function minionMaxHpWithTier(ownerMaxHp, hpPercent, stats, tierMaxHpPerce
   return Math.max(1, Math.floor(tierMaxHpPercent > 0 ? base * (1 + tierMaxHpPercent / 100) : base));
 }
 
+// port of minionPenetration 3.0.2 L1144221
+/**
+ * A minion's Penetration: the owner's own plus the sheet's Minion Penetration, then ceilinged. With no
+ * Minion Penetration the owner's passes through without a ceiling, as in the client.
+ */
+export function minionPenetration(ownerPenetration, totalMinionPenetration) {
+  const base = ownerPenetration > 0 ? ownerPenetration : 0;
+  if (!(totalMinionPenetration > 0)) return base;
+  return applyCombatCeiling(base + totalMinionPenetration, ceilingFor('MINION_PENETRATION'));
+}
+
 // port of createMinion 2.9.8 L1121784-1121960
 /**
  * Build a (dead, hp 0) minion from the summon config `d` and player combat stats `p`. `mode` picks the
@@ -54,6 +65,7 @@ export function createMinion(d, p, stats, mode = 'PVE') {
   const atk = ((stats.totalMinionAttack ?? 0) + (dominion?.attackPercent ?? 0)) / 100;
   const speed = minionAttackSpeed(p.attackSpeed, stats.totalMinionAttackSpeed ?? 0);
   const crit = stats.totalMinionCritChance ?? 0;
+  const penetration = minionPenetration(p.penetration ?? 0, stats.totalMinionPenetration ?? 0);
   return {
     species: d.species,
     name: d.name,
@@ -78,8 +90,8 @@ export function createMinion(d, p, stats, mode = 'PVE') {
     ...(dominion?.reap ? { reap: dominion.reap, reapCooldownMs: 0 } : {}),
     // 2.8.2 Death Ward glyph (L1105525-1105708): the shield the owner gets when this minion dies
     ...(d.deathWardPercent > 0 ? { deathWardPercent: d.deathWardPercent, deathWard: 0 } : {}),
-    // 3.0.1 (3.0.0 L1143822-1143830): the owner's Penetration, read when a swing is blocked
-    ...((p.penetration ?? 0) > 0 ? { penetration: p.penetration } : {}),
+    // 3.0.1, with Minion Penetration since 3.0.2 (L1145263-1145275): read when a swing is blocked
+    ...(penetration > 0 ? { penetration } : {}),
   };
 }
 

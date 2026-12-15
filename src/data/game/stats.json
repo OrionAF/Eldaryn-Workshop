@@ -529,6 +529,23 @@
    "citation": "L1080483,L1217458-1217464"
   },
   {
+   "enumName": "MINION_PENETRATION",
+   "computedKey": "totalMinionPenetration",
+   "sheetLabel": "Minion Penetration",
+   "bonusListLabel": "Minion Penetration",
+   "unit": "percent points",
+   "softCap": 30,
+   "hardCap": 70,
+   "combatCeiling": 80,
+   "classesAvailable": [
+    "NECROMANCER"
+   ],
+   "rawKey": "rawMinionPenetration",
+   "roundDigits": 1,
+   "note": "new in 3.0.2; added to the owner's own penetration when a minion is made (combat-pve.md section 12)",
+   "citation": "3.0.2 L661762,L1123865-1123867,L1327936,L1328308-1328322"
+  },
+  {
    "enumName": "OBLIVION_POWER",
    "computedKey": "totalOblivionPower",
    "sheetLabel": "(not on stat sheet list)",
@@ -625,7 +642,8 @@
     "MINION_CRIT_CHANCE",
     "MINION_LIFESTEAL",
     "SOUL_LINK",
-    "MINION_ATTACK_SPEED"
+    "MINION_ATTACK_SPEED",
+    "MINION_PENETRATION"
    ]
   },
   "excluded": {

@@ -203,7 +203,7 @@ describe('swing rolls and damage mitigation (combat-pve.md §5, §7, §8.3)', ()
     const m = CM.createMinion(
       { species: 'S', name: 'M', icon: 'i', minion: 'SKELETON', hpPercent: g.real(5, 60), attackPercent: g.real(5, 60), respawnCooldownMs: g.pick([0, 5000]), summonCastMs: 0 },
       player,
-      { totalMinionAttack: g.some(0, 50), totalMinionHealth: g.some(0, 50), totalMinionAttackSpeed: g.some(0, 2), totalMinionCritChance: g.some(0, 90), totalMinionLifesteal: g.some(0, 70), totalSoulLink: g.some(0, 70) },
+      { totalMinionAttack: g.some(0, 50), totalMinionHealth: g.some(0, 50), totalMinionAttackSpeed: g.some(0, 2), totalMinionCritChance: g.some(0, 90), totalMinionLifesteal: g.some(0, 70), totalSoulLink: g.some(0, 70), totalMinionPenetration: g.some(0, 70) },
     );
     if (g.chance(0.8)) CM.summonMinion(m);
     m.timer = g.int(0, 2000);
@@ -308,12 +308,13 @@ describe('minions (combat-pve.md §12)', () => {
   });
   const stats = (g) => {
     const s = {};
-    for (const k of ['totalMinionAttack', 'totalMinionHealth', 'totalMinionAttackSpeed', 'totalMinionCritChance', 'totalMinionLifesteal', 'totalSoulLink']) {
+    for (const k of ['totalMinionAttack', 'totalMinionHealth', 'totalMinionAttackSpeed', 'totalMinionCritChance', 'totalMinionLifesteal', 'totalSoulLink', 'totalMinionPenetration']) {
       if (g.chance(0.8)) s[k] = k === 'totalMinionAttackSpeed' ? g.some(0, 3) : g.some(0, 100);
     }
     return s;
   };
-  const player = (g) => ({ maxHp: g.int(1, 3_000_000), attack: g.int(1, 500_000), attackSpeed: g.num(0.2, 4.5, [2, 4, 4.5]), critDamage: g.real(1, 8) });
+  const player = (g) => ({ maxHp: g.int(1, 3_000_000), attack: g.int(1, 500_000), attackSpeed: g.num(0.2, 4.5, [2, 4, 4.5]), critDamage: g.real(1, 8),
+    ...(g.chance(0.5) ? { penetration: g.some(-5, 95) } : {}) });
 
   it('createMinion (with minionAttackSpeed)', () => diff('createMinion', (g) => ({
     d: g.chance(0.05) ? null : summon(g), p: player(g), s: stats(g),
