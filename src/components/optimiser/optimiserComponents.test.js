@@ -249,7 +249,7 @@ it('Allowed to change toggles by group, resets, and prints the relic cap', () =>
 
 it('counts the blocks that may change', () => {
   mounted = setup(SpaceGroups, { space: { ...SPACE_DEFAULTS, sigils: false, utility: false, ancient: false, conditions: false }, relicCap: 2 });
-  expect(mounted.q('.count').textContent).toMatch(/11 of 18 parts may change/);
+  expect(mounted.q('.count').textContent).toMatch(/11 of 19 parts may change/);
 });
 
 it('edits explicit Ichor capacity and explains saved capacity and unknown Awakening prices', () => {
@@ -302,6 +302,17 @@ it('shows separate opt-in relic controls and commits medal budgets to the setup'
   type(input, '75'); key(input, 'Enter');
   expect(state.relicBudget).toEqual({ bronze: 75, silver: 0, gold: 0 });
   expect(mounted.q('[data-testid="relic-budget"]').textContent).toMatch(/catalogue estimates/);
+});
+
+it('asks which Forge pieces you could get only when they may change', () => {
+  mounted = setup(SpaceGroups, { space: { ...SPACE_DEFAULTS } });
+  expect(mounted.q('[data-testid="forge-limit"]')).toBeNull();
+  mounted.done();
+  mounted = setup(SpaceGroups, { space: { ...SPACE_DEFAULTS, forge: true }, forgeLimit: { rarity: 'RARE', permanent: true } });
+  expect(mounted.q('[data-testid="forge-limit"]').textContent).not.toMatch(/only gems are searched/);
+  mounted.done();
+  mounted = setup(SpaceGroups, { space: { ...SPACE_DEFAULTS, forge: true }, forgeLimit: { rarity: 'COMMON', permanent: true } });
+  expect(mounted.q('[data-testid="forge-limit"]').textContent).toMatch(/only gems are searched/);
 });
 
 it('renders saved relic cost estimates in expanded results and Apply review', () => {

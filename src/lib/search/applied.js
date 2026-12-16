@@ -4,6 +4,7 @@
 // the same parts search/effect.js changesOf compares, keyed by the same change ids.
 import { candidateOf, savedSockets, conditionOf, boardOf, sameAlloc } from './space.js';
 import { stoneSlots } from './stoneAssignments.js';
+import { canonicalForgePieces, forgeUnits, unitsToSlots } from './forgePieces.js';
 import { allocationOf } from './boardAllocation.js';
 import { awakeningOf } from './awakeningChoices.js';
 import { relicLevel } from './relicProgression.js';
@@ -26,6 +27,12 @@ function samePart(character, L, X, id) {
   if (kind === 'board') return sameSet(allocationOf(character, X, rest[0]), allocationOf(character, L, rest[0]));
   // a relic levelled past the suggestion has it too
   if (kind === 'relicLevel') return relicLevel(character, L, rest[0]) >= relicLevel(character, X, rest[0]);
+  if (kind === 'forge') {
+    const [setKey, stat] = rest;
+    if (X.forgePieces?.setKey !== setKey) return false;
+    const units = forgeUnits(character.equipment?.[setKey], X.forgePieces.slots).filter((u) => u.stat === stat);
+    return units.length > 0 && !canonicalForgePieces(character, { setKey, slots: unitsToSlots(units) });
+  }
   if (kind === 'talents') {
     const set = Number(rest[0]);
     if (X.talentSet !== set || !X.talentAllocation) return false;

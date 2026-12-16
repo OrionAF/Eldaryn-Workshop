@@ -53,11 +53,11 @@ export function forgeOfState(state) {
 }
 
 /**
- * The stats more gems and seals of this set carry than the game allows (forge.md §4.3: a gem's second stat and a
- * seal that is not working count too).
- * @returns {Array<{stat: string, count: number}>}
+ * How many gems and seals of this set carry each stat, as the game's limit counts them (forge.md §4.3: a gem's second
+ * stat and a seal that is not working count too).
+ * @returns {Map<string, number>}
  */
-export function forgeStackExcess(equip) {
+export function forgeStatCounts(equip) {
   const counts = new Map();
   const add = (stat) => counts.set(stat, (counts.get(stat) ?? 0) + 1);
   for (const [slot, item] of Object.entries(equip?.items ?? {})) {
@@ -65,5 +65,13 @@ export function forgeStackExcess(equip) {
     (perm?.gem ?? item?.forge?.gem)?.stats.forEach(add);
     for (const seal of [perm?.seal, item?.forge?.seal]) if (seal) add(seal.stat);
   }
-  return [...counts].filter(([, n]) => n > FORGE_STAT_STACK_LIMIT).map(([stat, count]) => ({ stat, count }));
+  return counts;
+}
+
+/**
+ * The stats more gems and seals of this set carry than the game allows.
+ * @returns {Array<{stat: string, count: number}>}
+ */
+export function forgeStackExcess(equip) {
+  return [...forgeStatCounts(equip)].filter(([, n]) => n > FORGE_STAT_STACK_LIMIT).map(([stat, count]) => ({ stat, count }));
 }

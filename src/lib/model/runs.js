@@ -56,6 +56,7 @@
 // RUN_MAX_ROWS (pinned runs are exempt from both). storage.js saveRoster applies the roster-wide
 // ROSTER_RUN_BYTE_BUDGET across every character with enforceRosterRunsBudget.
 
+import { FORGE_RARITIES } from '../game/forge.js';
 import { normaliseDebugSummary } from './debugLog.js';
 import { transcendenceBoard } from '../game/transcendence.js';
 
@@ -392,6 +393,7 @@ export function normaliseRun(raw) {
     seed: num(raw.seed) ?? 1,
     space: plain(raw.space),
     ...(Number.isSafeInteger(raw.boardIchorBudget) && raw.boardIchorBudget >= 0 ? { boardIchorBudget: raw.boardIchorBudget } : {}),
+    ...(isObj(raw.forgeLimit) && FORGE_RARITIES.includes(raw.forgeLimit.rarity) ? { forgeLimit: { rarity: raw.forgeLimit.rarity, permanent: raw.forgeLimit.permanent === true } } : {}),
     ...(isObj(raw.relicBudget) ? { relicBudget: Object.fromEntries(['bronze', 'silver', 'gold'].map((tier) => [tier,
       Number.isSafeInteger(raw.relicBudget[tier]) && raw.relicBudget[tier] >= 0 ? raw.relicBudget[tier] : 0])) } : {}),
     ...(powerFloorOf(raw.powerFloor) != null ? { powerFloor: powerFloorOf(raw.powerFloor) } : {}),
@@ -472,6 +474,7 @@ function runFromResultV2(result, fields) {
     space: req.space,
     relicBudget: req.relicBudget,
     boardIchorBudget: req.boardIchorBudget,
+    forgeLimit: req.forgeLimit,
     powerFloor: req.powerFloor ?? null,
     budget: req.effort,
     characterKey: req.characterKey,

@@ -423,7 +423,7 @@
 
         <section class="step">
           <h3><span class="n">IV</span> Allowed to change</h3>
-          <SpaceGroups bind:space={setup.space} bind:relicBudget={setup.relicBudget} bind:boardIchorBudget={setup.boardIchorBudget} ichorEarned={character.transcendence?.ichorEarned ?? null} {relicCap} />
+          <SpaceGroups bind:space={setup.space} bind:relicBudget={setup.relicBudget} bind:boardIchorBudget={setup.boardIchorBudget} bind:forgeLimit={setup.forgeLimit} ichorEarned={character.transcendence?.ichorEarned ?? null} {relicCap} />
           <PowerGuard bind:floor={setup.powerFloor} {currentPower} />
         </section>
 
