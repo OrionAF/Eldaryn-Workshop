@@ -77,7 +77,7 @@ it('choosing an opponent records it as the last viewed; All opponents does not',
   expect(loadUi().lastOpponents).toEqual({});
   choose(second);
   choose('__all__');
-  expect(loadUi().lastOpponents).toEqual({ [rosterStore.current.id]: { id: second, applied: false } });
+  expect(loadUi().lastOpponents).toEqual({ [rosterStore.current.id]: { id: second, at: expect.any(Number), applied: false } });
 });
 
 it('a blank-row opponent shows the rows the duel will default and lists the missing required stats', () => {

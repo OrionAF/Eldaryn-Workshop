@@ -80,9 +80,9 @@ export function loadUi() {
         if (OPPONENT_ORDERS.includes(op.order)) ui.opponents.order = op.order;
         if (typeof op.selectedId === 'string') ui.opponents.selectedId = op.selectedId;
       }
-      // the PVP opponent last viewed, per character id, and whether the Optimiser has applied it (ui/lastOpponent.js)
+      // the PVP opponent last viewed, per character id, and when, and whether the Optimiser has applied it (ui/lastOpponent.js)
       if (raw.lastOpponents && typeof raw.lastOpponents === 'object') {
-        for (const [k, v] of Object.entries(raw.lastOpponents)) if (typeof v?.id === 'string') ui.lastOpponents[k] = { id: v.id, applied: v.applied === true };
+        for (const [k, v] of Object.entries(raw.lastOpponents)) if (typeof v?.id === 'string') ui.lastOpponents[k] = { id: v.id, at: Number.isFinite(v.at) ? v.at : 0, applied: v.applied === true };
       }
       // small per-page view choices (e.g. sigilEffects: 'shown' | 'hidden'); each page checks its own value
       if (raw.views && typeof raw.views === 'object') {

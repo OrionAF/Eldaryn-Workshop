@@ -179,7 +179,7 @@ describe('order, filter and remembered selection', () => {
     const { b } = seed();
     expect(loadUi().lastOpponents).toEqual({}); // the one shown by default was not opened
     click(view.qa('.row').find((r) => r.textContent.includes('Zed')));
-    expect(loadUi().lastOpponents).toEqual({ [rosterStore.current.id]: { id: b, applied: false } });
+    expect(loadUi().lastOpponents).toEqual({ [rosterStore.current.id]: { id: b, at: expect.any(Number), applied: false } });
   });
 
   it('removing the selected opponent clears the stored selection', () => {

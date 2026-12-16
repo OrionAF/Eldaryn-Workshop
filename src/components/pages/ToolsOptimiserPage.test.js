@@ -257,7 +257,7 @@ it('opens a PVP setup on the opponent viewed since, once, and leaves several opp
   const picked = () => loadUi().optimiserSetups[id].target.opponentIds;
   const reopen = () => { view?.done(); mountPage(); };
   store(a);
-  noteOpponentViewed(id, b);
+  noteOpponentViewed(id, b, 1);
   reopen();
   expect(picked()).toEqual([b]);
   const chip = (name) => view.qa('[data-testid="pvp-opponents"] button').find((x) => x.textContent.includes(name));
@@ -266,12 +266,12 @@ it('opens a PVP setup on the opponent viewed since, once, and leaves several opp
   reopen();
   expect(picked()).toEqual([c]); // the choice by hand stays
   store(a, c);
-  noteOpponentViewed(id, b);
+  noteOpponentViewed(id, b, 2);
   reopen();
   expect(picked()).toEqual([a, c]);
   // viewed while another fight was set up, then a past PVP run is reopened: its opponent stays
   saveUi({ optimiserSetups: { [id]: { target: { kind: 'dummy', seconds: 60 }, objective: { kind: 'dps' } } } });
-  noteOpponentViewed(id, b);
+  noteOpponentViewed(id, b, 3);
   reopen();
   store(c);
   reopen();

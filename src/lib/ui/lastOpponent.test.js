@@ -34,10 +34,20 @@ it('keeps several opponents, another fight, and a setup whose viewed opponent wa
   expect(idsAfter(pvp('a', 'b'))).toEqual(['a', 'b']);
   noteOpponentViewed('me', 'gone');
   expect(idsAfter(pvp('a'))).toEqual(['a']);
-  noteOpponentViewed('me', 'c');
+  noteOpponentViewed('me', 'c', Date.now() + 1);
   const dummy = { target: { kind: 'dummy', seconds: 60 } };
   expect(applyViewedOpponent(dummy, character)).toBe(dummy);
   expect(idsAfter(pvp('a'))).toEqual(['a']); // spent while another fight was chosen
+});
+
+it('a view reported again, or older than the one kept, changes nothing', () => {
+  noteOpponentViewed('me', 'b', 1000);
+  expect(idsAfter(pvp('a'))).toEqual(['b']);
+  noteOpponentViewed('me', 'b', 1000);
+  noteOpponentViewed('me', 'c', 999);
+  expect(idsAfter(pvp('a'))).toEqual(['a']);
+  noteOpponentViewed('me', 'b', 1001); // opened again
+  expect(idsAfter(pvp('a'))).toEqual(['b']);
 });
 
 it('clearing the selection is not a view, and broken storage is ignored', () => {
