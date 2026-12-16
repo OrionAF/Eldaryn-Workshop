@@ -27,7 +27,6 @@
   import { normaliseDropSetup } from '../../lib/ui/dropSetup.js';
   import { resolveDropGoals, goalsForRealm, requestGoals, goalIdsFor, goalsSeeDefence, legacyDropGoals, expandLegacyGoals } from '../../lib/ui/dropGoals.js';
   import { otherCharacters } from '../../lib/ui/optimiserSetup.js';
-  import { godstoneEffect } from '../../lib/game/professions.js';
   import { activeDropProfile, DROP_GOAL_MAX, DROP_PROFILE_MAX } from '../../lib/model/dropCheck.js';
   import { formatHash } from '../../lib/routes.js';
   import { dropSignature } from '../../lib/ui/jobSignatures.js';
@@ -263,10 +262,6 @@
     setStatus?.(`Copied the ${e.label} item into the drop`);
   }
   const anySheet = $derived(rows.some((r) => r.source === 'sheet'));
-  /** "Set 1: Flurry": the Godstones on the items this drop would replace (Game/forge.md §6: gone with the item). */
-  const lostGodstones = $derived(
-    equippedNow.filter((e) => e.item?.godstone).map((e) => `${e.label}: ${godstoneEffect(e.item.godstone.effect)?.name ?? e.item.godstone.effect}`).join(', '),
-  );
   const dropRows = $derived(drop ? dropStatRows(drop.item) : []);
 
   // --- loot bag ----------------------------------------------------------------------------------
@@ -580,7 +575,6 @@
               </div>
               <div class="edit">
                 <ItemEditor value={drop.item} {realm} {...{ slot }} class={character.class} onchange={(item) => rosterStore.setDropItem(item)} />
-                {#if lostGodstones}<p class="soft" data-testid="godstone-loss">Replacing the item loses its Godstone ({lostGodstones}). The comparison counts that.</p>{/if}
                 {#if dropRows.length}
                   <StatTable rows={dropRows} playerClass={character.class} caption="Stats of this drop" />
                 {/if}

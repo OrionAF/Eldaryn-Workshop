@@ -1,4 +1,4 @@
-import { it, expect, beforeEach } from 'vitest';
+import { it, expect, beforeEach, vi } from 'vitest';
 import { mount, unmount, flushSync } from 'svelte';
 import ItemEditor from './ItemEditor.svelte';
 import { parseFlat, flatFieldText, toDisplay, fromDisplay } from './gearFormat.js';
@@ -213,26 +213,29 @@ it('shows the gear score with a roll bar per secondary', () => {
 });
 
 it('Godstone fields: only where the page asks for them, only on the Weapon and Offhand', () => {
-  for (const props of [{}, { godstones: true, slot: 'CHEST' }, { godstones: true, value: null }]) {
+  const ongodstone = vi.fn();
+  for (const props of [{}, { ongodstone, slot: 'CHEST' }, { ongodstone, value: null }]) {
     const { app } = render({ value: legendary, ...props });
     expect(q('Godstone effect')).toBeNull();
     unmount(app);
   }
-  const { app, changes } = render({ value: legendary, godstones: true, godstoneTaken: 'aegis' });
+  const { app, changes } = render({ value: legendary, ongodstone, godstoneTaken: 'aegis' });
   const effect = q('Godstone effect');
   expect([...effect.options].find((o) => o.value === 'aegis').disabled).toBe(true);
   expect(q('Godstone rarity').disabled).toBe(true);
   change(effect, 'flurry');
-  expect(changes.at(-1).godstone).toEqual({ effect: 'flurry', rarity: 'EPIC' });
+  expect(ongodstone.mock.lastCall[0]).toEqual({ effect: 'flurry', rarity: 'EPIC' });
+  expect(changes).toHaveLength(0); // the item itself is untouched
   unmount(app);
 });
 
 it('a set Godstone says what it does, changes rarity and can be taken off', () => {
-  const { app, changes } = render({ value: { ...legendary, godstone: { effect: 'flurry', rarity: 'RARE' } }, godstones: true });
+  const ongodstone = vi.fn();
+  const { app } = render({ value: legendary, godstone: { effect: 'flurry', rarity: 'RARE' }, ongodstone });
   expect(target.querySelector('[data-testid="godstone-text"]').textContent).toBe('20% chance per hit to strike again for 4.2% of your Attack.');
   change(q('Godstone rarity'), 'EPIC');
-  expect(changes.at(-1).godstone).toEqual({ effect: 'flurry', rarity: 'EPIC' });
+  expect(ongodstone.mock.lastCall[0]).toEqual({ effect: 'flurry', rarity: 'EPIC' });
   change(q('Godstone effect'), '');
-  expect(changes.at(-1).godstone ?? null).toBeNull();
+  expect(ongodstone.mock.lastCall[0] ?? null).toBeNull();
   unmount(app);
 });

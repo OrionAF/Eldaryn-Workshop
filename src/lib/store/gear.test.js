@@ -40,6 +40,23 @@ describe('gear store', () => {
   });
 });
 
+describe('setGodstone', () => {
+  const FLURRY = { effect: 'flurry', rarity: 'EPIC' };
+  it('fills the Weapon or Offhand slot of one set, outlives the item and is not copied to the other set', () => {
+    const set1 = () => rosterStore.current.equipment.set1;
+    rosterStore.setEquipmentItem('set1', 'WEAPON', item);
+    expect(rosterStore.setGodstone('set1', 'WEAPON', FLURRY)).toBe(true);
+    rosterStore.setEquipmentItem('set1', 'WEAPON', { ...item, itemLevel: 10 });
+    expect(set1().godstones).toEqual({ WEAPON: FLURRY });
+    rosterStore.copyEquipmentSet('set1', 'set2');
+    expect(rosterStore.current.equipment.set2).not.toHaveProperty('godstones');
+    expect(rosterStore.setGodstone('set1', 'HEAD', FLURRY)).toBe(false);
+    expect(rosterStore.setGodstone('nope', 'WEAPON', FLURRY)).toBe(false);
+    rosterStore.setGodstone('set1', 'WEAPON', null);
+    expect(set1()).not.toHaveProperty('godstones');
+  });
+});
+
 describe('copyEquipmentSet', () => {
   it('deep-copies items and sockets between base sets', () => {
     const a = rosterStore.addEnchantStone('base', { type: 'PVE_ATTACK', quality: 55, stats: [] });

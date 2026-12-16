@@ -15,7 +15,7 @@
 // pipeline is exact, so the character is cloned with the item swapped and recomputed (tier 1).
 import { buildFighter } from '../build/fighter.js';
 import { computePresetStats } from '../build/stats.js';
-import { equipSetKey } from '../build/presetInputs.js';
+import { equipSetKey, itemsWithGodstones } from '../build/presetInputs.js';
 import { anchoredDeltaDetailed } from '../engine/pipeline/anchoredDelta.js';
 import { sheetKeyMeta, toDisplay } from '../engine/pipeline/sheet.js';
 import { holm } from '../engine/metrics.js';
@@ -211,7 +211,7 @@ export function swapBuilder(character, { realm = 'base', presetIds = null, sets 
     if (!changes.length) return { fighter, method, approx: false, errors: {} };
     if (method === 'anchored') {
       const a = anchoredDeltaDetailed(fighter.stats, changesRawDelta(character.equipment?.[p.setKey]?.items, changes), { ...res.ctx, exact: res.exact });
-      const items = withItems(character, p.setKey, changes).equipment[p.setKey].items;
+      const items = itemsWithGodstones(withItems(character, p.setKey, changes).equipment[p.setKey]);
       return { fighter: { ...fighter, stats: withGodstonesOf(a.stats, items) }, method, approx: a.approx, errors: a.errors };
     }
     return { fighter: buildFighter(withItems(character, p.setKey, changes), p.presetId, { realm }), method, approx: false, errors: {} };

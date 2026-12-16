@@ -262,8 +262,9 @@
             ascension={dropAscension(character) || null}
             score={scores[slot]}
             specName={basis?.spec.specName ?? ''}
-            godstones
-            godstoneTaken={otherGodstoneEffect(equip.items, slot)}
+            godstone={equip.godstones?.[slot] ?? null}
+            godstoneTaken={otherGodstoneEffect(equip, slot)}
+            ongodstone={(g) => rosterStore.setGodstone(setKey, slot, g)}
             onchange={(item) => rosterStore.setEquipmentItem(setKey, slot, item)}
           />
         </div>

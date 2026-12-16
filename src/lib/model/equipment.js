@@ -1,13 +1,13 @@
 // model/equipment.js (B1): the three equipment sets (set1, set2, oblivion) and their stone sockets.
 // Persisted character field: equipment. Shape: rebuild-plan §3 Equip/Item.
 //
-//   Equip = { items: Record<Slot, Item|null>, enchantSlots: Record<Slot, stoneId|null> }  (one socket per slot of the realm)
+//   Equip = { items: Record<Slot, Item|null>, enchantSlots: Record<Slot, stoneId|null>,   (one socket per slot of the realm)
+//             godstones?: { WEAPON?: {effect, rarity}, OFFHAND?: {effect, rarity} } }
 //   Item  = { rarity: RarityId|null, itemType: ItemType|null, itemLevel: int|null, quality: 1..100|null,
-//             primaryStats: {attack, hp}, secondaryStats: [{type, value}], conduit: {type, value}|null,
-//             godstone?: {effect, rarity} }
+//             primaryStats: {attack, hp}, secondaryStats: [{type, value}], conduit: {type, value}|null }
 //
-// `godstone` (forge.md §6) exists only on an equipped Weapon or Offhand that has one; the key is absent
-// otherwise. It belongs to the item, so a replaced item takes it along: a drop never has one.
+// `godstones` (forge.md §6) belong to the set's slots, not to the items: a replaced item leaves its slot's
+// Godstone behind. The key is absent without any. build/presetInputs.js hands them to the engine.
 //
 // `quality` is derived, never entered: the game's calculateItemQuality over the secondaries at the
 // item's level (gear.md §5), null without an item level or secondaries. `itemType` is the cosmetic
@@ -145,16 +145,25 @@ export function emptyItem() {
   return { rarity: null, itemType: null, itemLevel: null, quality: null, primaryStats: { attack: 0, hp: 0 }, secondaryStats: [], conduit: null };
 }
 
-/** A raw Godstone in a slot -> {effect, rarity}, or null: another slot, an unknown effect or an unknown rarity. */
-function normaliseGodstone(raw, slot) {
-  if (!GODSTONE_SLOTS.includes(slot) || !godstoneEffect(raw?.effect) || !GODSTONE_RARITIES.includes(raw.rarity)) return null;
-  return { effect: raw.effect, rarity: raw.rarity };
+/**
+ * Any value -> the Godstones of a set's slots, or null without any. Unknown effects and rarities are dropped, and
+ * so is an Offhand that repeats the Weapon's effect (the game refuses the same one twice).
+ */
+export function normaliseGodstones(raw) {
+  const out = {};
+  for (const slot of GODSTONE_SLOTS) {
+    const g = raw?.[slot];
+    if (!godstoneEffect(g?.effect) || !GODSTONE_RARITIES.includes(g.rarity)) continue;
+    if (Object.values(out).some((x) => x.effect === g.effect)) continue;
+    out[slot] = { effect: g.effect, rarity: g.rarity };
+  }
+  return Object.keys(out).length ? out : null;
 }
 
-/** The Godstone effect the other of the two slots holds: the game refuses the same one twice. Null when none. */
-export function otherGodstoneEffect(items, slot) {
+/** The Godstone effect the other of the two slots holds. Null when none. */
+export function otherGodstoneEffect(equip, slot) {
   const other = GODSTONE_SLOTS.find((s) => s !== slot);
-  return GODSTONE_SLOTS.includes(slot) ? items?.[other]?.godstone?.effect ?? null : null;
+  return GODSTONE_SLOTS.includes(slot) ? equip?.godstones?.[other]?.effect ?? null : null;
 }
 
 /**
@@ -162,7 +171,6 @@ export function otherGodstoneEffect(items, slot) {
  * a null class applies no class gating. Idempotent. Secondary values above the item-level ceiling are
  * clamped and illegal conduits dropped; `ascension` (Drop Check callers) caps the item level at the
  * character's own step, owned gear leaves it null (top step, see itemWarnings); both push an entry to `report` (an array) when given.
- * A Godstone is kept only with the equipment `slot` it sits in (callers without one hold a drop).
  */
 export function normaliseItem(raw, { cls = null, realm = 'base', report = null, slot = null, ascension = null } = {}) {
   if (!raw || typeof raw !== 'object') return null;
@@ -195,7 +203,6 @@ export function normaliseItem(raw, { cls = null, realm = 'base', report = null, 
     }
   }
   const itemType = itemTypesFor(rarity).some((t) => t.type === raw.itemType) ? raw.itemType : null;
-  const godstone = normaliseGodstone(raw.godstone, slot);
   return {
     rarity,
     itemType,
@@ -204,7 +211,6 @@ export function normaliseItem(raw, { cls = null, realm = 'base', report = null, 
     primaryStats: { attack: nonNeg(raw.primaryStats?.attack), hp: nonNeg(raw.primaryStats?.hp) },
     secondaryStats,
     conduit,
-    ...(godstone ? { godstone } : {}),
   };
 }
 
@@ -223,6 +229,8 @@ function normaliseEquip(raw, realm, cls, report) {
     const id = raw?.enchantSlots?.[slot];
     out.enchantSlots[slot] = typeof id === 'string' && id ? id : null;
   }
+  const godstones = normaliseGodstones(raw?.godstones);
+  if (godstones) out.godstones = godstones;
   return out;
 }
 
@@ -290,15 +298,13 @@ export function migrateEquipmentFromV1(v1Character) {
   return { value, idMap: {} };
 }
 
-/** Sockets must point at a stone in the set's own pool, one stone fills one slot per set, and the Offhand cannot repeat the Weapon's Godstone effect. */
+/** Sockets must point at a stone in the set's own pool, and one stone fills one slot per set. */
 export function reconcileEquipment(character) {
   const eq = character?.equipment;
   if (!eq) return;
   for (const { key } of EQUIP_SETS) {
     const set = eq[key];
     if (!set) continue;
-    const offhand = set.items?.OFFHAND;
-    if (offhand?.godstone && offhand.godstone.effect === otherGodstoneEffect(set.items, 'OFFHAND')) delete offhand.godstone;
     const stones = (key === 'oblivion' ? character.oblivionEnchantStones : character.enchantStones) ?? [];
     const pool = new Set(stones.map((s) => s.id));
     const used = new Set();

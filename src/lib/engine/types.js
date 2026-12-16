@@ -24,7 +24,7 @@
  * @property {{attack: number, hp: number}} primaryStats
  * @property {SecondaryStat[]} secondaryStats
  * @property {{type: 'FLAME'|'EARTHEN'|'DARK', value: number}|null} [conduit]
- * @property {{effect: string, rarity: string}} [godstone]  Weapon and Offhand only (Game/forge.md §6)
+ * @property {{effect: string, rarity: string}} [godstone]  the Godstone of the Weapon or Offhand slot it is worn in (Game/forge.md §6)
  */
 
 /**

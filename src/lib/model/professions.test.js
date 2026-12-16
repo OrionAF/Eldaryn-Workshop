@@ -1,9 +1,9 @@
-// Saved Godstones and mythic glyph properties: items, glyphs, opponents, the drop and the profile import.
+// Saved Godstones and mythic glyph properties: gear sets, glyphs, opponents, the drop and the profile import.
 // Shapes: docs/Reference/data-model.md; rules: Game/forge.md §6, Game/mounts-glyphs.md §11.
 import { describe, it, expect } from 'vitest';
 import { fixtureCharacter } from '../build/fixtures.js';
 import { normaliseCharacter } from './index.js';
-import { normaliseItem, otherGodstoneEffect } from './equipment.js';
+import { normaliseGodstones, otherGodstoneEffect } from './equipment.js';
 import { glyphPropertiesFor, glyphRarityOptions, hasGlyphProperty, newGlyph } from './glyphs.js';
 import { newOpponent, normaliseOpponent } from './opponents.js';
 import { gameProfileToCharacter } from './gameProfile.js';
@@ -15,26 +15,23 @@ const FLURRY = { effect: 'flurry', rarity: 'RARE' };
 const AEGIS = { effect: 'aegis', rarity: 'EPIC' };
 const raw = (edit) => { const c = JSON.parse(JSON.stringify(fixtureCharacter('WARRIOR'))); edit(c); return c; };
 
-describe('a Godstone on an item', () => {
-  const item = { rarity: 'ETERNAL', itemLevel: 100, primaryStats: { attack: 1, hp: 1 }, secondaryStats: [] };
-  it('is kept on the Weapon and Offhand only, and the key is absent without one', () => {
-    expect(normaliseItem({ ...item, godstone: FLURRY }, { slot: 'WEAPON' }).godstone).toEqual(FLURRY);
-    expect(normaliseItem({ ...item, godstone: AEGIS }, { slot: 'OFFHAND' }).godstone).toEqual(AEGIS);
-    for (const [godstone, opts] of [[FLURRY, { slot: 'HEAD' }], [FLURRY, {}], [{ effect: 'nope', rarity: 'EPIC' }, { slot: 'WEAPON' }], [{ effect: 'flurry', rarity: 'x' }, { slot: 'WEAPON' }], [null, { slot: 'WEAPON' }]]) {
-      expect(normaliseItem({ ...item, godstone }, opts)).not.toHaveProperty('godstone');
+describe('a Godstone on a slot', () => {
+  it('is kept on the Weapon and Offhand only, and is null without one', () => {
+    expect(normaliseGodstones({ WEAPON: FLURRY, OFFHAND: AEGIS, HEAD: AEGIS })).toEqual({ WEAPON: FLURRY, OFFHAND: AEGIS });
+    for (const bad of [null, {}, { HEAD: FLURRY }, { WEAPON: { effect: 'nope', rarity: 'EPIC' } }, { WEAPON: { effect: 'flurry', rarity: 'x' } }, { WEAPON: null }]) {
+      expect(normaliseGodstones(bad)).toBeNull();
     }
   });
-  it('the Offhand loses an effect the Weapon already has; the drop never has one', () => {
+  it('the Offhand loses an effect the Weapon already has; an item never carries one', () => {
     const c = normaliseCharacter(raw((r) => {
+      r.equipment.set1.godstones = { WEAPON: FLURRY, OFFHAND: { effect: 'flurry', rarity: 'EPIC' } };
       r.equipment.set1.items.WEAPON.godstone = FLURRY;
-      r.equipment.set1.items.OFFHAND = { ...r.equipment.set1.items.WEAPON, godstone: { effect: 'flurry', rarity: 'EPIC' } };
-      r.drop = { ...(r.drop ?? {}), slot: 'WEAPON', realm: 'base', item: { ...item, godstone: FLURRY } };
     }));
-    expect(c.equipment.set1.items.WEAPON.godstone).toEqual(FLURRY);
-    expect(c.equipment.set1.items.OFFHAND).not.toHaveProperty('godstone');
-    expect(c.drop?.item ?? {}).not.toHaveProperty('godstone');
-    expect(otherGodstoneEffect(c.equipment.set1.items, 'OFFHAND')).toBe('flurry');
-    expect(otherGodstoneEffect(c.equipment.set1.items, 'HEAD')).toBeNull();
+    expect(c.equipment.set1.godstones).toEqual({ WEAPON: FLURRY });
+    expect(c.equipment.set1.items.WEAPON).not.toHaveProperty('godstone');
+    expect(c.equipment.set2).not.toHaveProperty('godstones');
+    expect(otherGodstoneEffect(c.equipment.set1, 'OFFHAND')).toBe('flurry');
+    expect(otherGodstoneEffect(c.equipment.set1, 'HEAD')).toBeNull();
     expect(normaliseCharacter(JSON.parse(JSON.stringify(c)))).toEqual(c);
   });
 });
@@ -77,15 +74,17 @@ describe('the game profile', () => {
     expect(godstoneOfKey('godstone_offhand:EPIC:aegis')).toEqual(AEGIS);
     for (const k of [null, '', 'godstone_weapon:RARE', 'gem:RARE:flurry', 'godstone_weapon:RARE:nope']) expect(godstoneOfKey(k)).toBeNull();
   });
-  it('imports a Weapon with a Godstone; a profile without one gets no key', () => {
-    const load = (p) => normaliseCharacter(gameProfileToCharacter(p, { now: '2026-12-15T00:00:00Z' }));
-    const plain = load(warrior73);
-    expect(JSON.stringify(plain.equipment)).not.toContain('godstone');
+  it('imports the Godstone of each set\'s slots, before one baked into the item; a profile without any gets no key', () => {
+    const load = (p) => normaliseCharacter(gameProfileToCharacter(p, { now: '2026-12-15T00:00:00Z' })).equipment;
+    expect(JSON.stringify(load(warrior73))).not.toContain('godstone');
     const profile = JSON.parse(JSON.stringify(warrior73));
-    let n = 0;
-    JSON.stringify(profile, (k, v) => { if (k === 'WEAPON' && v && typeof v === 'object') { v.forge = { ...(v.forge ?? {}), godstone: 'godstone_weapon:RARE:flurry' }; n += 1; } return v; });
-    expect(n).toBeGreaterThan(0);
-    expect(load(profile).equipment.set1.items.WEAPON.godstone).toEqual(FLURRY);
+    profile.equipment.WEAPON.forge = { godstone: 'godstone_weapon:RARE:flurry' }; // 3.0.2 and before
+    expect(load(profile).set1.godstones).toEqual({ WEAPON: FLURRY });
+    profile.forge = { base1: { WEAPON: { godstone: 'godstone_offhand:EPIC:aegis' } }, base2: { OFFHAND: { godstone: 'godstone_weapon:RARE:flurry' } }, rift: null };
+    const eq = load(profile);
+    expect(eq.set1.godstones).toEqual({ WEAPON: AEGIS });
+    expect(eq.set2.godstones).toEqual({ OFFHAND: FLURRY });
+    expect(eq.oblivion).not.toHaveProperty('godstones');
   });
 });
 

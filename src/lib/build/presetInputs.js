@@ -85,6 +85,15 @@ function petBonuses(character, preset) {
   }, altar.level, altar.tier);
 }
 
+/** A set's items as the engine takes them: the Weapon and Offhand carry their slot's Godstone (an empty slot's is inert). */
+export function itemsWithGodstones(equip) {
+  const items = equip?.items ?? {};
+  if (!equip?.godstones) return items;
+  const out = { ...items };
+  for (const [slot, godstone] of Object.entries(equip.godstones)) if (out[slot]) out[slot] = { ...out[slot], godstone };
+  return out;
+}
+
 /** The ridden mount plus the minor and mythic glyphs socketed on it (sealed glyphs add nothing; a major has no stat). */
 function mountInput(character, preset) {
   const mount = preset?.mountId ? (character.mounts ?? []).find((m) => m.id === preset.mountId) : null;
@@ -142,7 +151,7 @@ export function buildPresetInputs(character, presetId, { realm = 'base' } = {}) 
   const formConfig = formConfigFor(character, preset, spec);
   const formKind = formConfig?.form ?? null;
 
-  const equipment = character.equipment?.[setKey]?.items ?? {};
+  const equipment = itemsWithGodstones(character.equipment?.[setKey]);
   const talentSet = character.talentSets?.[preset?.talentSet === 1 ? 1 : 0];
   const talents = calculateTalentBonuses(spec, talentSet?.allocation);
   const tr = transcendencePreset(character, preset);

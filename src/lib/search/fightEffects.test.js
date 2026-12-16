@@ -1,4 +1,4 @@
-// The optimiser with fight effects: the mythic socket, free fills, dominance, and the anchored swap that loses a Godstone.
+// The optimiser with fight effects: the mythic socket, free fills, dominance, and a gear swap that keeps the slot's Godstone.
 import { describe, it, expect } from 'vitest';
 import { createBuildSpace, socketsOf } from './space.js';
 import { fillCandidates } from './fill.js';
@@ -53,25 +53,24 @@ describe('dominance', () => {
     expect(procTraits(godstoneTotals([{ effect: 'spell_echo', rarity: 'EPIC' }])).keepDefence).toBe(true);
   });
   it('a Reprisal owner counts as having thorns', () => {
-    const c = warrior((r) => { r.equipment.set1.items.WEAPON.godstone = { effect: 'reprisal', rarity: 'EPIC' }; });
+    const c = warrior((r) => { r.equipment.set1.godstones = { WEAPON: { effect: 'reprisal', rarity: 'EPIC' } }; });
     expect(fighterHasThorns(buildFighter(c, 'p1'))).toBe(true);
   });
 });
 
 describe('Drop Check', () => {
-  it('a Weapon drop loses the Weapon\'s Godstone and keeps the Offhand\'s', () => {
+  it('a Weapon drop keeps the slot\'s Godstone; an emptied slot\'s does nothing', () => {
     const c = warrior((r) => {
       const items = r.equipment.set1.items;
       items.OFFHAND ??= { ...items.WEAPON };
-      items.WEAPON.godstone = { effect: 'flurry', rarity: 'EPIC' };
-      items.OFFHAND.godstone = { effect: 'aegis', rarity: 'EPIC' };
+      r.equipment.set1.godstones = { WEAPON: { effect: 'flurry', rarity: 'EPIC' }, OFFHAND: { effect: 'aegis', rarity: 'EPIC' } };
     });
     const drop = { ...c.equipment.set1.items.WEAPON, primaryStats: { attack: 9000, hp: 0 } };
-    delete drop.godstone;
-    const [it0] = prepareSwap(c, { slot: 'WEAPON', item: drop, realm: 'base', presetIds: ['p1'] });
-    const { before, after } = it0;
+    const swap = (item) => prepareSwap(c, { slot: 'WEAPON', item, realm: 'base', presetIds: ['p1'] })[0];
+    const { before, after } = swap(drop);
     const ids = (f) => [...(f.stats.godstoneStrike ?? []), ...(f.stats.godstoneGuard ?? [])].map((g) => g.id);
     expect(ids(before)).toEqual(['flurry', 'aegis']);
-    expect(ids(after)).toEqual(['aegis']);
+    expect(ids(after)).toEqual(['flurry', 'aegis']);
+    expect(ids(swap(null).after)).toEqual(['aegis']);
   });
 });

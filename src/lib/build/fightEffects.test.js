@@ -21,8 +21,7 @@ const base = (spec) => fixtureCharacter(SPECS[spec], spec === 'SENTINEL' ? undef
 /** The fixture with a Godstone per slot and / or an Artificer's Glyph on the ridden mount. */
 function withEffects(c0, { WEAPON, OFFHAND, property, rarity = 'EPIC', secondary = null }) {
   const c = structuredClone(c0);
-  if (WEAPON) c.equipment.set1.items.WEAPON.godstone = { effect: WEAPON, rarity };
-  if (OFFHAND) c.equipment.set1.items.OFFHAND.godstone = { effect: OFFHAND, rarity };
+  c.equipment.set1.godstones = { WEAPON: { effect: WEAPON, rarity }, OFFHAND: { effect: OFFHAND, rarity } };
   if (property || secondary) {
     c.glyphs.push({ id: 'art', glyphType: 'g-artificer', rarity: rarity === 'RARE' ? 'Rare' : 'Epic', sealed: false, property, secondary });
     c.mounts[0].glyphs.mythic = ['art'];

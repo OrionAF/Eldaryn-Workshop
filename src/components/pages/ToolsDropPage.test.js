@@ -1051,11 +1051,3 @@ it('Loot bag: with the Quality 100 check turned off each drop is simulated once 
   flushSync();
   expect(prefs.dropQuality100).toBe(true);
 });
-
-it('says which Godstone the replaced item takes with it', () => {
-  open();
-  expect(target.querySelector('[data-testid="godstone-loss"]')).toBeNull();
-  rosterStore.setEquipmentItem('set1', 'WEAPON', { ...gear(1000), godstone: { effect: 'flurry', rarity: 'EPIC' } });
-  flushSync();
-  expect(target.querySelector('[data-testid="godstone-loss"]').textContent).toContain('Set 1: Flurry');
-});
