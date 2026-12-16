@@ -15,6 +15,8 @@ import { absorbWithShield, shieldRefillAmount } from '../core/shield.js';
 import {
   damageMinion, endMinionEmpower, endMinionFrenzy, endMinionBastion, healMinion, isMinionAlive, minionDeathMeta,
 } from '../core/minions.js';
+import { entityTargetState, mythicAttack, mythicCcMs, mythicDefiance, mythicSpellMods } from '../core/mythicGlyph.js';
+import { arenaBarrierSurge, shieldJustBroke, surgeExtra } from './procs.js';
 
 // port of mapSpellEventType L1453845-1453856: the log type is `<caster side>_<spell event type>`
 export const mapSpellEventType = (type, side) => `${side}_${type}`;
@@ -116,6 +118,17 @@ export function routeSpellHealToMinion(minion, result, ownerMaxHp) {
  * @property {{buffModifiers?: Object}|null} [spellsOut=null]  receives the tick's `buffModifiers`
  * @property {number} [damageMult=1]  the fight's damage ramp this tick (pvp/balance.js)
  *   (computeActiveBuffModifiers of the runtimes after the tick), so the caller need not recompute it
+ * @property {CastProcs|null} [procs=null]  null when neither side has a Godstone or a mythic glyph
+ */
+
+/**
+ * The Godstone and mythic glyph runtimes of one side's casts (3.0.2).
+ * @typedef {Object} CastProcs
+ * @property {Object|null} casterMyth  the caster's mythic glyph runtime
+ * @property {Object|undefined} casterSpells  godstoneSpellsFor(caster)
+ * @property {Object|null} targetGod  the target's Godstone runtime (Barrier Surge)
+ * @property {number} targetShieldBase
+ * @property {boolean} targetBroke  set here when the target's shield breaks; the resolver clears it
  */
 
 // The processSpellsTick input, one shared object refilled on every call: processSpellsTick reads it and
@@ -126,7 +139,7 @@ const SPELL_INPUT = {
   maxHp: 0, dtMs: 0, timestamp: 0, attack: 0, healReductionPercent: 0, hp: 0, enemyHp: 0, enemyMaxHp: 0,
   offensiveConditions: true, selfConditionsMet: false, spellDamage: 0, targetSpellResist: 0, spellCritChance: 0,
   critDamage: 0, spellVamp: 0, silencedMs: 0, healingMult: 1, healBaseMaxHp: 0, minionAlive: false, damageMult: 1,
-  vampCutPercent: 0,
+  vampCutPercent: 0, godstones: undefined, mythicMods: undefined,
 };
 
 // What processArenaSpells hands processSpellsTick, reduced to the fields spellsTickIsQuiet reads.
@@ -180,7 +193,7 @@ export function processArenaSpells(runtimes, input, rng) {
   const {
     caster, target, dtMs, timestamp, side, targetDebuffs, casterDebuffs,
     targetSpellResistBonus = 0, casterHpPercentBonus = 0, targetMinion = null, casterMinion = null, log = true,
-    spellsOut = null, damageMult = 1,
+    spellsOut = null, damageMult = 1, procs = null,
   } = input;
   const attacker = side === 'attacker' ? caster : target;
   const defender = side === 'attacker' ? target : caster;
@@ -208,6 +221,15 @@ export function processArenaSpells(runtimes, input, rng) {
   si.minionAlive = isMinionAlive(casterMinion);
   si.vampCutPercent = woundVampCutPercent(woundPercent); // 3.0.1 (3.0.0 L1727116-1727127)
   si.damageMult = damageMult; // 2.8.2 passes the fight's ramp as processSpellsTick's options (L1605410-1605459)
+  const myth = procs === null ? null : procs.casterMyth;
+  si.godstones = procs === null ? undefined : procs.casterSpells;
+  si.mythicMods = undefined;
+  if (myth !== null) {
+    const state = entityTargetState(target);
+    si.attack = mythicAttack(myth, state, si.attack);
+    si.spellDamage += mythicDefiance(myth, caster.hp, caster.maxHp).spellDamage;
+    si.mythicMods = mythicSpellMods(myth, state);
+  }
   const result = processSpellsTick(runtimes, si, rng);
 
   if (spellsOut) spellsOut.buffModifiers = result.buffModifiers;
@@ -241,12 +263,18 @@ export function processArenaSpells(runtimes, input, rng) {
   }
 
   // --- what is left hits the target: PVP Defense once, then the shield (L1454113-1454146) ---
+  let surge = 0;
   if (targetHpDelta < 0) {
+    const before = target.shieldHp ?? 0;
     let damage = Math.abs(targetHpDelta);
     if (target.pvpDefense > 0) damage = Math.max(1, Math.round(damage * (1 - defFraction)));
-    const absorbed = absorbWithShield(target.shieldHp ?? 0, damage);
+    const absorbed = absorbWithShield(before, damage);
     target.shieldHp = absorbed.shieldHp;
     target.hp -= absorbed.hpDamage;
+    if (procs !== null && shieldJustBroke(target, before)) {
+      procs.targetBroke = true;
+      surge = arenaBarrierSurge(target, procs.targetGod, before, procs.targetShieldBase);
+    }
   }
 
   const events = [];
@@ -259,17 +287,22 @@ export function processArenaSpells(runtimes, input, rng) {
   };
 
   // status effects take the longer duration (L1454147-1454306). The event type names the victim's side.
+  // Lingering Shock lengthens the caster's (3.0.2).
+  const longer = (ms, was) => (ms !== was ? { mythicGlyph: 'lingering_shock' } : {});
   if (result.targetParalyzeMs) {
-    target.paralyzedMs = Math.max(target.paralyzedMs ?? 0, result.targetParalyzeMs);
-    status('paralyzed', { paralyzeMs: result.targetParalyzeMs });
+    const ms = mythicCcMs(myth, result.targetParalyzeMs);
+    target.paralyzedMs = Math.max(target.paralyzedMs ?? 0, ms);
+    status('paralyzed', { paralyzeMs: ms, ...longer(ms, result.targetParalyzeMs) });
   }
   if (result.targetSilenceMs) {
-    target.silencedMs = Math.max(target.silencedMs ?? 0, result.targetSilenceMs);
-    status('silenced');
+    const ms = mythicCcMs(myth, result.targetSilenceMs);
+    target.silencedMs = Math.max(target.silencedMs ?? 0, ms);
+    status('silenced', ms !== result.targetSilenceMs ? { silenceMs: ms, ...longer(ms, result.targetSilenceMs) } : undefined);
   }
   if (result.targetFearMs) {
-    target.fearedMs = Math.max(target.fearedMs ?? 0, result.targetFearMs);
-    status('feared', { fearMs: result.targetFearMs });
+    const ms = mythicCcMs(myth, result.targetFearMs);
+    target.fearedMs = Math.max(target.fearedMs ?? 0, ms);
+    status('feared', { fearMs: ms, ...longer(ms, result.targetFearMs) });
   }
   if (result.targetBlinded) {
     target.blinded = true;
@@ -303,7 +336,11 @@ export function processArenaSpells(runtimes, input, rng) {
       : { defenderMomentumStacks: result.ownerMomentumStacks };
   for (const ev of result.events) {
     const hit = minionHits !== null ? minionHits.get(ev) : undefined;
-    const crit = ev.isCrit ? { isCrit: true } : {};
+    const tags = ev.isCrit ? { isCrit: true } : {};
+    if (ev.godstone !== undefined) tags.godstone = ev.godstone;
+    const glyph = hit?.undying ? 'undying_servant' : ev.mythicGlyph;
+    if (glyph !== undefined) tags.mythicGlyph = glyph;
+    if (!hit && ev.godstoneValue !== undefined) tags.godstoneValue = ev.godstoneValue;
     if (!hit) {
       const reduced = (ev.type === 'spell_damage' || ev.type === 'spell_dot_tick') && defFraction > 0;
       events.push({
@@ -312,7 +349,7 @@ export function processArenaSpells(runtimes, input, rng) {
         damage: reduced ? Math.max(1, Math.round(ev.value * (1 - defFraction))) : ev.value,
         ...hpAfter(),
         spell: ev.spell,
-        ...crit,
+        ...tags,
         ...momentum,
       });
       continue;
@@ -323,7 +360,7 @@ export function processArenaSpells(runtimes, input, rng) {
       damage: hit.dealt,
       ...hpAfter(),
       spell: ev.spell,
-      ...crit,
+      ...tags,
       ...momentum,
     });
     if (hit.died) {
@@ -336,6 +373,8 @@ export function processArenaSpells(runtimes, input, rng) {
       });
     }
   }
+
+  if (surge > 0) events.push({ timestamp, type: `${targetSide}_regen`, damage: 0, ...hpAfter(), ...surgeExtra(target, surge) });
 
   // minion heals and buffs (L1454600-1454664)
   for (const m of minionEvents) {

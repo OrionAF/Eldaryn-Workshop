@@ -11,11 +11,16 @@
    * - `verdict` (features/glyphVerdict.js) marks a glyph no build can use: free to ascend or reforge away.
    * - `usage` ({picked, results}, each {all, pvp, pve}; glyphVerdict.js glyphUsage) says in how many saved Optimiser
    *   results the best build used this glyph. Null until a result has searched the glyph's tier.
+   * - The Artificer's Glyph (§11) has a property picked here, a rarity and an optional stat of its own short list.
    * The stat and value controls carry no visible label (the select names the stat, the box shows the value); a
    * meter shows where the value sits in the stat's full range. Mark sealed and Remove are a footer pinned to the
    * card's bottom, so the cards in a row end level.
    */
-  import { glyphTypeInfo, glyphSecondaryDef, glyphSecondaryQuality, glyphSecondaryValue, glyphQualityBand, GLYPH_SECONDARY_STATS } from '../../lib/model/glyphs.js';
+  import {
+    glyphTypeInfo, glyphSecondaryDef, glyphSecondaryQuality, glyphSecondaryValue, glyphQualityBand, glyphPropertiesFor, glyphRarityOptions, hasGlyphProperty,
+    GLYPH_SECONDARY_STATS, PROPERTY_GLYPH_STATS,
+  } from '../../lib/model/glyphs.js';
+  import { propertyText } from '../../lib/build/effectText.js';
   import { glyphImage } from '../../lib/assets/glyphs.js';
   import { orderStats } from '../../lib/ui/statOrder.js';
   import ConfirmButton from '../ConfirmButton.svelte';
@@ -57,6 +62,9 @@
   );
 
   const info = $derived(glyphTypeInfo(glyph.glyphType));
+  const crafted = $derived(hasGlyphProperty(glyph.glyphType));
+  const propertyOptions = $derived(crafted ? [{ value: '', label: 'None entered' }, ...glyphPropertiesFor(playerClass).map((p) => ({ value: p.id, label: p.name }))] : []);
+  const rarityOptions = $derived(crafted ? glyphRarityOptions(glyph.glyphType).map((r) => ({ value: r, label: r })) : []);
   const art = $derived(glyphImage(info?.tier, glyph.rarity));
   const stat = $derived(glyph.secondary?.stat ?? '');
   const value = $derived(glyph.secondary ? glyphSecondaryValue(glyph.secondary) : '');
@@ -67,7 +75,7 @@
     return def && top > 1 ? glyphSecondaryValue({ stat, quality: top }) : def?.maxValue;
   });
 
-  const statOptions = $derived([{ value: '', label: 'None entered' }, ...orderStats(GLYPH_SECONDARY_STATS, playerClass).map((s) => ({ value: s, label: statLabel(s) }))]);
+  const statOptions = $derived([{ value: '', label: 'None entered' }, ...orderStats(crafted ? PROPERTY_GLYPH_STATS : GLYPH_SECONDARY_STATS, playerClass).map((s) => ({ value: s, label: statLabel(s) }))]);
 
   function setStat(next) {
     onUpdate({ secondary: next ? { stat: next, quality: glyphSecondaryQuality(next, value === '' ? 0 : value) } : null });
@@ -76,6 +84,25 @@
     if (stat && Number.isFinite(n)) onUpdate({ secondary: { stat, quality: glyphSecondaryQuality(stat, secondaryInputValue(stat, n)) } });
   }
 </script>
+
+{#snippet secondaryFields()}
+  <div class="field">
+    <Select label="Secondary stat" hideLabel options={statOptions} value={stat} onchange={setStat} />
+  </div>
+  {#if def}
+    <div class="field">
+      <NumberField label="Secondary value" hideLabel unit={secondaryUnit(stat)} value={secondaryDisplayValue(stat, value)} onchange={setValue} />
+      <RangeMeter
+        min={secondaryDisplayValue(stat, def.minValue)}
+        max={secondaryDisplayValue(stat, rangeMax)}
+        value={secondaryDisplayValue(stat, value)}
+        unit={secondaryUnit(stat)}
+        showPct={false}
+        label="{statLabel(stat)} in its range"
+      />
+    </div>
+  {/if}
+{/snippet}
 
 <div class="glyph-card rarity-card {rarityClass(glyph.rarity)}" class:inert={info?.tier === 'major' && inertIn.length > 0} data-glyph-id={glyph.id}>
   <span class="badge">{glyph.rarity}</span>
@@ -86,22 +113,7 @@
     <p class="effect sealed">Sealed</p>
     <Button variant="ghost" size="small" onclick={() => onUpdate({ sealed: false })}>Unlock</Button>
   {:else if info?.tier === 'minor'}
-    <div class="field">
-      <Select label="Secondary stat" hideLabel options={statOptions} value={stat} onchange={setStat} />
-    </div>
-    {#if def}
-      <div class="field">
-        <NumberField label="Secondary value" hideLabel unit={secondaryUnit(stat)} value={secondaryDisplayValue(stat, value)} onchange={setValue} />
-        <RangeMeter
-          min={secondaryDisplayValue(stat, def.minValue)}
-          max={secondaryDisplayValue(stat, rangeMax)}
-          value={secondaryDisplayValue(stat, value)}
-          unit={secondaryUnit(stat)}
-          showPct={false}
-          label="{statLabel(stat)} in its range"
-        />
-      </div>
-    {/if}
+    {@render secondaryFields()}
     {#if score}
       <p class="glyph-score" title={scoreTitle} data-testid="glyph-score">
         {#if score.grade}
@@ -114,6 +126,13 @@
   {:else if info?.tier === 'major'}
     <p class="effect">{majorText(glyph.glyphType, glyph.rarity)}</p>
     {#if inertIn.length}<p class="warn" data-testid="glyph-inert">Does nothing in {inertIn.join(', ')}: its sigil is not equipped</p>{/if}
+  {:else if crafted}
+    <div class="field">
+      <Select label="Property" hideLabel options={propertyOptions} value={glyph.property ?? ''} onchange={(v) => onUpdate({ property: v || null })} />
+      <Select label="Glyph rarity" hideLabel options={rarityOptions} value={glyph.rarity} onchange={(v) => onUpdate({ rarity: v })} />
+    </div>
+    {#if glyph.property}<p class="effect" data-testid="glyph-property">{propertyText(glyph.property, glyph.rarity, playerClass)}</p>{/if}
+    {@render secondaryFields()}
   {:else}
     <p class="effect">{glyphText(glyph)}</p>
   {/if}
@@ -129,7 +148,7 @@
   {/if}
   {#if mountName}<p class="where">On {mountName}</p>{/if}
   <div class="card-foot">
-    {#if (info?.tier === 'minor' || info?.tier === 'major') && !glyph.sealed}
+    {#if (info?.tier === 'minor' || info?.tier === 'major' || crafted) && !glyph.sealed}
       <Button variant="quiet" size="small" onclick={() => onUpdate({ sealed: true })}>Mark sealed</Button>
     {/if}
     <ConfirmButton variant="danger" size="small" label="Remove" confirmLabel="Confirm remove" onConfirm={onRemove} />

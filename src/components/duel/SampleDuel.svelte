@@ -7,6 +7,7 @@
   import { formatFlat, formatRate } from '../../lib/format.js';
   import { classifyDuelEvent, traceSummary } from '../../lib/features/duel.js';
   import { parseEventType } from '../../lib/engine/pvp/events.js';
+  import { fightEffectNames } from '../../lib/game/professions.js';
   import DuelTimeline from '../DuelTimeline.svelte';
   import Panel from '../ui/Panel.svelte';
   import Button from '../ui/Button.svelte';
@@ -32,7 +33,7 @@
   const label = (ev) => {
     const kind = parseEventType(ev.type).kind ?? ev.type;
     const text = String(kind).replace(/_/g, ' ');
-    return text.charAt(0).toUpperCase() + text.slice(1);
+    return [text.charAt(0).toUpperCase() + text.slice(1), ...fightEffectNames(ev)].join(' · ');
   };
   const pct = (x) => formatRate(x, 1, true);
   const secs = (ms) => `${(ms / 1000).toFixed(1)} s`;

@@ -1,7 +1,8 @@
 // store/gear.js (B1): equipment item and stone-socket mutators. Every mutator ends with persist()
 // (through ctx.edit / ctx.editPreset). Items are normalised on the way in, so a bad item never persists.
-import { EQUIP_SET_KEYS, realmOfSet, normaliseItem } from '../model/equipment.js';
+import { EQUIP_SET_KEYS, realmOfSet, normaliseItem, normaliseGodstones } from '../model/equipment.js';
 import { slotsForRealm, BASE_SLOTS, socketSlots } from '../game/gear.js';
+import { GODSTONE_SLOTS } from '../game/professions.js';
 
 export function createGearStore(ctx) {
   /**
@@ -20,6 +21,18 @@ export function createGearStore(ctx) {
 
   function clearEquipmentItem(setKey, slot) {
     return setEquipmentItem(setKey, slot, null);
+  }
+
+  /** Put a Godstone {effect, rarity} in the Weapon or Offhand slot of a set; null takes it out. False when the set or slot has none. */
+  function setGodstone(setKey, slot, godstone) {
+    if (!EQUIP_SET_KEYS.includes(setKey) || !GODSTONE_SLOTS.includes(slot)) return false;
+    return ctx.edit((c) => {
+      const equip = c.equipment[setKey];
+      const next = normaliseGodstones({ ...equip.godstones, [slot]: godstone });
+      if (next) equip.godstones = next;
+      else delete equip.godstones;
+      return true;
+    });
   }
 
   /**
@@ -50,7 +63,7 @@ export function createGearStore(ctx) {
   /**
    * Copy every item and stone socket of one base set onto the other (set1 <-> set2). Items are
    * re-normalised so the copy shares nothing with the source. Both sets draw from the same stone
-   * pool, so the socketed ids stay valid. Returns false for Oblivion, unknown keys or the same key.
+   * pool, so the socketed ids stay valid. Godstones are fixed to their slot, so each set keeps its own. Returns false for Oblivion, unknown keys or the same key.
    */
   function copyEquipmentSet(fromKey, toKey) {
     const base = ['set1', 'set2'];
@@ -66,5 +79,5 @@ export function createGearStore(ctx) {
     });
   }
 
-  return { setEquipmentItem, clearEquipmentItem, socketStone, unsocketStone, copyEquipmentSet };
+  return { setEquipmentItem, clearEquipmentItem, setGodstone, socketStone, unsocketStone, copyEquipmentSet };
 }

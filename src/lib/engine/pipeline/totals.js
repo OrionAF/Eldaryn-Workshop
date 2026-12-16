@@ -4,6 +4,8 @@ import { stanceRuntimeFields } from '../sources/stance.js';
 import { capConfig, applySoftCap } from '../core/caps.js';
 import { SLOT_ORDER } from '../../game/gear.js';
 import { disruptionEffectFor } from '../core/disruption.js';
+import { godstoneTotals } from '../core/godstones.js';
+import { resolveMythicGlyphProc } from '../core/mythicGlyph.js';
 
 // Accumulator names (acc.<name>) used by the field tables below. Each table row is
 // [accumulator, sourceField] or [accumulator, sourceField, divisor].
@@ -325,6 +327,16 @@ export function calculateTotalStatsExact(
   for (const [key, a, rawKey, digits] of CAPPED_ALL) {
     if (acc[a] > capConfig(key).soft) out[rawKey] = fix(acc[a], digits);
   }
+
+  // 8. fight effects, present only when there are any (3.0.2 L1327494-1327540, L1327800-1327870). They change no
+  // number above: the Weapon's and Offhand's Godstones, and the mythic glyph's property once its gate is open.
+  Object.assign(out, godstoneTotals([equipment?.WEAPON?.godstone, equipment?.OFFHAND?.godstone]));
+  const glyph = mounts?.mythicGlyph;
+  const proc = glyph
+    ? resolveMythicGlyphProc(glyph.property, glyph.rarity, { playerClass, activeSpec: ctx?.activeSpec ?? null, form: formConfig?.form ?? null })
+    : null;
+  if (proc) out.mythicGlyph = proc;
+
   const raw = {};
   for (const [key, a] of CAPPED_ALL) raw[key] = acc[a];
   const exact = {

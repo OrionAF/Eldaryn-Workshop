@@ -6,7 +6,7 @@
 //     glyphs, so from the fourth-strongest of a stat down a glyph is never used;
 //   - major: only the highest rarity of a type is active, so every other copy of the type is never used.
 // Sealed glyphs (stat not rolled yet), minor glyphs without an entered stat and mythic-tier glyphs (no
-// ascend or reforge exists for them) get no verdict.
+// ascend or reforge exists for them; which property is best is a question for the fights) get no verdict.
 import { MOUNT_GLYPH_SOCKETS, GLYPH_RARITY_LADDER, glyphSecondaryDef, glyphSecondaryValue, glyphTier } from '../model/glyphs.js';
 
 /**

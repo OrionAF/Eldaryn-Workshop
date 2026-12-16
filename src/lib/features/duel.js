@@ -9,6 +9,9 @@ import { classOfSpec } from '../game/classes.js';
 import { sigilBySpecies } from '../game/sigils.js';
 import { parseEventType, TIME_UP } from '../engine/pvp/events.js';
 import { completeDuelStats, fighterDuelArgs } from '../engine/pvp/resolver.js';
+import { godstoneTotals } from '../engine/core/godstones.js';
+import { resolveMythicGlyphProc } from '../engine/core/mythicGlyph.js';
+import { godstoneEffect, godstonesOfStats, mythicGlyphOfStats } from '../game/professions.js';
 import { normaliseSheetValues, sheetKeyMeta, SHEET_KEYS, toDisplay } from '../engine/pipeline/sheet.js';
 import { nNeeded } from '../engine/stats/index.js';
 import { wilson } from '../engine/metrics.js';
@@ -46,6 +49,10 @@ export function opponentFighter(opp) {
   const glyphMods = o.majorGlyphs.filter((g) => equipped.has(glyphTypeInfo(g.glyphType)?.def.sigilSpecies));
   const formKind = formConfig?.form ?? null;
   const { stats, defaulted } = completeDuelStats(o.sheet.values, o.class, formKind);
+  Object.assign(stats, godstoneTotals(o.godstones ?? []));
+  const g = o.mythicGlyph;
+  const proc = g ? resolveMythicGlyphProc(g.property, g.rarity, { playerClass: o.class, activeSpec: o.spec, form: formKind }) : null;
+  if (proc) stats.mythicGlyph = proc;
   return duelFighter({
     stats,
     defaulted,
@@ -99,6 +106,8 @@ export function cloneAsOpponent(character, presetId, spec, name) {
     conditions: f.conditions,
     majorGlyphs: f.glyphMods,
     altarTier: f.altarTier,
+    godstones: godstonesOfStats(f.stats),
+    mythicGlyph: mythicGlyphOfStats(f.stats),
   });
 }
 
@@ -155,8 +164,8 @@ const emptySide = () => ({ swings: 0, crits: 0, avoided: 0, lost: 0, disrupts: 0
 /**
  * Frequencies in one traced duel, per side. `avoided` = swings of this side the other side avoided;
  * `lost` = swings this side lost to its own blind / paralysis / fear; `disrupts` = status effects this
- * side landed on the other. `damage` includes spells and minions (double-hit strikes count as damage,
- * not as swings). One duel is a sample, not an average: the win-rate run carries N.
+ * side landed on the other. `damage` includes spells and minions (double-hit and Godstone strikes count as
+ * damage, not as swings). One duel is a sample, not an average: the win-rate run carries N.
  * @param {import('../engine/pvp/events.js').DuelEvent[]} log
  */
 export function traceSummary(log) {
@@ -166,7 +175,7 @@ export function traceSummary(log) {
     const { side, kind } = parseEventType(ev.type);
     if (!side) continue;
     if (DAMAGE_KINDS.has(kind)) out[side].damage += Number(ev.damage) || 0;
-    if (SWING_KINDS.has(kind) && !ev.doubleHit) {
+    if (SWING_KINDS.has(kind) && !ev.doubleHit && godstoneEffect(ev.godstone)?.kind !== 'strike') {
       out[side].swings += 1;
       if (kind === 'crit') out[side].crits += 1;
     } else if (AVOID_KINDS.has(kind)) {

@@ -22,7 +22,6 @@ import {
   rollDisruption,
   PARALYZE_DURATION_MS,
   STAGGER_STUN_MS,
-  FEAR_DURATION_MS,
 } from '../core/rolls.js';
 import { absorbWithShield, regenShieldRefillAmount, spendHealBudget } from '../core/shield.js';
 import { lane } from '../rng.js';
@@ -41,6 +40,12 @@ import {
   REAP_STUN_SOURCE,
   minionDeathMeta,
 } from '../core/minions.js';
+import {
+  barrierSurgeId, godstoneBarrierSurge, godstoneGuardId, godstoneSecondWind, hasGodstoneGuard, rollGodstoneMitigate, rollGodstoneStrikes,
+} from '../core/godstones.js';
+import {
+  mythicCcMs, mythicDeathPactDamage, mythicShatter, rollMythicRiposte, takeMinionDeathPact,
+} from '../core/mythicGlyph.js';
 
 /** Regen pulse interval (module closure constant, combat-pve.md §7). */
 export const REGEN_INTERVAL_MS = 100;
@@ -76,6 +81,8 @@ export const REGEN_PULSES_PER_SEC = 10;
  *   attackerOutputMult. The World Boss wrath cut leaves reflects alone (combat-pve.md §16)
  * @property {boolean} [fullBlockReflect=false]  2.9.7 Retribution at 25+ stacks: a clean block carries
  *   `unblockedDamage` (combat-pve.md §23)
+ * @property {Object|null} [godstone=null]  3.0.2: the player's Godstone runtime (core/godstones.js; mutated)
+ * @property {Object|null} [mythic=null]  3.0.2: the player's mythic glyph runtime (core/mythicGlyph.js; mutated)
  */
 
 /**
@@ -122,6 +129,44 @@ function enemyLifesteal(enemy, hpNow, damage) {
   if (!(enemy.lifesteal > 0 && hpNow < enemy.maxHp)) return hpNow;
   const h = Math.floor((damage * enemy.lifesteal) / 100);
   return h > 0 ? Math.min(enemy.maxHp, hpNow + h) : hpNow;
+}
+
+const SHOCK = 'lingering_shock';
+const glyphTag = (id) => (id === undefined ? null : { mythicGlyph: id });
+
+/**
+ * What a landed enemy hit sets off on the player's side (3.0.2; forge.md §6): Barrier Surge when it broke
+ * the shield, Second Wind (not after an avoided swing) when it left the player low.
+ * @returns {{hp: number, shield: number, broke: boolean}}  with the rows pushed to `events`
+ */
+function playerHitProcs(player, godstone, hp, shieldBefore, shield, maxHp, healBudget, avoided, push) {
+  const broke = shieldBefore > 0 && shield <= 0 && hp > 0;
+  if (godstone === null) return { hp, shield, broke };
+  if (broke) {
+    const surge = godstoneBarrierSurge(player, godstone, player.maxHp, player.shieldMax);
+    if (surge > 0) {
+      shield = surge;
+      push('attacker_regen', 0, hp, { godstone: barrierSurgeId(player), godstoneValue: surge });
+    }
+  }
+  if (!avoided && hp > 0 && hasGodstoneGuard(player, godstone, 'heal')) {
+    const heal = spendHealBudget(healBudget, Math.min(godstoneSecondWind(player, godstone, hp), Math.max(0, maxHp - hp)));
+    if (heal > 0) {
+      hp += heal;
+      push('attacker_regen', 0, hp, { godstone: godstoneGuardId(player, 'heal') });
+    }
+  }
+  return { hp, shield, broke };
+}
+
+/** The raw bursts of the player's mythic glyph on this enemy: Shatter's and Death Pact's damage, 0 without one. */
+export function shatterDamage(player, enemy, mythic, timestamp) {
+  return mythicShatter(mythic, timestamp, player.shieldMax ?? 0, player.spellDamage, enemy.spellResist + enemy.damageReduction, enemy.maxHp);
+}
+export function deathPactDamage(minion, enemy, mythic) {
+  const pact = takeMinionDeathPact(minion);
+  return pact > 0 && mythic !== null
+    ? mythicDeathPactDamage(pact, enemy.spellResist + enemy.damageReduction, enemy.maxHp, mythic.proc.capPct) : 0;
 }
 
 /** The TickResult (see processCombatTick). */
@@ -177,6 +222,8 @@ export function processCombatTick(player, enemy, attackerHp, defenderHp, timers,
     attackerOutputMult = 1,
     attackerReflectMult = attackerOutputMult,
     fullBlockReflect = false,
+    godstone = null,
+    mythic = null,
   } = opts ?? {};
   const maxHp = attackerMaxHp == null ? player.maxHp : attackerMaxHp;
 
@@ -229,7 +276,7 @@ export function processCombatTick(player, enemy, attackerHp, defenderHp, timers,
     const negate = enemy.blockChance + miss;
     const negated = negate > 0 ? lane(P, 'avoid')() * 100 < negate : false;
     if (!negated) {
-      const roll = rollAttackDamage(player, P);
+      const roll = rollAttackDamage(player, P, mythic);
       const d1 = cutBy(applyDamageReduction(roll.damage, enemy.damageReduction), attackerOutputMult);
       const d2 = cutBy(applyDamageReduction(roll.doubleHitDamage, enemy.damageReduction), attackerOutputMult);
       const s1 = absorbWithShield(defShield, d1);
@@ -243,6 +290,7 @@ export function processCombatTick(player, enemy, attackerHp, defenderHp, timers,
         damage: d1,
         attackerHp: atkHp,
         defenderHp: defHp,
+        ...glyphTag(roll.mythicGlyph),
       });
       if (roll.isDoubleHit && defHp > 0) {
         const s2 = absorbWithShield(defShield, d2);
@@ -250,40 +298,63 @@ export function processCombatTick(player, enemy, attackerHp, defenderHp, timers,
         defHp = Math.max(0, defHp - s2.hpDamage);
         dealt += d2;
         atkHp = lifestealHeal(player, maxHp, healBudget, atkHp, d2);
-        events.push({ timestamp, type: 'attacker_hit', damage: d2, attackerHp: atkHp, defenderHp: defHp, doubleHit: true });
+        events.push({
+          timestamp, type: roll.doubleHitCrit ? 'attacker_crit' : 'attacker_hit', damage: d2, attackerHp: atkHp, defenderHp: defHp, doubleHit: true,
+          ...(roll.doubleHitCrit ? { mythicGlyph: 'twin_fang' } : {}),
+        });
+      }
+      if (godstone !== null) { // the weapon Godstone's extra strikes (3.0.2)
+        const target = { hp: defHp };
+        for (const g of rollGodstoneStrikes(player, godstone, target, enemy.maxHp)) {
+          const d = cutBy(applyDamageReduction(g.raw, enemy.damageReduction), attackerOutputMult);
+          const s = absorbWithShield(defShield, d);
+          defShield = s.shieldHp;
+          defHp = Math.max(0, defHp - s.hpDamage);
+          target.hp = defHp;
+          dealt += d;
+          atkHp = lifestealHeal(player, maxHp, healBudget, atkHp, d);
+          events.push({ timestamp, type: 'attacker_hit', damage: d, attackerHp: atkHp, defenderHp: defHp, godstone: g.id });
+        }
       }
       if (player.blindChance > 0 && !blinded && defHp > 0 && lane(P, 'blind')() * 100 < player.blindChance) {
         events.push({ timestamp, type: 'defender_blinded', damage: 0, attackerHp: atkHp, defenderHp: defHp });
         blinded = true;
       }
       if (player.paralyzeChance > 0 && paralyzedMs <= 0 && defHp > 0 && lane(P, 'paralyze')() * 100 < player.paralyzeChance) {
-        paralyzedMs = PARALYZE_DURATION_MS;
-        events.push({ timestamp, type: 'defender_paralyzed', damage: 0, attackerHp: atkHp, defenderHp: defHp });
+        paralyzedMs = mythicCcMs(mythic, PARALYZE_DURATION_MS);
+        events.push({
+          timestamp, type: 'defender_paralyzed', damage: 0, attackerHp: atkHp, defenderHp: defHp,
+          ...(paralyzedMs !== PARALYZE_DURATION_MS ? { paralyzeMs: paralyzedMs, mythicGlyph: SHOCK } : {}),
+        });
       }
       if (player.disruptionChance > 0 && defHp > 0) {
-        const rd = rollDisruption(player, silencedMs, staggerStacks, feared, P);
+        const rd = rollDisruption(player, silencedMs, staggerStacks, feared, P, mythic);
         if (rd?.procced) {
           silencedMs = rd.silencedMs;
           staggerStacks = rd.staggerStacks;
           feared = rd.fearedMs;
           if (rd.procced === 'SILENCE') {
-            events.push({ timestamp, type: 'defender_silenced', damage: 0, attackerHp: atkHp, defenderHp: defHp });
+            events.push({ timestamp, type: 'defender_silenced', damage: 0, attackerHp: atkHp, defenderHp: defHp, ...glyphTag(rd.mythicGlyph) });
           } else if (rd.procced === 'STAGGER') {
             events.push({
               timestamp, type: 'defender_staggered', damage: 0, attackerHp: atkHp, defenderHp: defHp,
               staggerStacks: rd.staggerStacks,
+              ...(rd.mythicGlyph === 'crushing_weight' ? glyphTag(rd.mythicGlyph) : {}),
             });
             if (rd.staggerStunned) {
-              paralyzedMs = Math.max(paralyzedMs, STAGGER_STUN_MS);
+              const stunMs = rd.staggerStunMs ?? STAGGER_STUN_MS;
+              paralyzedMs = Math.max(paralyzedMs, stunMs);
               events.push({
                 timestamp, type: 'defender_paralyzed', damage: 0, attackerHp: atkHp, defenderHp: defHp,
-                paralyzeMs: STAGGER_STUN_MS,
+                paralyzeMs: stunMs,
+                ...(stunMs !== STAGGER_STUN_MS ? { mythicGlyph: SHOCK } : {}),
               });
             }
           } else {
             events.push({
               timestamp, type: 'defender_feared', damage: 0, attackerHp: atkHp, defenderHp: defHp,
-              fearMs: FEAR_DURATION_MS,
+              fearMs: rd.fearedMs,
+              ...glyphTag(rd.mythicGlyph),
             });
           }
         }
@@ -372,6 +443,18 @@ export function processCombatTick(player, enemy, attackerHp, defenderHp, timers,
   if (defenderTimerAcc >= enemyInterval) {
     defenderTimer = defenderTimerAcc - enemyInterval;
     const E = lane(rng, 'enemy');
+    const push = (type, damage, attackerHpNow, extra) => events.push({ timestamp, type, damage, attackerHp: attackerHpNow, defenderHp: defHp, ...extra });
+    // a burst of the player's mythic glyph on the enemy; a Shatter counts as the player's damage, a Death Pact does not
+    const burst = (raw, id) => {
+      if (!(raw > 0)) return;
+      const d = cutBy(raw, attackerOutputMult);
+      const s = absorbWithShield(defShield, d);
+      defShield = s.shieldHp;
+      defHp = Math.max(0, defHp - s.hpDamage);
+      if (id === 'shatter') dealt += d;
+      push('spell_damage', d, atkHp, { mythicGlyph: id });
+      if (defHp <= 0) push('defender_dead', 0, atkHp);
+    };
     if (paralyzedMs > 0) {
       events.push({ timestamp, type: 'defender_paralyze', damage: 0, attackerHp: atkHp, defenderHp: defHp });
     } else if (feared > 0) {
@@ -389,12 +472,14 @@ export function processCombatTick(player, enemy, attackerHp, defenderHp, timers,
         timestamp, type: 'minion_damaged', damage: r.dealt, attackerHp: atkHp, defenderHp: defHp,
         ...(r.blocked ? { minionBlocked: true } : {}),
         ...(isCrit ? { isCrit: true } : {}),
+        ...(r.undying ? { mythicGlyph: 'undying_servant' } : {}),
       });
       if (r.died) {
         events.push({
           timestamp, type: 'minion_dead', damage: 0, attackerHp: atkHp, defenderHp: defHp,
           ...minionDeathMeta(minion),
         });
+        if (defHp > 0) burst(deathPactDamage(minion, enemy, mythic), 'death_pact');
       }
       if (r.thorns > 0 && defHp > 0) {
         const reflected = Math.min(defHp, cutBy(r.thorns, attackerReflectMult));
@@ -410,8 +495,9 @@ export function processCombatTick(player, enemy, attackerHp, defenderHp, timers,
       if (!negated) {
         const isCrit = lane(E, 'crit')() * 100 < enemy.critChance;
         const raw = isCrit ? Math.round(enemy.attack * enemy.critDamage) : enemy.attack;
-        const d = mitigateInline(raw, player.damageReduction);
-        const s = absorbWithShield(atkShield, d, mitigation);
+        const aegis = rollGodstoneMitigate(player, godstone, mitigateInline(raw, player.damageReduction));
+        const shieldBefore = atkShield;
+        const s = absorbWithShield(atkShield, aegis.damage, mitigation);
         atkShield = s.shieldHp;
         const newHp = Math.max(0, atkHp - s.hpDamage);
         const shown = Math.round(s.effectiveDamage);
@@ -422,12 +508,20 @@ export function processCombatTick(player, enemy, attackerHp, defenderHp, timers,
           damage: shown,
           attackerHp: newHp,
           defenderHp: defHp,
+          ...(aegis.id !== undefined ? { godstone: aegis.id } : {}),
         });
         atkHp = newHp;
+        if (godstone !== null || mythic !== null) {
+          const p = playerHitProcs(player, godstone, atkHp, shieldBefore, atkShield, maxHp, healBudget, false, push);
+          atkHp = p.hp;
+          atkShield = p.shield;
+          if (p.broke && defHp > 0) burst(shatterDamage(player, enemy, mythic, timestamp), 'shatter');
+        }
       } else {
         // penetration path (L1087100-1087236): only when the player's Miss is exactly 0
         let shown = 0;
         let newHp = atkHp;
+        const shieldBefore = atkShield;
         let critMult = null;
         if (enemy.penetration > 0 && player.missChance === 0) {
           const base = Math.round((enemy.attack * enemy.penetration) / 100);
@@ -447,6 +541,7 @@ export function processCombatTick(player, enemy, attackerHp, defenderHp, timers,
           const mult = critMult ?? rollPenetrationCritMult(enemy, E);
           unblocked = applyDamageReduction(mult === 1 ? enemy.attack : Math.round(enemy.attack * mult), player.damageReduction);
         }
+        const riposte = newHp > 0 && rollMythicRiposte(mythic);
         events.push({
           timestamp,
           type: player.missChance > 0 ? 'attacker_miss' : 'attacker_block',
@@ -454,13 +549,20 @@ export function processCombatTick(player, enemy, attackerHp, defenderHp, timers,
           attackerHp: newHp,
           defenderHp: defHp,
           ...(unblocked !== undefined ? { unblockedDamage: unblocked } : {}),
+          ...(riposte ? { mythicGlyph: 'riposte' } : {}),
         });
         atkHp = newHp;
-        if (player.missChance === 0 && atkHp > 0) {
-          const stun = rollShieldBash(player, lane(E, 'bash'));
+        if (godstone !== null || mythic !== null) {
+          const p = playerHitProcs(player, godstone, atkHp, shieldBefore, atkShield, maxHp, healBudget, true, push);
+          atkShield = p.shield;
+          if (p.broke && defHp > 0) burst(shatterDamage(player, enemy, mythic, timestamp), 'shatter');
+        }
+        if (player.missChance === 0 && atkHp > 0 && defHp > 0) {
+          const bash = rollShieldBash(player, lane(E, 'bash'));
+          const stun = mythicCcMs(mythic, bash);
           if (stun > 0) {
             paralyzedMs = Math.max(paralyzedMs, stun);
-            events.push({ timestamp, type: 'defender_paralyzed', damage: 0, attackerHp: atkHp, defenderHp: defHp, paralyzeMs: stun, stunSource: 'SHIELD_BASH', shieldBash: true });
+            events.push({ timestamp, type: 'defender_paralyzed', damage: 0, attackerHp: atkHp, defenderHp: defHp, paralyzeMs: stun, stunSource: 'SHIELD_BASH', shieldBash: true, ...(stun !== bash ? { mythicGlyph: SHOCK } : {}) });
           }
         }
       }
@@ -475,6 +577,8 @@ export function processCombatTick(player, enemy, attackerHp, defenderHp, timers,
     paralyzedMs, silencedMs, staggerStacks, feared, atkShield, defShield, dealt, dazedMs);
 }
 
+const NO_RUNTIMES = Object.freeze({ godstone: null, mythic: null, maxHp: 0, healBudget: null });
+
 /**
  * One swing of a raid mob that is not the player's target (combat-pve.md §21: on the server every living
  * raid mob swings at once). The enemy swing above without the target's control states: blind, paralyze,
@@ -486,9 +590,12 @@ export function processCombatTick(player, enemy, attackerHp, defenderHp, timers,
  * @param {Object|null} minion
  * @param {number} timestamp
  * @param {() => number} E  the mob's own rng lane
- * @returns {{atkHp: number, atkShield: number, taken: number, events: Object[]}}
+ * @param {{godstone: Object|null, mythic: Object|null, maxHp: number, healBudget: Object|null}} [procs]  the player's
+ *   3.0.2 runtimes: its guards answer every mob's hit (modelled; no raid log with a Godstone yet)
+ * @returns {{atkHp: number, atkShield: number, taken: number, events: Object[], broke: boolean}}  `broke`: the
+ *   player's shield broke (the caller fires Shatter on the target)
  */
-export function bystanderSwing(player, mob, atkHp, atkShield, minion, timestamp, E) {
+export function bystanderSwing(player, mob, atkHp, atkShield, minion, timestamp, E, procs = NO_RUNTIMES) {
   const enemy = mob.entity;
   const events = [];
   if (minion && minion.alive) {
@@ -498,18 +605,21 @@ export function bystanderSwing(player, mob, atkHp, atkShield, minion, timestamp,
     mob.hp = enemyLifesteal(enemy, mob.hp, r.dealt);
     events.push({
       timestamp, type: 'minion_damaged', damage: r.dealt, attackerHp: atkHp, defenderHp: mob.hp,
-      ...(r.blocked ? { minionBlocked: true } : {}), ...(isCrit ? { isCrit: true } : {}),
+      ...(r.blocked ? { minionBlocked: true } : {}), ...(isCrit ? { isCrit: true } : {}), ...(r.undying ? { mythicGlyph: 'undying_servant' } : {}),
     });
     if (r.died) events.push({ timestamp, type: 'minion_dead', damage: 0, attackerHp: atkHp, defenderHp: mob.hp, ...minionDeathMeta(minion) });
-    return { atkHp, atkShield, taken: 0, events };
+    return { atkHp, atkShield, taken: 0, events, broke: false };
   }
   const negate = player.blockChance + player.missChance;
   const negated = negate > 0 ? lane(E, 'avoid')() * 100 < negate : false;
   const mitigation = player.shieldMitigation == null ? 0 : player.shieldMitigation;
   let d = 0;
+  let aegis;
   if (!negated) {
     const isCrit = lane(E, 'crit')() * 100 < enemy.critChance;
-    d = mitigateInline(isCrit ? Math.round(enemy.attack * enemy.critDamage) : enemy.attack, player.damageReduction);
+    const m = rollGodstoneMitigate(player, procs.godstone, mitigateInline(isCrit ? Math.round(enemy.attack * enemy.critDamage) : enemy.attack, player.damageReduction));
+    d = m.damage;
+    aegis = m.id;
   } else if (enemy.penetration > 0 && player.missChance === 0) {
     const base = Math.round((enemy.attack * enemy.penetration) / 100);
     d = mitigateInline(Math.round(base * rollPenetrationCritMult(enemy, E)), player.damageReduction);
@@ -526,9 +636,21 @@ export function bystanderSwing(player, mob, atkHp, atkShield, minion, timestamp,
   }
   const type = !negated ? (hp <= 0 ? 'attacker_dead' : 'defender_hit')
     : player.missChance > 0 ? 'attacker_miss' : 'attacker_block';
-  events.push({ timestamp, type, damage: shown, attackerHp: hp, defenderHp: mob.hp });
+  const riposte = negated && hp > 0 && rollMythicRiposte(procs.mythic);
+  events.push({
+    timestamp, type, damage: shown, attackerHp: hp, defenderHp: mob.hp,
+    ...(aegis !== undefined ? { godstone: aegis } : {}), ...(riposte ? { mythicGlyph: 'riposte' } : {}),
+  });
+  let broke = false;
+  if (d > 0 && (procs.godstone !== null || procs.mythic !== null)) {
+    const p = playerHitProcs(player, procs.godstone, hp, atkShield, shield, procs.maxHp, procs.healBudget, negated,
+      (t, damage, attackerHp, extra) => events.push({ timestamp, type: t, damage, attackerHp, defenderHp: mob.hp, ...extra }));
+    hp = p.hp;
+    shield = p.shield;
+    broke = p.broke;
+  }
   if (negated && hp <= 0) events.push({ timestamp, type: 'attacker_dead', damage: 0, attackerHp: 0, defenderHp: mob.hp });
-  return { atkHp: hp, atkShield: shield, taken: shown, events };
+  return { atkHp: hp, atkShield: shield, taken: shown, events, broke };
 }
 
 // port of routeSpellHealToMinion L1095017-1095364

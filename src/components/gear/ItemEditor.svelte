@@ -25,10 +25,14 @@
   import NumberField from '../ui/NumberField.svelte';
   import Button from '../ui/Button.svelte';
   import RangeMeter from '../ui/RangeMeter.svelte';
+  import GodstoneFields from './GodstoneFields.svelte';
+  import { GODSTONE_SLOTS } from '../../lib/game/professions.js';
 
   // `ascension` (optional) is the character's Ascension step: an item above what it drops gets a warning.
+  // `ongodstone` (Gear page only: a Godstone belongs to the slot, not to the item) shows the Godstone fields on the
+  // Weapon and Offhand; `godstone` is the slot's own and `godstoneTaken` the effect the other of the two slots holds.
   // `showSlotLabel` false when the surrounding panel already titles the slot (Gear page).
-  let { value = null, realm = 'base', slot, class: cls = null, ascension = null, score = null, specName = '', showSlotLabel = true, onchange } = $props();
+  let { value = null, realm = 'base', slot, class: cls = null, ascension = null, score = null, specName = '', showSlotLabel = true, godstone = null, godstoneTaken = null, ongodstone = null, onchange } = $props();
 
   // Out-of-range input is clamped, not dropped, and the field says so: { itemLevel, 'sec0'... } -> message.
   let flags = $state({});
@@ -260,6 +264,14 @@
         onchange={(n) => item.conduit && emit({ conduit: { ...item.conduit, value: n } })}
       />
     </div>
+  {/if}
+
+  {#if ongodstone && value && GODSTONE_SLOTS.includes(slot)}
+    <div class="sec-head">
+      <h3 class="sub-head">Godstone</h3>
+      <span class="sec-note">Stays on the slot when you change the item</span>
+    </div>
+    <GodstoneFields value={godstone} taken={godstoneTaken} onchange={ongodstone} />
   {/if}
 </div>
 

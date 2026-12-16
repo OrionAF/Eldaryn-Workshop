@@ -1,9 +1,13 @@
 // model/equipment.js (B1): the three equipment sets (set1, set2, oblivion) and their stone sockets.
 // Persisted character field: equipment. Shape: rebuild-plan §3 Equip/Item.
 //
-//   Equip = { items: Record<Slot, Item|null>, enchantSlots: Record<Slot, stoneId|null> }  (one socket per slot of the realm)
+//   Equip = { items: Record<Slot, Item|null>, enchantSlots: Record<Slot, stoneId|null>,   (one socket per slot of the realm)
+//             godstones?: { WEAPON?: {effect, rarity}, OFFHAND?: {effect, rarity} } }
 //   Item  = { rarity: RarityId|null, itemType: ItemType|null, itemLevel: int|null, quality: 1..100|null,
 //             primaryStats: {attack, hp}, secondaryStats: [{type, value}], conduit: {type, value}|null }
+//
+// `godstones` (forge.md §6) belong to the set's slots, not to the items: a replaced item leaves its slot's
+// Godstone behind. The key is absent without any. build/presetInputs.js hands them to the engine.
 //
 // `quality` is derived, never entered: the game's calculateItemQuality over the secondaries at the
 // item's level (gear.md §5), null without an item level or secondaries. `itemType` is the cosmetic
@@ -30,6 +34,7 @@ import {
   calculateItemQuality,
   itemTypesFor,
 } from '../game/gear.js';
+import { GODSTONE_RARITIES, GODSTONE_SLOTS, godstoneEffect } from '../game/professions.js';
 
 export { itemStatLevel };
 
@@ -141,6 +146,27 @@ export function emptyItem() {
 }
 
 /**
+ * Any value -> the Godstones of a set's slots, or null without any. Unknown effects and rarities are dropped, and
+ * so is an Offhand that repeats the Weapon's effect (the game refuses the same one twice).
+ */
+export function normaliseGodstones(raw) {
+  const out = {};
+  for (const slot of GODSTONE_SLOTS) {
+    const g = raw?.[slot];
+    if (!godstoneEffect(g?.effect) || !GODSTONE_RARITIES.includes(g.rarity)) continue;
+    if (Object.values(out).some((x) => x.effect === g.effect)) continue;
+    out[slot] = { effect: g.effect, rarity: g.rarity };
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** The Godstone effect the other of the two slots holds. Null when none. */
+export function otherGodstoneEffect(equip, slot) {
+  const other = GODSTONE_SLOTS.find((s) => s !== slot);
+  return GODSTONE_SLOTS.includes(slot) ? equip?.godstones?.[other]?.effect ?? null : null;
+}
+
+/**
  * Any value -> a valid Item or null. `cls` gates the secondary pool (game/classes available());
  * a null class applies no class gating. Idempotent. Secondary values above the item-level ceiling are
  * clamped and illegal conduits dropped; `ascension` (Drop Check callers) caps the item level at the
@@ -203,6 +229,8 @@ function normaliseEquip(raw, realm, cls, report) {
     const id = raw?.enchantSlots?.[slot];
     out.enchantSlots[slot] = typeof id === 'string' && id ? id : null;
   }
+  const godstones = normaliseGodstones(raw?.godstones);
+  if (godstones) out.godstones = godstones;
   return out;
 }
 

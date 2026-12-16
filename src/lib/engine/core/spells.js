@@ -5,6 +5,8 @@
 import { applyCombatCeiling, ceilingFor, capConfig, softCapGainFromSheet } from './caps.js';
 import { DEBUFF_TYPES } from './debuffs.js';
 import { lane } from '../rng.js';
+import { mythicScaleDamage } from './mythicGlyph.js';
+import { rollGodstoneChance } from './godstones.js';
 
 // ---------------------------------------------------------------------------------------------
 // Module 3965 (L1092725-1092929): cast order and opening delays
@@ -264,6 +266,10 @@ const SPELL_RESIST_HARD = capConfig('SPELL_RESIST').hard;
  * @property {number} [vampCutPercent]      [21] 3.0.1: the cut on spell vamp heals; undefined means
  *   `healReductionPercent`, which is what cut them before (3.0.0 L1138845-1138858). The duel passes the
  *   Wound's regen cut x WOUND_VAMP_FACTOR
+ * @property {Object} [godstones]           [22] 3.0.2: the owner's Spell Echo, Unstable Rune and Quickening
+ *   with their rng (godstones.js godstoneSpellsFor); undefined without any
+ * @property {{id: string, hitMult: number, dotMult: number, vampMult: number}} [mythicMods] [23] 3.0.2: the owner's
+ *   mythic glyph on spell damage and vamp (mythicGlyph.js mythicSpellMods); undefined without one
  */
 
 /**
@@ -391,6 +397,8 @@ export function processSpellsTick(runtimes, input, rng) {
   const healingMult = input.healingMult ?? 1;
   const damageMult = input.damageMult ?? 1;
   const vampCutPercent = input.vampCutPercent === undefined ? healReductionPercent : input.vampCutPercent;
+  const stones = input.godstones;
+  const mods = input.mythicMods;
   const healBase = healBaseMaxHp > 0 ? healBaseMaxHp : maxHp;
 
   // activeSpellStatBuff L1090767-1090834: SPELL_DAMAGE / SPELL_CRIT / SPELL_VAMP from active buffs
@@ -434,8 +442,9 @@ export function processSpellsTick(runtimes, input, rng) {
     const vamp = applyCombatCeiling(
       spellVamp + activeSpellStatBuff('SPELL_VAMP') + mom().spellVampPoints, SPELL_VAMP_CEILING);
     if (vamp <= 0 || damage <= 0) return 0;
-    const heal = Math.floor((damage * healingMult * vamp) / 100);
-    return heal > 0 && vampCutPercent > 0 ? Math.max(1, Math.round(heal * (1 - vampCutPercent / 100))) : heal;
+    let heal = Math.floor((damage * healingMult * vamp) / 100);
+    if (heal > 0 && vampCutPercent > 0) heal = Math.max(1, Math.round(heal * (1 - vampCutPercent / 100)));
+    return mods !== undefined && mods.vampMult !== 1 ? Math.floor(heal * mods.vampMult) : heal;
   };
 
   let ownerHpDelta = 0;
@@ -457,18 +466,51 @@ export function processSpellsTick(runtimes, input, rng) {
   };
   const push = (type, value, spellRef, extra) => events.push({ timestamp, type, value, spell: spellRef, ...extra });
   const critExtra = (crit) => (crit ? { isCrit: true } : {});
+  // the log tag of a mythic glyph that changed this number
+  const mythicExtra = (mult) => (mods === undefined || mult === 1 ? null : { mythicGlyph: mods.id });
+  const vampFrom = (dmg, spellRef) => {
+    const v = vampHeal(dmg);
+    if (!(v > 0)) return;
+    ownerHpDelta += v;
+    ownerVampHeal += v;
+    push('spell_heal_tick', v, spellRef, mythicExtra(mods?.vampMult ?? 1));
+  };
   // spell damage + vamp, shared by the DoT tick, DEBUFF initial hit and DAMAGE hit
   const dealSpellDamage = (base, crit, type, spellRef) => {
-    const dmg = rampSpellDmg(modSpellDmg(crit ? base * critMult : base));
+    const mult = mods === undefined ? 1 : type === 'spell_dot_tick' ? mods.dotMult : mods.hitMult;
+    const dmg = mythicScaleDamage(rampSpellDmg(modSpellDmg(crit ? base * critMult : base)), mult);
     targetHpDelta -= dmg;
-    push(type, dmg, spellRef, critExtra(crit));
-    const v = vampHeal(dmg);
-    if (v > 0) {
-      ownerHpDelta += v;
-      ownerVampHeal += v;
-      push('spell_heal_tick', v, spellRef);
-    }
+    push(type, dmg, spellRef, { ...critExtra(crit), ...mythicExtra(mult) });
+    vampFrom(dmg, spellRef);
     return dmg;
+  };
+
+  // --- Godstones (3.0.2; forge.md §6) ---
+  // an extra hit of a Godstone: no crit and no mythic hit multiplier, but it vamps
+  const godstoneSpellHit = (base, spellRef, id) => {
+    const dmg = rampSpellDmg(modSpellDmg(base));
+    if (!(dmg > 0)) return;
+    targetHpDelta -= dmg;
+    push('spell_damage', dmg, spellRef, { godstone: id });
+    vampFrom(dmg, spellRef);
+  };
+  // Spell Echo: repeats the hit at its base, before its crit
+  const rollEcho = (base, spellRef) => {
+    const e = stones?.echo;
+    if (!e || !(base > 0) || !rollGodstoneChance(stones.rng, e.id, e.chance)) return;
+    godstoneSpellHit(e.value === 100 ? base : Math.floor((base * e.value) / 100), spellRef, e.id);
+  };
+  // Unstable Rune: a DoT tick may add a hit from the owner's attack ...
+  const rollRune = (spellRef) => {
+    const r = stones?.rune;
+    if (!r || !(attack > 0) || !rollGodstoneChance(stones.rng, r.id, r.chance)) return;
+    godstoneSpellHit(Math.floor((attack * r.value) / 100), spellRef, r.id);
+  };
+  // ... and a bleed or poison carries it, with the damage it has now (processDebuffsTick rolls it)
+  const runeSnapshot = () => {
+    const r = stones?.rune;
+    const damage = r ? modSpellDmg(Math.floor((attack * r.value) / 100)) : 0;
+    return damage > 0 ? { id: r.id, chance: r.chance, damage, rng: stones.rng } : undefined;
   };
   const timedDebuff = (type, spell, field, value, spellRef) => newDebuffs.push({
     type,
@@ -494,6 +536,7 @@ export function processSpellsTick(runtimes, input, rng) {
         const crit = rollSpellCrit(rt);
         const base = spell.attackPercent ? Math.floor((attack * spell.attackPercent) / 100) : spell.damagePerTick ?? 0;
         dealSpellDamage(base, crit, 'spell_dot_tick', spellRef);
+        rollRune(spellRef);
         if (spell.blindOnTick) blinded = true;
         // The first DoT tick is immediate on the next engine tick. Later applications
         // retain the original end time, including at the stack cap (updates-2.7.5.md §3).
@@ -562,6 +605,7 @@ export function processSpellsTick(runtimes, input, rng) {
     if (!(rt.cooldownRemaining <= 0) || blockedByMinion) continue;
     if (!bypassCondition && !isConditionMet(rt.config.activationCondition, myHpPct, enemyHpPct, selfConditionsMet)) continue;
 
+    const castAt = events.length;
     switch (spell.spellType) {
       case 'DAMAGE': { // L1091897-1092198
         push('spell_cast', 0, spellRef);
@@ -569,6 +613,7 @@ export function processSpellsTick(runtimes, input, rng) {
           rt.isEffectActive = true;
           rt.effectRemaining = spell.durationMs ?? 0;
           rt.nextTickIn = 0;
+          rollEcho(spell.attackPercent ? Math.floor((attack * spell.attackPercent) / 100) : spell.damagePerTick ?? 0, spellRef);
           if (spell.slow) timedDebuff(DEBUFF_TYPES.SLOW, spell, 'attackSpeedReductionPercent', spell.slow.attackSpeedReductionPercent, spellRef);
           if (spell.wound) timedDebuff(DEBUFF_TYPES.WOUND, spell, 'regenReductionPercent', spell.wound.regenReductionPercent, spellRef);
           if (spell.critDown) timedDebuff(DEBUFF_TYPES.CRIT_DOWN, spell, 'critChanceReduction', spell.critDown.critChanceReduction, spellRef);
@@ -576,6 +621,7 @@ export function processSpellsTick(runtimes, input, rng) {
           const crit = rollSpellCrit(rt);
           const base = spell.attackPercent ? Math.floor((attack * spell.attackPercent) / 100) : spell.baseDamage;
           const dmg = dealSpellDamage(base, crit, 'spell_damage', spellRef);
+          rollEcho(base, spellRef);
           if (spell.selfHealPercent && dmg > 0) {
             let sh = Math.floor((dmg * healingMult * spell.selfHealPercent) / 100);
             if (sh > 0) sh = wounded(sh);
@@ -647,17 +693,23 @@ export function processSpellsTick(runtimes, input, rng) {
         push('spell_cast', 0, spellRef);
         if (spell.initialAttackPercent > 0 && attack > 0) {
           const crit = rollSpellCrit(rt);
-          dealSpellDamage(Math.floor((attack * spell.initialAttackPercent) / 100), crit, 'spell_damage', spellRef);
+          const base = Math.floor((attack * spell.initialAttackPercent) / 100);
+          dealSpellDamage(base, crit, 'spell_damage', spellRef);
+          rollEcho(base, spellRef);
+        } else if (attack > 0 && (spell.debuff.damagePerTickPercent ?? 0) > 0) {
+          rollEcho(Math.floor((attack * spell.debuff.damagePerTickPercent) / 100), spellRef);
         }
         if (spell.paralyzeMs && spell.paralyzeMs > paralyzeMs) paralyzeMs = spell.paralyzeMs;
         const pct = spell.debuff.damagePerTickPercent;
         const flat = pct ? modSpellDmg(Math.floor((attack * pct) / 100)) : 0;
+        const rune = flat > 0 && (spell.debuffType === DEBUFF_TYPES.BLEED || spell.debuffType === DEBUFF_TYPES.POISON) ? runeSnapshot() : undefined;
         newDebuffs.push({
           type: spell.debuffType,
           config: spell.debuff,
           damagePerTickFlat: flat,
           critChance: currentSpellCrit(),
           critMult,
+          ...(rune !== undefined ? { godstoneRune: rune } : {}),
           source: spellRef,
         });
         rt.cooldownRemaining = spell.cooldownMs;
@@ -665,6 +717,13 @@ export function processSpellsTick(runtimes, input, rng) {
       }
       default: // DEFENSE and the passive types: nothing to cast (L1091565-1091569)
         break;
+    }
+    // Quickening: a cast may start part of the way through its cooldown
+    const q = stones?.quicken;
+    if (q && events[castAt]?.type === 'spell_cast' && rt.cooldownRemaining > 0 && rollGodstoneChance(stones.rng, q.id, q.chance)) {
+      rt.cooldownRemaining = Math.max(0, Math.round(rt.cooldownRemaining * (1 - q.value / 100)));
+      events[castAt].godstone = q.id;
+      events[castAt].godstoneValue = rt.cooldownRemaining;
     }
   }
 

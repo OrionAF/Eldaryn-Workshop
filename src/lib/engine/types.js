@@ -24,6 +24,7 @@
  * @property {{attack: number, hp: number}} primaryStats
  * @property {SecondaryStat[]} secondaryStats
  * @property {{type: 'FLAME'|'EARTHEN'|'DARK', value: number}|null} [conduit]
+ * @property {{effect: string, rarity: string}} [godstone]  the Godstone of the Weapon or Offhand slot it is worn in (Game/forge.md §6)
  */
 
 /**
@@ -185,6 +186,7 @@
  * a10 mount bonuses (L1216801-1216883): no flat Attack/HP, no PVP. Both hpPercent and
  * healthPercent feed the HP% bucket.
  * @typedef {Object} MountBonuses
+ * @property {{property: string, rarity: string}} [mythicGlyph]  the socketed mythic glyph's property
  * @property {number} attackPercent
  * @property {number} hpPercent
  * @property {number} healthPercent
@@ -220,6 +222,10 @@
  * Attack/HP are floored; Attack Speed / Crit Damage totals are multipliers to 2 dp.
  * `raw*` is present only when the raw value exceeds the soft cap.
  * @typedef {Object} ComputedStats
+ * @property {import('./core/godstones.js').GodstoneProc[]} [godstoneStrike]  fight effects, absent when there are none
+ * @property {import('./core/godstones.js').GodstoneProc[]} [godstoneGuard]
+ * @property {import('./core/godstones.js').GodstoneProc[]} [godstoneSpell]
+ * @property {import('./core/mythicGlyph.js').MythicProc} [mythicGlyph]
  * @property {number} [stanceDazeChance]
  * @property {number} [stanceDazeDurationMs]
  * @property {number} [stanceDazePenFactor]

@@ -38,8 +38,15 @@ import {
 } from '../core/spellConfig.js';
 import { glyphCombatMods } from '../core/glyphMods.js';
 import {
-  processCombatTick, routeSpellHealToMinion, bystanderSwing,
+  processCombatTick, routeSpellHealToMinion, bystanderSwing, shatterDamage, deathPactDamage,
 } from './tick.js';
+import {
+  createGodstoneRuntime, godstoneEntityFields, godstoneGuardId, godstoneSpellsFor, hasGodstoneGuard, rollGodstoneReflect, splitReprisalThorns,
+} from '../core/godstones.js';
+import {
+  attachMythicGlyphToMinion, createMythicRuntime, foldMythicIntoAttacker, mythicAttack, mythicCcMs, mythicDebuffTickMod, mythicDefiance,
+  mythicGlyphEntityFields, mythicSpellMods, mythicTargetState, rollMythicSpikedFury,
+} from '../core/mythicGlyph.js';
 import { lane } from '../rng.js';
 import { EngineInputError, assertFiniteEntity, assertPositive } from '../validate.js';
 import { PVE_PROGRESS_CONSTANTS } from '../../game/combatPve.js';
@@ -293,6 +300,9 @@ function sameBuffSet(a, b) {
  * @property {{kind:string, elapsedMs:number}|null} [retribution]  2.9.7 Retribution (createRetributionState),
  *   shared by the mobs of one level or dungeon step; its clock advances one dtMs per tick (mutated,
  *   combat-pve.md §23)
+ * @property {Object|null} [mythic]  3.0.2: the player's mythic glyph runtime, shared by the mobs of one run (mutated)
+ * @property {Object|null} [godstone]  3.0.2: the player's Godstone runtime, shared the same way, so a
+ *   once-per-fight effect fires once per level or dungeon step (forge.md §6); default: one for this fight
  */
 
 /**
@@ -327,6 +337,13 @@ function finishMinionTick(minion, tickDealt, hp, enemyHp, ts, ticks, log, tickFr
   }
 }
 
+// the 3.0.2 log tags of a spell or debuff event
+const procTags = (ev) => (ev.godstone === undefined && ev.mythicGlyph === undefined ? null : {
+  ...(ev.godstone !== undefined ? { godstone: ev.godstone } : {}),
+  ...(ev.godstoneValue !== undefined ? { godstoneValue: ev.godstoneValue } : {}),
+  ...(ev.mythicGlyph !== undefined ? { mythicGlyph: ev.mythicGlyph } : {}),
+});
+
 /** The FightResult of simulateFight. */
 function fightResult(ticks, ts, attackerWon, hp, shieldHp, enemyHp, enemyHp0, damageTaken) {
   return {
@@ -355,8 +372,9 @@ export function simulateFight(player, enemy, ctx, rng) {
     dtMs = DEFAULT_DT_MS, startMs = 0, maxMs = FIGHT_CAP_MS, opening = 'zero', spells = null, chrono = null,
     stacks: stackCombat = null, thornsPercent = 0, oblivion = null, minion = null, log = true,
     liveSpellResist = false, enemyAt = null, reboundFor = null, liveLoop = false, outputMult = 1, wrath = null,
-    bystanders = null, raidClock = null, retribution = null, targetIndex = null, capAfterSummon = false,
+    bystanders = null, raidClock = null, retribution = null, targetIndex = null, capAfterSummon = false, mythic = null,
   } = ctx ?? {};
+  const godstone = ctx?.godstone ?? createGodstoneRuntime(player, rng);
   // the output cut on a landed amount (a positive number); `directMult` adds the World Boss wrath cut
   // to the direct damage (swings, minion, spells, DoT ticks) once it holds
   const cut = outputMult === 1 ? (d) => d : (d) => Math.round(d * outputMult);
@@ -462,7 +480,7 @@ export function simulateFight(player, enemy, ctx, rng) {
   const tickOpts = {
     attackerMaxHp: 0, defenderBlinded: false, defenderParalyzedMs: 0, defenderSilencedMs: 0, defenderStaggerStacks: 0,
     defenderFearedMs: 0, attackerShieldHp: 0, defenderShieldHp: 0, healBudget, blocksShieldOverflow, minion,
-    attackerOutputMult: outputMult, attackerReflectMult: outputMult,
+    attackerOutputMult: outputMult, attackerReflectMult: outputMult, godstone, mythic,
   };
   // the spell pass input, one object per fight refilled each tick (processSpellsTick keeps nothing)
   const spellInput = {
@@ -485,7 +503,17 @@ export function simulateFight(player, enemy, ctx, rng) {
     healingMult: 1,
     healBaseMaxHp: 0,
     minionAlive: false,
+    godstones: godstoneSpellsFor(player, godstone),
+    mythicMods: undefined,
   };
+  // the target's control states and the HP line the mythic glyph reads, as the tick starts
+  let mythicState = null;
+  let defiance = null;
+  const readMythic = () => {
+    mythicState = mythicTargetState(paralyzedMs, fearedMs, silencedMs);
+    defiance = mythicDefiance(mythic, hp, player.maxHp);
+  };
+  const shocked = (ms, was) => (ms !== was ? { mythicGlyph: 'lingering_shock' } : {});
   // the Oblivion bite's copy of a view, and the view it was made from
   let bittenFrom = null;
   let bitten = null;
@@ -515,6 +543,7 @@ export function simulateFight(player, enemy, ctx, rng) {
       }
       resumedAt = ts;
       resume = null;
+      if (mythic !== null) readMythic();
     } else {
       ts += dtMs;
       if (retribution) {
@@ -568,6 +597,8 @@ export function simulateFight(player, enemy, ctx, rng) {
         }
       }
 
+      if (mythic !== null) readMythic();
+
       // 4. spell pass context: Bulwark's HP share and Sunder's cut of the enemy's defences (L1088209-1088279)
       stackHpPct = stacksOn ? stackCombat.selfModifiers().hpPercent : 0;
       enemyView = enemy;
@@ -615,6 +646,11 @@ export function simulateFight(player, enemy, ctx, rng) {
         spellInput.targetSpellResist = liveSpellResist
           ? enemyView.spellResist : enemyView.spellResist + enemyView.damageReduction;
         spellInput.minionAlive = isMinionAlive(minion);
+        if (mythic !== null) {
+          spellInput.attack = cut(mythicAttack(mythic, mythicState, player.attack));
+          spellInput.spellDamage = player.spellDamage + defiance.spellDamage;
+          spellInput.mythicMods = mythicSpellMods(mythic, mythicState);
+        }
         const res = processSpellsTick(spells, spellInput, rng);
         const minionEvents = routeSpellHealToMinion(minion, res, player.maxHp);
         // live loop: the transform's heal joins the spell heal and its clamp (L1074900-1074909)
@@ -653,23 +689,26 @@ export function simulateFight(player, enemy, ctx, rng) {
           tickDealt += before - enemyHp;
         }
         if (res.targetParalyzeMs && enemyHp > 0) {
-          paralyzedMs = Math.max(paralyzedMs, res.targetParalyzeMs);
+          const ms = mythicCcMs(mythic, res.targetParalyzeMs);
+          paralyzedMs = Math.max(paralyzedMs, ms);
           if (emit) {
             emit({
               timestamp: ts, type: 'defender_paralyzed', damage: 0, attackerHp: hp, defenderHp: enemyHp,
-              paralyzeMs: res.targetParalyzeMs,
+              paralyzeMs: ms, ...shocked(ms, res.targetParalyzeMs),
             });
           }
         }
         if (res.targetSilenceMs && enemyHp > 0) {
-          silencedMs = Math.max(silencedMs, res.targetSilenceMs);
-          if (emit) emit({ timestamp: ts, type: 'defender_silenced', damage: 0, attackerHp: hp, defenderHp: enemyHp });
+          const ms = mythicCcMs(mythic, res.targetSilenceMs);
+          silencedMs = Math.max(silencedMs, ms);
+          if (emit) emit({ timestamp: ts, type: 'defender_silenced', damage: 0, attackerHp: hp, defenderHp: enemyHp, ...shocked(ms, res.targetSilenceMs) });
         }
         if (res.targetFearMs && enemyHp > 0) {
-          fearedMs = Math.max(fearedMs, res.targetFearMs);
+          const ms = mythicCcMs(mythic, res.targetFearMs);
+          fearedMs = Math.max(fearedMs, ms);
           if (emit) {
             emit({
-              timestamp: ts, type: 'defender_feared', damage: 0, attackerHp: hp, defenderHp: enemyHp, fearMs: res.targetFearMs,
+              timestamp: ts, type: 'defender_feared', damage: 0, attackerHp: hp, defenderHp: enemyHp, fearMs: ms, ...shocked(ms, res.targetFearMs),
             });
           }
         }
@@ -709,7 +748,7 @@ export function simulateFight(player, enemy, ctx, rng) {
           res.events.forEach((ev, k) => {
             emit({
               timestamp: ev.timestamp, type: ev.type, damage: ev.value, attackerHp: hp, defenderHp: enemyHp,
-              spell: ev.spell, ...(ev.isCrit ? { isCrit: true } : {}),
+              spell: ev.spell, ...(ev.isCrit ? { isCrit: true } : {}), ...procTags(ev),
               ...(res.ownerMomentumStacks !== undefined ? { momentumStacks: res.ownerMomentumStacks } : {}),
             });
             if (ev.type !== 'spell_cast' || !debuffRows.length) return;
@@ -737,7 +776,7 @@ export function simulateFight(player, enemy, ctx, rng) {
 
       // 5. processDebuffsTick on the enemy (L1088736)
       if (debuffs.length > 0) {
-        const d = processDebuffsTick(debuffs, dtMs, ts, rng);
+        const d = processDebuffsTick(debuffs, dtMs, ts, rng, mythic === null ? undefined : mythicDebuffTickMod(mythic, mythicState));
         if (d.targetHpDelta < 0) {
           const before = enemyHp;
           enemyHp = Math.max(0, enemyHp - cutSpell(-d.targetHpDelta));
@@ -750,7 +789,7 @@ export function simulateFight(player, enemy, ctx, rng) {
               type: ev.type === 'debuff_tick' ? 'spell_debuff_tick' : 'spell_debuff_expired',
               damage: ev.value, attackerHp: hp, defenderHp: enemyHp, spell: ev.source,
               debuffStacks: ev.stacks, debuffMaxStacks: ev.maxStacks, debuffPermanent: ev.permanent,
-              damagePerTick: ev.damagePerTick, ...(ev.isCrit ? { isCrit: true } : {}),
+              damagePerTick: ev.damagePerTick, ...(ev.isCrit ? { isCrit: true } : {}), ...procTags(ev),
             });
           }
         }
@@ -803,6 +842,8 @@ export function simulateFight(player, enemy, ctx, rng) {
       const attack = weakenedAttack(enemyNow.attack, debuffs);
       if (slowed !== enemyNow.attackSpeed || attack !== enemyNow.attack) enemyNow = { ...enemyNow, attackSpeed: slowed, attack };
     }
+
+    if (mythic !== null) view = foldMythicIntoAttacker(view, mythic, mythicState, defiance); // 3.0.2
 
     // 7. processCombatTick (L1088954)
     // one options object per fight, refilled each tick (processCombatTick reads it and keeps nothing)
@@ -960,9 +1001,23 @@ export function simulateFight(player, enemy, ctx, rng) {
         }
       }
     }
+    // 3.0.2 Reprisal: each hit taken may add a share of the player's attack to the thorns
+    let reprisal = 0;
+    if (hasGodstoneGuard(view, godstone, 'reflect')) {
+      for (const ev of events) if (ev.type === 'defender_hit') reprisal += rollGodstoneReflect(view, godstone);
+      thorns += reprisal;
+    }
     if (retribution) {
       if (tickOpts.fullBlockReflect) for (const ev of events) if (ev.unblockedDamage !== undefined) delete ev.unblockedDamage;
       if (thorns > 0) thorns = applyRetribution(thorns, retStacks, retribution.kind);
+      if (reprisal > 0) reprisal = applyRetribution(reprisal, retStacks, retribution.kind);
+    }
+    let furyCrit = false;
+    if (mythic !== null && thorns > 0 && enemyHp > 0 && hp > 0) { // 3.0.2 Spiked Fury
+      const fury = rollMythicSpikedFury(mythic, view.critChance, view.critDamage, thorns);
+      furyCrit = fury.crit;
+      thorns = fury.damage;
+      if (furyCrit) reprisal = Math.round(reprisal * view.critDamage);
     }
     if (reboundFor) for (const ev of events) thorns += reboundFor(ev, enemyNow);
     thorns = cut(thorns);
@@ -971,10 +1026,17 @@ export function simulateFight(player, enemy, ctx, rng) {
       enemyHp = Math.max(0, enemyHp - thorns);
       tickDealt += before - enemyHp;
       if (emit) {
-        emit({
-          timestamp: ts, type: 'thorns_reflect', damage: thorns, attackerHp: hp, defenderHp: enemyHp,
-          bulwarkStacks: stackSnap?.bulwarkStacks ?? 0, sunderStacks: stackSnap?.sunderStacks ?? 0,
-        });
+        const [own, extra] = splitReprisalThorns(thorns, cut(reprisal));
+        let shownHp = before;
+        for (const [damage, tag] of [[own, null], [extra, { godstone: godstoneGuardId(view, 'reflect') }]]) {
+          if (!(damage > 0)) continue;
+          shownHp = Math.max(0, shownHp - damage);
+          emit({
+            timestamp: ts, type: 'thorns_reflect', damage, attackerHp: hp, defenderHp: shownHp,
+            bulwarkStacks: stackSnap?.bulwarkStacks ?? 0, sunderStacks: stackSnap?.sunderStacks ?? 0,
+            ...tag, ...(furyCrit ? { isCrit: true, mythicGlyph: 'spiked_fury' } : {}),
+          });
+        }
         if (enemyHp <= 0) {
           emit({
             timestamp: ts, type: 'defender_dead', damage: 0, attackerHp: hp, defenderHp: 0,
@@ -987,13 +1049,25 @@ export function simulateFight(player, enemy, ctx, rng) {
     // reflect or stack (those reach the target only), and they swing on the tick the target dies. Every
     // row of the tick then carries the shield at its end, as the 2026-11-13 log shows (§21.1).
     if (bystanders) {
-      const g = swingGroup(bystanders, view, hp, shield, minion, ts, dtMs, rng, player.shieldMax);
+      const g = swingGroup(bystanders, view, hp, shield, minion, ts, dtMs, rng, player.shieldMax, { godstone, mythic, maxHp: buffedMaxHp, healBudget });
       hp = g.hp;
       shield = g.shield;
       damageTaken += g.taken;
       if (emit) {
         for (const ev of g.events) ticks.push(ev);
         if (player.shieldMax > 0) for (const ev of [...events, ...g.events]) ev.attackerShieldHp = shield;
+      }
+      if (mythic !== null && hp > 0) { // a shield or minion those hits broke bursts on the target (modelled)
+        const bursts = [[g.broke && enemyHp > 0 ? shatterDamage(view, enemyNow, mythic, ts) : 0, 'shatter'], [deathPactDamage(minion, enemyNow, mythic), 'death_pact']];
+        for (const [raw, id] of bursts) {
+          if (!(raw > 0) || enemyHp <= 0) continue;
+          enemyHp = Math.max(0, enemyHp - raw);
+          if (id === 'shatter') tickDealt += raw;
+          if (emit) {
+            emit({ timestamp: ts, type: 'spell_damage', damage: raw, attackerHp: hp, defenderHp: enemyHp, mythicGlyph: id });
+            if (enemyHp <= 0) emit({ timestamp: ts, type: 'defender_dead', damage: 0, attackerHp: hp, defenderHp: 0 });
+          }
+        }
       }
     }
     if (minion) {
@@ -1024,18 +1098,20 @@ export function simulateFight(player, enemy, ctx, rng) {
 /**
  * One tick of raid mob swings at the player, in index order: each living mob's timer steps by the tick
  * and the mob swings when it reaches its interval. Mutates the mobs (`timer`, `hp`) and the minion.
- * @returns {{hp:number, shield:number, taken:number, events:Object[]}}
+ * @returns {{hp:number, shield:number, taken:number, events:Object[], broke:boolean}}
  */
-function swingGroup(mobs, view, hp, shield, minion, ts, dtMs, rng, shieldMax) {
+function swingGroup(mobs, view, hp, shield, minion, ts, dtMs, rng, shieldMax, procs) {
   const events = [];
   let taken = 0;
+  let broke = false;
   for (const b of mobs) {
     if (hp <= 0 || b.hp <= 0 || !(b.entity.attackSpeed > 0)) continue;
     b.timer += dtMs;
     const interval = Math.round(1000 / b.entity.attackSpeed);
     if (b.timer < interval) continue;
     b.timer -= interval;
-    const s = bystanderSwing(view, b, hp, shield, minion, ts, lane(rng, `mob${b.index}`));
+    const s = bystanderSwing(view, b, hp, shield, minion, ts, lane(rng, `mob${b.index}`), procs);
+    broke ||= s.broke;
     hp = s.atkHp;
     shield = s.atkShield;
     taken += s.taken;
@@ -1046,7 +1122,7 @@ function swingGroup(mobs, view, hp, shield, minion, ts, dtMs, rng, shieldMax) {
       events.push(ev);
     }
   }
-  return { hp, shield, taken, events };
+  return { hp, shield, taken, events, broke };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1183,6 +1259,7 @@ function prepare(fighter) {
   assertFiniteEntity('player', entity, PVE_PLAYER_KEYS);
   const player = { disruptionEffect: entity.disruptionEffect };
   for (const k of PVE_PLAYER_KEYS) player[k] = entity[k];
+  Object.assign(player, godstoneEntityFields(entity), mythicGlyphEntityFields(entity)); // 3.0.2, only when equipped
   const summon = getEquippedSummonConfig(state, mods);
   const minionStats = {};
   if (summon) for (const k of MINION_STAT_KEYS) minionStats[k] = stats[k] ?? 0;
@@ -1362,6 +1439,11 @@ export function simulatePve(o) {
     ? first.affinity?.shieldMitigation ?? mode.shieldMitigation
     : mode.shieldMitigation;
 
+  // 3.0.2: one mythic glyph state and one Godstone state for the whole run (3.0.2 L2196319, L1115151)
+  const mythic = createMythicRuntime(f.player, rng);
+  attachMythicGlyphToMinion(f.minion, mythic);
+  const godstone = createGodstoneRuntime(f.player, rng);
+
   const windowMs = o.maxMs;
   // the rift's own rules (pve-content.md §11.1): the defence band, and the mob's hit from the player's Max Health
   let player = obl ? riftPlayer(f.player, obl) : f.player;
@@ -1419,7 +1501,7 @@ export function simulatePve(o) {
       bystanders: group ? group.slice(i + 1) : null, raidClock, targetIndex: group ? i : null, chrono: mode.chronoFlux ? f.chrono : null, stacks: f.stacks,
       thornsPercent: f.thornsPercent, oblivion: obl, minion: f.minion, log, liveSpellResist,
       liveLoop: mode.liveLoop, enemyAt: wb?.enemyAt ?? null, reboundFor: wb?.reboundFor ?? null,
-      wrath: wb?.wrath ?? null, retribution, capAfterSummon: mode.capAfterSummon,
+      wrath: wb?.wrath ?? null, retribution, capAfterSummon: mode.capAfterSummon, mythic, godstone,
     }, rng);
     elapsed = r.endTime;
     damageDealt += r.damageDealt;

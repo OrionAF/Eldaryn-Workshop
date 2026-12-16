@@ -301,3 +301,30 @@ it('says how often saved Optimiser results picked a glyph, and filters to the ne
   pick(byLabel('Show'), 'unpicked');
   expect([...target.querySelectorAll('[data-glyph-id]')].map((e) => e.dataset.glyphId)).toEqual([rare.id]);
 });
+
+it('the Artificer\'s Glyph: add it with a property, change it on the card, socket it', () => {
+  addMountUi(MOUNT_SPECIES[0].species);
+  showTab('Glyph inventory');
+  pick(field(target, 'Tier'), 'mythic');
+  pick(field(target, 'Glyph'), 'g-artificer');
+  expect([...field(target, 'Rarity').options].map((o) => o.value)).toEqual(['Rare', 'Epic']);
+  expect([...field(target, 'Property').options].map((o) => o.value)).not.toContain('shatter'); // a Mystic's
+  pick(field(target, 'Property'), 'twin_fang');
+  byText(target, 'button', 'Add to inventory').click();
+  flushSync();
+  const stored = () => rosterStore.current.glyphs.at(-1);
+  expect(stored()).toMatchObject({ glyphType: 'g-artificer', property: 'twin_fang', sealed: false });
+
+  const card = () => target.querySelector('.glyph-card');
+  expect(card().querySelector('[data-testid="glyph-property"]').textContent).toContain('Double Hit');
+  pick(field(card(), 'Property'), 'riposte');
+  pick(field(card(), 'Secondary stat'), 'critDamage');
+  expect(stored()).toMatchObject({ property: 'riposte', secondary: { stat: 'critDamage' } });
+  expect([...field(card(), 'Secondary stat').options].map((o) => o.value)).not.toContain('attackSpeed');
+
+  const res = rosterStore.setMountSocket(rosterStore.current.mounts[0].id, 'mythic', 0, stored().id);
+  expect(res.ok).not.toBe(false);
+  flushSync();
+  showTab('Mounts');
+  expect(target.querySelector('.mount-card').innerHTML).toContain('Riposte: After you block or dodge');
+});
