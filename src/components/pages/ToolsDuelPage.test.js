@@ -7,6 +7,7 @@ import { __resetJobs, jobsStore } from '../../lib/jobs.svelte.js';
 import { setup, click, type } from '../ui/testkit.js';
 import { loadImportText, confirmImport, resetImportFlow } from '../../lib/importFlow.svelte.js';
 import { resetDuelSetup } from '../../lib/duelSetup.svelte.js';
+import { loadUi } from '../../lib/uiState.js';
 import fightLog from '../../lib/__fixtures__/real/arena-fight-warrior.json';
 import SampleDuel from '../duel/SampleDuel.svelte';
 import VerifyFightLog from '../duel/VerifyFightLog.svelte';
@@ -61,6 +62,22 @@ it('with no opponent it offers a link to Opponents and cannot run', () => {
   expect(view.q('[data-testid="duel-setup"]').textContent).toContain('No saved opponents yet');
   const run = buttonByText(/^Run /);
   expect(run.getAttribute('aria-disabled')).toBe('true');
+});
+
+it('choosing an opponent records it as the last viewed; All opponents does not', () => {
+  ready();
+  const second = ready();
+  view = setup(ToolsDuelPage);
+  const sel = view.qa('select').find((s) => [...s.options].some((o) => o.value === second));
+  const choose = (v) => {
+    sel.value = v;
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+  };
+  expect(loadUi().lastOpponents).toEqual({});
+  choose(second);
+  choose('__all__');
+  expect(loadUi().lastOpponents).toEqual({ [rosterStore.current.id]: { id: second, applied: false } });
 });
 
 it('a blank-row opponent shows the rows the duel will default and lists the missing required stats', () => {

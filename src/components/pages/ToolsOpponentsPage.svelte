@@ -9,6 +9,7 @@
   import { requestImportFocus } from '../../lib/importFlow.svelte.js';
   import { prefs } from '../../lib/prefs.svelte.js';
   import { loadUi, saveUi } from '../../lib/uiState.js';
+  import { noteOpponentViewed } from '../../lib/ui/lastOpponent.js';
   import { SPECS, classLabel } from '../../lib/game/classes.js';
   import { MAX_OPPONENTS } from '../../lib/model/opponents.js';
   import { opponentFighter, missingStats } from '../../lib/features/duel.js';
@@ -43,6 +44,7 @@
   function pick(id) {
     selectedId = id;
     saveUi({ opponents: { selectedId: id } });
+    noteOpponentViewed(character.id, id);
   }
   let newSpec = $state('WARRIOR_DPS');
   let cloneSpecPick = $state(null); // null: follow the chosen preset's talent-set spec

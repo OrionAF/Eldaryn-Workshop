@@ -12,6 +12,7 @@
   import { prefs } from '../../lib/prefs.svelte.js';
   import { importFlow, takeHandoff } from '../../lib/importFlow.svelte.js';
   import { getDuelSetup, setDuelSetup } from '../../lib/duelSetup.svelte.js';
+  import { noteOpponentViewed } from '../../lib/ui/lastOpponent.js';
   import { go } from '../../lib/router.svelte.js';
   import { formatHash } from '../../lib/routes.js';
   import { startJob, cancelJob, resumeJob, isStale, jobsStore } from '../../lib/jobs.svelte.js';
@@ -179,10 +180,15 @@
     for (const j of rosterJobs) if (j.status === 'queued' || j.status === 'running') cancelJob(j.id);
   }
 
+  function pickOpponent(id) {
+    opponentPick = id;
+    if (id !== ALL) noteOpponentViewed(character.id, id);
+  }
+
   /** A row of the All opponents table opens that opponent's duel on its own. */
   function pickFromRoster(id) {
     const row = rosterTableRows.find((r) => r.id === id);
-    opponentPick = id;
+    pickOpponent(id);
     if (row?.jobId) jobId = row.jobId;
   }
 
@@ -322,7 +328,7 @@
             label="Opponent"
             options={opponentOptions}
             value={allMode ? ALL : opponent.id}
-            onchange={(v) => (opponentPick = v)}
+            onchange={pickOpponent}
             hint={allMode ? 'Runs one duel per opponent, with the same fights and seed.' : 'Edit opponents on the Opponents page.'}
           />
         {:else}

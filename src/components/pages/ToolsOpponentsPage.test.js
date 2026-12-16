@@ -1,6 +1,7 @@
 import { it, expect, beforeEach, afterEach, describe } from 'vitest';
 import { flushSync } from 'svelte';
 import ToolsOpponentsPage from './ToolsOpponentsPage.svelte';
+import { loadUi } from '../../lib/uiState.js';
 import { rosterStore } from '../../lib/rosterStore.svelte.js';
 import { setup, click } from '../ui/testkit.js';
 
@@ -172,6 +173,13 @@ describe('order, filter and remembered selection', () => {
     expect(names()).toEqual(['Amy', 'Bob', 'Mia', 'Zed']);
     expect(view.q('.row.is-sel .name').textContent).toBe('Mia');
     expect(field('Order').value).toBe('name');
+  });
+
+  it('opening an opponent records it as the last viewed of this character', () => {
+    const { b } = seed();
+    expect(loadUi().lastOpponents).toEqual({}); // the one shown by default was not opened
+    click(view.qa('.row').find((r) => r.textContent.includes('Zed')));
+    expect(loadUi().lastOpponents).toEqual({ [rosterStore.current.id]: { id: b, applied: false } });
   });
 
   it('removing the selected opponent clears the stored selection', () => {

@@ -20,6 +20,7 @@
   import { prefs } from '../../lib/prefs.svelte.js';
   import { notify } from '../../lib/notify.svelte.js';
   import { loadUi, saveUi } from '../../lib/uiState.js';
+  import { applyViewedOpponent } from '../../lib/ui/lastOpponent.js';
   import { EFFORT_LEVELS } from '../../lib/search/costModel.js';
   import {
     startJob, cancelJob, finishJob, resumeJob, retryJob, isStale, jobsStore, jobDebugLog,
@@ -76,7 +77,7 @@
 
   // ---- setup, kept per character in the UI key ---------------------------------------------------
 
-  const loadSetup = (c) => normaliseSetup(loadUi().optimiserSetups[c.id], c, prefs.defaultEffort, otherCharacters(c, rosterStore.roster?.characters ?? []));
+  const loadSetup = (c) => applyViewedOpponent(normaliseSetup(loadUi().optimiserSetups[c.id], c, prefs.defaultEffort, otherCharacters(c, rosterStore.roster?.characters ?? [])), c);
   let loadedId = untrack(() => character.id);
   let setup = $state(untrack(() => loadSetup(character)));
   $effect.pre(() => {

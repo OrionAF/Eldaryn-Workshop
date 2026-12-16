@@ -12,6 +12,7 @@ import { metricKey } from '../../lib/engine/metrics.js';
 import { searchCharacter } from '../../lib/ui/optimiserSetup.js';
 import { notifications } from '../../lib/notify.svelte.js';
 import { setup, click } from '../ui/testkit.js';
+import { noteOpponentViewed } from '../../lib/ui/lastOpponent.js';
 import { richResult, dpsResult, legacyRun, ttkResult } from '../../lib/__fixtures__/optimiser/index.js';
 import { setPrefs as setEstimatePrefs, applyPrefs as resetEstimatePrefs } from '../../lib/prefs.svelte.js';
 import { APP_VERSION as ESTIMATE_VERSION } from '../../lib/calibration.js';
@@ -244,6 +245,37 @@ it('a PVP run sends the chosen opponents and seat', async () => {
   expect(requests[0].target).toEqual({ kind: 'pvp', opponentIds: ['opp-a'], seats: 'both' });
   expect(requests[0].objective.kind).toBe('pvp-winrate');
   await settle();
+});
+
+it('opens a PVP setup on the opponent viewed since, once, and leaves several opponents and a reopened run alone', () => {
+  loadCharacter({ opponent: true });
+  const a = 'opp-a';
+  const b = rosterStore.addOpponent('WARRIOR_DPS', 'Bee');
+  const c = rosterStore.addOpponent('WARRIOR_DPS', 'Cee');
+  const id = rosterStore.current.id;
+  const store = (...opponentIds) => saveUi({ optimiserSetups: { [id]: { target: { kind: 'pvp', opponentIds, seats: 'both' }, objective: { kind: 'pvp-winrate' } } } });
+  const picked = () => loadUi().optimiserSetups[id].target.opponentIds;
+  const reopen = () => { view?.done(); mountPage(); };
+  store(a);
+  noteOpponentViewed(id, b);
+  reopen();
+  expect(picked()).toEqual([b]);
+  const chip = (name) => view.qa('[data-testid="pvp-opponents"] button').find((x) => x.textContent.includes(name));
+  click(chip('Cee'));
+  click(chip('Bee'));
+  reopen();
+  expect(picked()).toEqual([c]); // the choice by hand stays
+  store(a, c);
+  noteOpponentViewed(id, b);
+  reopen();
+  expect(picked()).toEqual([a, c]);
+  // viewed while another fight was set up, then a past PVP run is reopened: its opponent stays
+  saveUi({ optimiserSetups: { [id]: { target: { kind: 'dummy', seconds: 60 }, objective: { kind: 'dps' } } } });
+  noteOpponentViewed(id, b);
+  reopen();
+  store(c);
+  reopen();
+  expect(picked()).toEqual([c]);
 });
 
 it('no longer offers the retired Arena Influence objective for a PVP target', () => {
