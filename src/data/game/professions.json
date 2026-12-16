@@ -1,5 +1,5 @@
 {
-  "_source": "client 3.0.2: Godstones L1140737-1141064 (module 4219), mythic mount glyph L1142262-1142518 (module 4221). Docs: forge.md §6, mounts-glyphs.md §11.",
+  "_source": "client 3.0.2: Godstones L1140737-1141064 (module 4219), mythic mount glyph L1142262-1142518 (module 4221). Docs: forge.md §6, mounts-glyphs.md §11. Forge tables: 3.0.4 L1220542-1221095, L1221110-1221225 (modules 4479, 4480); forge.md §3.",
   "godstone": {
     "enabled": true,
     "procs": {
@@ -497,5 +497,501 @@
         }
       }
     ]
+  },
+  "forge": {
+    "rarities": [
+      "COMMON",
+      "UNCOMMON",
+      "RARE",
+      "EPIC"
+    ],
+    "permanentRarities": [
+      "RARE",
+      "EPIC"
+    ],
+    "statStackLimit": 3,
+    "kitPositions": 3,
+    "gemFamilies": {
+      "ruby": [
+        "ATTACK_PERCENT",
+        "SPELL_DAMAGE",
+        "MINION_ATTACK",
+        "PVP_ATTACK"
+      ],
+      "sapphire": [
+        "CRIT_CHANCE",
+        "SPELL_CRIT_CHANCE",
+        "MINION_CRIT_CHANCE",
+        "CRIT_DAMAGE",
+        "PENETRATION",
+        "MINION_PENETRATION"
+      ],
+      "emerald": [
+        "HEALTH_PERCENT",
+        "HP_REGEN",
+        "LIFESTEAL",
+        "SPELL_VAMP",
+        "MINION_HEALTH",
+        "MINION_LIFESTEAL",
+        "SOUL_LINK"
+      ],
+      "onyx": [
+        "DAMAGE_REDUCTION",
+        "BLOCK_CHANCE",
+        "MISS_CHANCE",
+        "SPELL_RESIST",
+        "PVP_DEFENSE"
+      ],
+      "amethyst": [
+        "BLIND_CHANCE",
+        "PARALYZE_CHANCE",
+        "DISRUPTION_CHANCE",
+        "FEAR_CHANCE"
+      ],
+      "opal": [
+        "ATTACK_SPEED",
+        "DOUBLE_HIT",
+        "MINION_ATTACK_SPEED"
+      ]
+    },
+    "sealFamilies": {
+      "war": [
+        "ATTACK_PERCENT",
+        "CRIT_CHANCE",
+        "CRIT_DAMAGE",
+        "PENETRATION",
+        "ATTACK_SPEED",
+        "DOUBLE_HIT",
+        "PVP_ATTACK"
+      ],
+      "guardian": [
+        "DAMAGE_REDUCTION",
+        "BLOCK_CHANCE",
+        "MISS_CHANCE",
+        "SPELL_RESIST",
+        "PVP_DEFENSE"
+      ],
+      "vital": [
+        "HEALTH_PERCENT",
+        "HP_REGEN",
+        "LIFESTEAL",
+        "SPELL_VAMP",
+        "MINION_HEALTH",
+        "MINION_LIFESTEAL",
+        "SOUL_LINK"
+      ],
+      "arcane": [
+        "SPELL_DAMAGE",
+        "SPELL_CRIT_CHANCE",
+        "MINION_ATTACK",
+        "MINION_CRIT_CHANCE",
+        "MINION_ATTACK_SPEED",
+        "BLIND_CHANCE",
+        "PARALYZE_CHANCE",
+        "DISRUPTION_CHANCE",
+        "FEAR_CHANCE",
+        "MINION_PENETRATION"
+      ]
+    },
+    "values": {
+      "ATTACK_PERCENT": {
+        "COMMON": 0.7,
+        "UNCOMMON": 1.1,
+        "RARE": 1.4,
+        "EPIC": 1.8,
+        "second": 0.9
+      },
+      "HEALTH_PERCENT": {
+        "COMMON": 0.8,
+        "UNCOMMON": 1.1,
+        "RARE": 1.5,
+        "EPIC": 1.9,
+        "second": 1
+      },
+      "CRIT_CHANCE": {
+        "COMMON": 0.3,
+        "UNCOMMON": 0.4,
+        "RARE": 0.5,
+        "EPIC": 0.7,
+        "second": 0.4
+      },
+      "CRIT_DAMAGE": {
+        "COMMON": 0.015,
+        "UNCOMMON": 0.023,
+        "RARE": 0.03,
+        "EPIC": 0.038,
+        "second": 0.019
+      },
+      "ATTACK_SPEED": {
+        "COMMON": 0.01,
+        "UNCOMMON": 0.015,
+        "RARE": 0.02,
+        "EPIC": 0.025,
+        "second": 0.013
+      },
+      "MINION_ATTACK_SPEED": {
+        "COMMON": 0.01,
+        "UNCOMMON": 0.015,
+        "RARE": 0.02,
+        "EPIC": 0.025,
+        "second": 0.013
+      },
+      "DOUBLE_HIT": {
+        "COMMON": 0.4,
+        "UNCOMMON": 0.6,
+        "RARE": 0.8,
+        "EPIC": 1,
+        "second": 0.5
+      },
+      "LIFESTEAL": {
+        "COMMON": 0.4,
+        "UNCOMMON": 0.6,
+        "RARE": 0.8,
+        "EPIC": 1,
+        "second": 0.5
+      },
+      "HP_REGEN": {
+        "COMMON": 0.2,
+        "UNCOMMON": 0.3,
+        "RARE": 0.4,
+        "EPIC": 0.5,
+        "second": 0.3
+      },
+      "BLOCK_CHANCE": {
+        "COMMON": 0.2,
+        "UNCOMMON": 0.3,
+        "RARE": 0.4,
+        "EPIC": 0.5,
+        "second": 0.3
+      },
+      "DAMAGE_REDUCTION": {
+        "COMMON": 0.2,
+        "UNCOMMON": 0.3,
+        "RARE": 0.4,
+        "EPIC": 0.6,
+        "second": 0.3
+      },
+      "MISS_CHANCE": {
+        "COMMON": 0.3,
+        "UNCOMMON": 0.5,
+        "RARE": 0.6,
+        "EPIC": 0.8,
+        "second": 0.4
+      },
+      "PENETRATION": {
+        "COMMON": 0.3,
+        "UNCOMMON": 0.5,
+        "RARE": 0.6,
+        "EPIC": 0.8,
+        "second": 0.4
+      },
+      "MINION_PENETRATION": {
+        "COMMON": 0.3,
+        "UNCOMMON": 0.5,
+        "RARE": 0.6,
+        "EPIC": 0.8,
+        "second": 0.4
+      },
+      "SPELL_RESIST": {
+        "COMMON": 0.3,
+        "UNCOMMON": 0.5,
+        "RARE": 0.6,
+        "EPIC": 0.8,
+        "second": 0.4
+      },
+      "SOUL_LINK": {
+        "COMMON": 0.3,
+        "UNCOMMON": 0.5,
+        "RARE": 0.6,
+        "EPIC": 0.8,
+        "second": 0.4
+      },
+      "BLIND_CHANCE": {
+        "COMMON": 0.3,
+        "UNCOMMON": 0.4,
+        "RARE": 0.5,
+        "EPIC": 0.7,
+        "second": 0.4
+      },
+      "PARALYZE_CHANCE": {
+        "COMMON": 0.1,
+        "UNCOMMON": 0.2,
+        "RARE": 0.3,
+        "EPIC": 0.4,
+        "second": 0.2
+      },
+      "DISRUPTION_CHANCE": {
+        "COMMON": 0.1,
+        "UNCOMMON": 0.2,
+        "RARE": 0.3,
+        "EPIC": 0.4,
+        "second": 0.2
+      },
+      "FEAR_CHANCE": {
+        "COMMON": 0.1,
+        "UNCOMMON": 0.2,
+        "RARE": 0.3,
+        "EPIC": 0.4,
+        "second": 0.2
+      },
+      "SPELL_DAMAGE": {
+        "COMMON": 1,
+        "UNCOMMON": 1.5,
+        "RARE": 2,
+        "EPIC": 2.5,
+        "second": 1.3
+      },
+      "MINION_ATTACK": {
+        "COMMON": 1,
+        "UNCOMMON": 1.5,
+        "RARE": 2,
+        "EPIC": 2.5,
+        "second": 1.3
+      },
+      "SPELL_CRIT_CHANCE": {
+        "COMMON": 0.5,
+        "UNCOMMON": 0.8,
+        "RARE": 1,
+        "EPIC": 1.3,
+        "second": 0.7
+      },
+      "MINION_CRIT_CHANCE": {
+        "COMMON": 0.5,
+        "UNCOMMON": 0.8,
+        "RARE": 1,
+        "EPIC": 1.3,
+        "second": 0.7
+      },
+      "SPELL_VAMP": {
+        "COMMON": 0.8,
+        "UNCOMMON": 1.2,
+        "RARE": 1.6,
+        "EPIC": 2,
+        "second": 1
+      },
+      "MINION_LIFESTEAL": {
+        "COMMON": 0.8,
+        "UNCOMMON": 1.2,
+        "RARE": 1.6,
+        "EPIC": 2,
+        "second": 1
+      },
+      "MINION_HEALTH": {
+        "COMMON": 1.1,
+        "UNCOMMON": 1.6,
+        "RARE": 2.2,
+        "EPIC": 2.8,
+        "second": 1.4
+      },
+      "PVP_ATTACK": {
+        "COMMON": 3,
+        "UNCOMMON": 4,
+        "RARE": 5,
+        "EPIC": 6,
+        "second": 3
+      },
+      "PVP_DEFENSE": {
+        "COMMON": 2,
+        "UNCOMMON": 3,
+        "RARE": 4,
+        "EPIC": 5,
+        "second": 3
+      }
+    },
+    "kitValues": {
+      "ATTACK_PERCENT": {
+        "COMMON": 0.6,
+        "UNCOMMON": 0.9,
+        "RARE": 1.1,
+        "EPIC": 1.4
+      },
+      "HEALTH_PERCENT": {
+        "COMMON": 0.6,
+        "UNCOMMON": 0.9,
+        "RARE": 1.2,
+        "EPIC": 1.5
+      },
+      "CRIT_CHANCE": {
+        "COMMON": 0.2,
+        "UNCOMMON": 0.3,
+        "RARE": 0.4,
+        "EPIC": 0.6
+      },
+      "CRIT_DAMAGE": {
+        "COMMON": 0.012,
+        "UNCOMMON": 0.018,
+        "RARE": 0.024,
+        "EPIC": 0.03
+      },
+      "ATTACK_SPEED": {
+        "COMMON": 0.008,
+        "UNCOMMON": 0.012,
+        "RARE": 0.016,
+        "EPIC": 0.02
+      },
+      "MINION_ATTACK_SPEED": {
+        "COMMON": 0.008,
+        "UNCOMMON": 0.012,
+        "RARE": 0.016,
+        "EPIC": 0.02
+      },
+      "DOUBLE_HIT": {
+        "COMMON": 0.3,
+        "UNCOMMON": 0.5,
+        "RARE": 0.6,
+        "EPIC": 0.8
+      },
+      "LIFESTEAL": {
+        "COMMON": 0.3,
+        "UNCOMMON": 0.5,
+        "RARE": 0.6,
+        "EPIC": 0.8
+      },
+      "HP_REGEN": {
+        "COMMON": 0.2,
+        "UNCOMMON": 0.3,
+        "RARE": 0.4,
+        "EPIC": 0.5
+      },
+      "BLOCK_CHANCE": {
+        "COMMON": 0.2,
+        "UNCOMMON": 0.3,
+        "RARE": 0.4,
+        "EPIC": 0.5
+      },
+      "DAMAGE_REDUCTION": {
+        "COMMON": 0.2,
+        "UNCOMMON": 0.3,
+        "RARE": 0.4,
+        "EPIC": 0.5
+      },
+      "MISS_CHANCE": {
+        "COMMON": 0.2,
+        "UNCOMMON": 0.4,
+        "RARE": 0.5,
+        "EPIC": 0.6
+      },
+      "PENETRATION": {
+        "COMMON": 0.2,
+        "UNCOMMON": 0.4,
+        "RARE": 0.5,
+        "EPIC": 0.6
+      },
+      "MINION_PENETRATION": {
+        "COMMON": 0.2,
+        "UNCOMMON": 0.4,
+        "RARE": 0.5,
+        "EPIC": 0.6
+      },
+      "SPELL_RESIST": {
+        "COMMON": 0.2,
+        "UNCOMMON": 0.4,
+        "RARE": 0.5,
+        "EPIC": 0.6
+      },
+      "SOUL_LINK": {
+        "COMMON": 0.2,
+        "UNCOMMON": 0.4,
+        "RARE": 0.5,
+        "EPIC": 0.6
+      },
+      "BLIND_CHANCE": {
+        "COMMON": 0.2,
+        "UNCOMMON": 0.3,
+        "RARE": 0.4,
+        "EPIC": 0.6
+      },
+      "SPELL_DAMAGE": {
+        "COMMON": 0.8,
+        "UNCOMMON": 1.2,
+        "RARE": 1.6,
+        "EPIC": 2
+      },
+      "MINION_ATTACK": {
+        "COMMON": 0.8,
+        "UNCOMMON": 1.2,
+        "RARE": 1.6,
+        "EPIC": 2
+      },
+      "SPELL_CRIT_CHANCE": {
+        "COMMON": 0.4,
+        "UNCOMMON": 0.6,
+        "RARE": 0.8,
+        "EPIC": 1
+      },
+      "MINION_CRIT_CHANCE": {
+        "COMMON": 0.4,
+        "UNCOMMON": 0.6,
+        "RARE": 0.8,
+        "EPIC": 1
+      },
+      "SPELL_VAMP": {
+        "COMMON": 0.6,
+        "UNCOMMON": 1,
+        "RARE": 1.3,
+        "EPIC": 1.6
+      },
+      "MINION_LIFESTEAL": {
+        "COMMON": 0.6,
+        "UNCOMMON": 1,
+        "RARE": 1.3,
+        "EPIC": 1.6
+      },
+      "MINION_HEALTH": {
+        "COMMON": 0.9,
+        "UNCOMMON": 1.3,
+        "RARE": 1.8,
+        "EPIC": 2.2
+      },
+      "PVP_ATTACK": {
+        "COMMON": 2,
+        "UNCOMMON": 3,
+        "RARE": 4,
+        "EPIC": 5
+      },
+      "PVP_DEFENSE": {
+        "COMMON": 2,
+        "UNCOMMON": 3,
+        "RARE": 4,
+        "EPIC": 5
+      }
+    },
+    "kitBlockedStats": [
+      "OBLIVION_POWER",
+      "PARALYZE_CHANCE",
+      "DISRUPTION_CHANCE",
+      "FEAR_CHANCE"
+    ],
+    "sealSuffix": {
+      "ATTACK_PERCENT": "Might",
+      "BLOCK_CHANCE": "Deflection",
+      "SOUL_LINK": "Kinship",
+      "CRIT_CHANCE": "Precision",
+      "MISS_CHANCE": "Evasion",
+      "SPELL_DAMAGE": "Sorcery",
+      "CRIT_DAMAGE": "Ferocity",
+      "SPELL_RESIST": "Nullification",
+      "SPELL_CRIT_CHANCE": "Insight",
+      "PENETRATION": "Piercing",
+      "PVP_DEFENSE": "Resolve",
+      "MINION_ATTACK": "Command",
+      "ATTACK_SPEED": "Haste",
+      "HEALTH_PERCENT": "Vitality",
+      "MINION_CRIT_CHANCE": "Cruelty",
+      "DOUBLE_HIT": "Echoes",
+      "HP_REGEN": "Mending",
+      "MINION_ATTACK_SPEED": "Frenzy",
+      "PVP_ATTACK": "Conquest",
+      "LIFESTEAL": "Leeching",
+      "BLIND_CHANCE": "Shadows",
+      "DAMAGE_REDUCTION": "Fortitude",
+      "SPELL_VAMP": "Siphoning",
+      "PARALYZE_CHANCE": "Shackles",
+      "MINION_HEALTH": "the Horde",
+      "MINION_LIFESTEAL": "Feasting",
+      "DISRUPTION_CHANCE": "Discord",
+      "MINION_PENETRATION": "Breaching",
+      "FEAR_CHANCE": "Dread"
+    }
   }
 }

@@ -131,11 +131,13 @@ export function describeProfileUpdate(existing, incoming) {
   if (existing.class !== incoming.class) lines.push(`class ${existing.class ?? 'none'} to ${incoming.class}`);
   if (existing.level !== incoming.level) lines.push(`level ${existing.level} to ${incoming.level}`);
   for (const [key, label] of SETS) {
-    const a = existing.equipment?.[key]?.items ?? {};
-    const b = incoming.equipment?.[key]?.items ?? {};
-    const slots = new Set([...Object.keys(a), ...Object.keys(b)]);
+    // a slot is its item plus what stays on the slot: the Godstone and the permanent Forge pieces
+    const a = existing.equipment?.[key];
+    const b = incoming.equipment?.[key];
+    const at = (equip, slot) => [equip?.items?.[slot] ?? null, equip?.godstones?.[slot] ?? null, equip?.forge?.[slot] ?? null];
+    const slots = new Set([...Object.keys(a?.items ?? {}), ...Object.keys(b?.items ?? {})]);
     let changed = 0;
-    for (const slot of slots) if (!same(a[slot] ?? null, b[slot] ?? null)) changed++;
+    for (const slot of slots) if (!same(at(a, slot), at(b, slot))) changed++;
     if (changed) lines.push(`gear changed in ${label}: ${changed} slot${changed === 1 ? '' : 's'}`);
   }
   const stoneDelta = (incoming.enchantStones?.length ?? 0) - (existing.enchantStones?.length ?? 0);

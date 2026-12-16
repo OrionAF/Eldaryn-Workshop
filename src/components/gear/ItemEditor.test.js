@@ -239,3 +239,29 @@ it('a set Godstone says what it does, changes rarity and can be taken off', () =
   expect(ongodstone.mock.lastCall[0] ?? null).toBeNull();
   unmount(app);
 });
+
+it('gem, seal and kits: both places on the Gear page, only an item that has some elsewhere', () => {
+  for (const props of [{}, { onslotforge: vi.fn(), value: null }]) {
+    const { app } = render({ value: legendary, ...props });
+    expect(target.querySelector('[data-testid="forge-section"]')).toBeNull();
+    unmount(app);
+  }
+  const { app } = render({ value: { ...legendary, forge: { seal: { rarity: 'RARE', stat: 'LIFESTEAL' } } } });
+  expect(q('Temporary seal').value).toBe('LIFESTEAL');
+  expect(q('Permanent seal')).toBeNull();
+  unmount(app);
+});
+
+it('an Epic gem is saved once its second stat is picked; the slot and the item are saved apart', () => {
+  const onslotforge = vi.fn();
+  const { app, changes } = render({ value: legendary, onslotforge, slotForge: { gem: { rarity: 'RARE', stats: ['ATTACK_PERCENT'] } } });
+  change(q('Permanent gem rarity'), 'EPIC');
+  expect(onslotforge).not.toHaveBeenCalled();
+  change(q('Permanent gem second stat'), 'CRIT_CHANCE');
+  expect(onslotforge.mock.lastCall[0].gem).toEqual({ rarity: 'EPIC', stats: ['ATTACK_PERCENT', 'CRIT_CHANCE'] });
+  expect(changes).toHaveLength(0);
+  change(q('Temporary seal'), 'LIFESTEAL');
+  expect(changes.at(-1).forge.seal).toEqual({ rarity: 'EPIC', stat: 'LIFESTEAL' });
+  expect(target.querySelector('[data-testid="forge-adds"]').textContent).toContain('Attack +1.4%');
+  unmount(app);
+});

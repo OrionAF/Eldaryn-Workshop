@@ -15,6 +15,7 @@ import { calculateMountBonuses } from '../engine/sources/mount.js';
 import { getEquippedStanceConfig } from '../engine/sources/stance.js';
 import { calculateSigilBonuses } from '../engine/sources/sigilPassive.js';
 import { calculateFortressBonuses } from '../engine/sources/fortress.js';
+import { resolveSlotForge } from '../engine/sources/forge.js';
 import { sigilBySpecies } from '../game/sigils.js';
 import { transcendenceBoard } from '../game/transcendence.js';
 import { boardKeyFor } from '../transcendence.js';
@@ -85,12 +86,23 @@ function petBonuses(character, preset) {
   }, altar.level, altar.tier);
 }
 
-/** A set's items as the engine takes them: the Weapon and Offhand carry their slot's Godstone (an empty slot's is inert). */
-export function itemsWithGodstones(equip) {
+/**
+ * A set's items as the engine takes them: each carries the Forge pieces that work on it (`upgrades`, from its own
+ * temporary ones and the slot's permanent ones) and its slot's Godstone. An empty slot's pieces are inert. A set
+ * without any of them is returned as it is.
+ */
+export function wornItems(equip) {
   const items = equip?.items ?? {};
-  if (!equip?.godstones) return items;
-  const out = { ...items };
-  for (const [slot, godstone] of Object.entries(equip.godstones)) if (out[slot]) out[slot] = { ...out[slot], godstone };
+  let out = items;
+  for (const [slot, item] of Object.entries(items)) {
+    if (!item) continue;
+    const { forge, ...rest } = item;
+    const upgrades = resolveSlotForge(item, equip.forge?.[slot]);
+    const godstone = equip.godstones?.[slot];
+    if (!forge && !upgrades && !godstone) continue;
+    if (out === items) out = { ...items };
+    out[slot] = { ...rest, ...(upgrades ? { upgrades } : {}), ...(godstone ? { godstone } : {}) };
+  }
   return out;
 }
 
@@ -151,7 +163,7 @@ export function buildPresetInputs(character, presetId, { realm = 'base' } = {}) 
   const formConfig = formConfigFor(character, preset, spec);
   const formKind = formConfig?.form ?? null;
 
-  const equipment = itemsWithGodstones(character.equipment?.[setKey]);
+  const equipment = wornItems(character.equipment?.[setKey]);
   const talentSet = character.talentSets?.[preset?.talentSet === 1 ? 1 : 0];
   const talents = calculateTalentBonuses(spec, talentSet?.allocation);
   const tr = transcendencePreset(character, preset);

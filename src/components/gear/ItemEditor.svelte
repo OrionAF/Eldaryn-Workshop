@@ -26,13 +26,16 @@
   import Button from '../ui/Button.svelte';
   import RangeMeter from '../ui/RangeMeter.svelte';
   import GodstoneFields from './GodstoneFields.svelte';
+  import ForgeSection from './ForgeSection.svelte';
   import { GODSTONE_SLOTS } from '../../lib/game/professions.js';
 
   // `ascension` (optional) is the character's Ascension step: an item above what it drops gets a warning.
   // `ongodstone` (Gear page only: a Godstone belongs to the slot, not to the item) shows the Godstone fields on the
   // Weapon and Offhand; `godstone` is the slot's own and `godstoneTaken` the effect the other of the two slots holds.
+  // `onslotforge` (Gear page only) adds the slot's permanent gem, seal and kits (`slotForge`) beside the item's temporary
+  // ones; elsewhere the temporary ones show only on an item that has some.
   // `showSlotLabel` false when the surrounding panel already titles the slot (Gear page).
-  let { value = null, realm = 'base', slot, class: cls = null, ascension = null, score = null, specName = '', showSlotLabel = true, godstone = null, godstoneTaken = null, ongodstone = null, onchange } = $props();
+  let { value = null, realm = 'base', slot, class: cls = null, ascension = null, score = null, specName = '', showSlotLabel = true, godstone = null, godstoneTaken = null, ongodstone = null, slotForge = null, onslotforge = null, onchange } = $props();
 
   // Out-of-range input is clamped, not dropped, and the field says so: { itemLevel, 'sec0'... } -> message.
   let flags = $state({});
@@ -264,6 +267,13 @@
         onchange={(n) => item.conduit && emit({ conduit: { ...item.conduit, value: n } })}
       />
     </div>
+  {/if}
+
+  {#if value && (onslotforge || item.forge)}
+    <div class="sec-head"><h3 class="sub-head">Gem, seal and kits</h3></div>
+    {#key slot}
+      <ForgeSection {item} class={cls} {slotForge} {onslotforge} onitemforge={(forge) => emit({ forge })} />
+    {/key}
   {/if}
 
   {#if ongodstone && value && GODSTONE_SLOTS.includes(slot)}

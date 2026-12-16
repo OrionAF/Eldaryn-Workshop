@@ -142,3 +142,22 @@ describe('stone store', () => {
     expect(rosterStore.current.equipment.set1.enchantSlots.HEAD).toBeNull();
   });
 });
+
+describe('setSlotForge', () => {
+  it('puts permanent pieces on one slot of one set; they outlive the item and are not copied', () => {
+    const set1 = () => rosterStore.current.equipment.set1;
+    const forge = { seal: { rarity: 'EPIC', stat: 'ATTACK_PERCENT' } };
+    rosterStore.setEquipmentItem('set1', 'HEAD', { ...item, forge: { kits: { p0: 'RARE' } } });
+    expect(rosterStore.setSlotForge('set1', 'HEAD', forge)).toBe(true);
+    expect(set1().items.HEAD.forge).toEqual({ kits: { p0: 'RARE' } });
+    rosterStore.setEquipmentItem('set1', 'HEAD', item);
+    expect(set1().items.HEAD).not.toHaveProperty('forge');
+    expect(set1().forge).toEqual({ HEAD: forge });
+    rosterStore.copyEquipmentSet('set1', 'set2');
+    expect(rosterStore.current.equipment.set2).not.toHaveProperty('forge');
+    expect(rosterStore.setSlotForge('set1', 'BELT', forge)).toBe(false);
+    expect(rosterStore.setSlotForge('nope', 'HEAD', forge)).toBe(false);
+    rosterStore.setSlotForge('set1', 'HEAD', null);
+    expect(set1()).not.toHaveProperty('forge');
+  });
+});

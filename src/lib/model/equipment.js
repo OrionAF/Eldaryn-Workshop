@@ -2,12 +2,14 @@
 // Persisted character field: equipment. Shape: rebuild-plan §3 Equip/Item.
 //
 //   Equip = { items: Record<Slot, Item|null>, enchantSlots: Record<Slot, stoneId|null>,   (one socket per slot of the realm)
-//             godstones?: { WEAPON?: {effect, rarity}, OFFHAND?: {effect, rarity} } }
+//             godstones?: { WEAPON?: {effect, rarity}, OFFHAND?: {effect, rarity} }, forge?: Record<Slot, Forge> }
 //   Item  = { rarity: RarityId|null, itemType: ItemType|null, itemLevel: int|null, quality: 1..100|null,
-//             primaryStats: {attack, hp}, secondaryStats: [{type, value}], conduit: {type, value}|null }
+//             primaryStats: {attack, hp}, secondaryStats: [{type, value}], conduit: {type, value}|null, forge?: Forge }
 //
 // `godstones` (forge.md §6) belong to the set's slots, not to the items: a replaced item leaves its slot's
 // Godstone behind. The key is absent without any. build/presetInputs.js hands them to the engine.
+// `forge` (model/forge.js) holds gems, seals and kits: the permanent ones on the set's slots, the temporary ones on
+// the item, so replacing an item loses the temporary ones. Both keys are absent without any.
 //
 // `quality` is derived, never entered: the game's calculateItemQuality over the secondaries at the
 // item's level (gear.md §5), null without an item level or secondaries. `itemType` is the cosmetic
@@ -35,6 +37,7 @@ import {
   itemTypesFor,
 } from '../game/gear.js';
 import { GODSTONE_RARITIES, GODSTONE_SLOTS, godstoneEffect } from '../game/professions.js';
+import { normaliseForge, normaliseSlotForge } from './forge.js';
 
 export { itemStatLevel };
 
@@ -203,6 +206,7 @@ export function normaliseItem(raw, { cls = null, realm = 'base', report = null, 
     }
   }
   const itemType = itemTypesFor(rarity).some((t) => t.type === raw.itemType) ? raw.itemType : null;
+  const forge = normaliseForge(raw.forge, { cls });
   return {
     rarity,
     itemType,
@@ -211,6 +215,7 @@ export function normaliseItem(raw, { cls = null, realm = 'base', report = null, 
     primaryStats: { attack: nonNeg(raw.primaryStats?.attack), hp: nonNeg(raw.primaryStats?.hp) },
     secondaryStats,
     conduit,
+    ...(forge ? { forge } : {}),
   };
 }
 
@@ -231,6 +236,8 @@ function normaliseEquip(raw, realm, cls, report) {
   }
   const godstones = normaliseGodstones(raw?.godstones);
   if (godstones) out.godstones = godstones;
+  const forge = normaliseSlotForge(raw?.forge, slotsForRealm(realm), cls);
+  if (forge) out.forge = forge;
   return out;
 }
 
