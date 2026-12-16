@@ -11,11 +11,15 @@
   import { SPACE_DEFAULTS } from '../../lib/search/space.js';
   import NumberField from '../ui/NumberField.svelte';
   import { MEDAL_TIERS, normaliseRelicBudget } from '../../lib/search/relicProgression.js';
+  import { normaliseForgeLimit } from '../../lib/search/forgePieces.js';
+  import { FORGE_RARITIES } from '../../lib/game/forge.js';
+  import Select from '../ui/Select.svelte';
   import { normaliseIchorBudget } from '../../lib/search/boardAllocation.js';
   import { formatFlat } from '../../lib/format.js';
 
-  let { space = $bindable(), relicCap = 0, relicBudget = $bindable(normaliseRelicBudget(null)), boardIchorBudget = $bindable(null), ichorEarned = null } = $props();
+  let { space = $bindable(), relicCap = 0, relicBudget = $bindable(normaliseRelicBudget(null)), boardIchorBudget = $bindable(null), forgeLimit = $bindable(normaliseForgeLimit(null)), ichorEarned = null } = $props();
 
+  const titleCase = (r) => r.charAt(0) + r.slice(1).toLowerCase();
   const flip = (key) => (space = { ...space, [key]: !space[key] });
   const groupOn = (g) => g.items.every(([k]) => space[k]);
   const groupOff = (g) => g.items.every(([k]) => !space[k]);
@@ -47,6 +51,18 @@
       {/if}
     </div>
   {/each}
+  {#if space.forge}
+    <div class="group" data-testid="forge-limit">
+      <span class="cap-label">Gems, seals and kits you could get</span>
+      <div class="budgets">
+        <Select label="Best rarity" options={FORGE_RARITIES.map((r) => ({ value: r, label: titleCase(r) }))} value={forgeLimit.rarity}
+          onchange={(rarity) => (forgeLimit = normaliseForgeLimit({ ...forgeLimit, rarity }))} />
+        <Select label="Seals, kits and new sockets" options={[{ value: 'item', label: 'Temporary' }, { value: 'slot', label: 'Permanent' }]} value={forgeLimit.permanent ? 'slot' : 'item'}
+          onchange={(v) => (forgeLimit = normaliseForgeLimit({ ...forgeLimit, permanent: v === 'slot' }))} />
+      </div>
+      <p class="note">Suggests pieces you do not have to own yet, at most 3 gems and seals with one stat. A new seal or kit must be rarer than the one it replaces. A gem needs a socket opened by a chisel of at least its rarity.{#if forgeLimit.permanent && ['COMMON', 'UNCOMMON'].includes(forgeLimit.rarity)} Permanent seals and kits start at Rare, so only gems are searched.{/if}</p>
+    </div>
+  {/if}
   {#if space.boardAllocation}
     <div class="group" data-testid="board-budget">
       <NumberField label="Total Ichor capacity per board" value={boardIchorBudget} placeholder={ichorEarned} min={0} max={Number.MAX_SAFE_INTEGER} flat nullable

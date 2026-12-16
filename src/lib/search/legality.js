@@ -12,6 +12,7 @@ import { glyphTypeInfo, GLYPH_TIERS, MOUNT_GLYPH_SOCKETS } from '../model/glyphs
 import { stableStringify } from '../engine/metrics.js';
 import { candidateOf, canonical, materialise, savedSockets } from './space.js';
 import { stoneAssignmentViolations } from './stoneAssignments.js';
+import { forgePiecesViolations } from './forgePieces.js';
 import { relicLevelViolations } from './relicProgression.js';
 import { boardAllocationViolations } from './boardAllocation.js';
 import { awakeningViolations } from './awakeningChoices.js';
@@ -30,6 +31,7 @@ function structural(character, presetId, cand, add) {
   if (!preset) return add('structural', 'presetId', `Unknown preset ${presetId}`);
   if (!cand || typeof cand !== 'object') return add('structural', 'candidate', 'Not an object');
   for (const message of stoneAssignmentViolations(character, cand.stoneAssignment)) add('stones', 'stoneAssignment', message);
+  for (const message of forgePiecesViolations(character, cand.forgePieces)) add('forge', 'forgePieces', message);
   for (const message of relicLevelViolations(character, cand)) add('relics', 'relicLevels', message);
   for (const message of boardAllocationViolations(character, cand)) add('boardAllocation', 'boardAllocation', message);
   for (const message of awakeningViolations(character, cand)) add('awakening', 'awakening', message);

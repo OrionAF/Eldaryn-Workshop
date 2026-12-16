@@ -27,6 +27,7 @@ import { subsetsUpTo } from './combinatorics.js';
 import { engineView, paretoFilter } from './dominance.js';
 import { EngineInputError } from '../engine/validate.js';
 import { canonicalStoneAssignment, stoneAssignmentNeighbours, stoneSetKey } from './stoneAssignments.js';
+import { canonicalForgePieces, emptyForgeSockets, forgePieceNeighbours, forgePiecesAllowed, normaliseForgeLimit, unstackForgePieces } from './forgePieces.js';
 import { canonicalRelicLevels, normaliseRelicBudget, relicLevel, relicProgressionAllowed, relicProgressionNeighbours } from './relicProgression.js';
 import { canonicalBoardAllocation, boardAllocationNeighbours, boardAllocationAllowed, normaliseIchorBudget, boardKeyOf } from './boardAllocation.js';
 import { canonicalAwakening, awakeningNeighbours, awakeningViolations } from './awakeningChoices.js';
@@ -35,11 +36,11 @@ import { canRemoveNode, canAllocateNode } from '../transcendence.js';
 /** Search blocks in their fixed order (A.3). */
 export const BLOCKS = Object.freeze([
   'spec', 'equipmentSet', 'sigils', 'utility', 'ancient', 'conditions', 'relics', 'pet', 'mount',
-  'transcendence', 'minorGlyphs', 'majorGlyphs', 'talents', 'stones', 'relicUpgrades', 'relicPurchases', 'boardAllocation', 'awakening',
+  'transcendence', 'minorGlyphs', 'majorGlyphs', 'talents', 'stones', 'forge', 'relicUpgrades', 'relicPurchases', 'boardAllocation', 'awakening',
 ]);
 
 /** Blocks whose values the stat-dominance filter prunes (simulation.md §Build space, Dominance). */
-export const DOMINANCE_BLOCKS = Object.freeze(['sigils', 'utility', 'conditions', 'relics', 'pet', 'talents', 'stones', 'boardAllocation']);
+export const DOMINANCE_BLOCKS = Object.freeze(['sigils', 'utility', 'conditions', 'relics', 'pet', 'talents', 'stones', 'forge', 'boardAllocation']);
 const FIGHTER_MEMO_MAX = 8192;
 const deepFreeze = (o) => {
   if (o === null || typeof o !== 'object' || Object.isFrozen(o)) return o;
@@ -52,20 +53,20 @@ const deepFreeze = (o) => {
 const BLOCK_VALUE = {
   sigils: (c) => c.sigilSpecies, utility: (c) => c.utilitySigilSpecies, conditions: (c) => c.sigilConditions,
   relics: (c) => c.relicIds, pet: (c) => c.petId, talents: (c) => c.talentAllocation,
-  stones: (c) => c.stoneAssignment ?? null, boardAllocation: (c) => c.boardAllocation ?? null,
+  stones: (c) => c.stoneAssignment ?? null, forge: (c) => c.forgePieces ?? null, boardAllocation: (c) => c.boardAllocation ?? null,
 };
 
 /** No dominance assumption: every stat compared, no damage-only projection (search/dominance.js dominanceContextOf). */
 const NO_DOMINANCE_CONTEXT = Object.freeze({ harmless: false, fortressMaxDamage: null, otherThorns: null });
 
 /** Paid progression requires explicit opt-in; existing loadout blocks default on. */
-export const SPACE_DEFAULTS = Object.freeze(Object.fromEntries(BLOCKS.map((b) => [b, !['relicUpgrades', 'relicPurchases', 'awakening'].includes(b)])));
+export const SPACE_DEFAULTS = Object.freeze(Object.fromEntries(BLOCKS.map((b) => [b, !['forge', 'relicUpgrades', 'relicPurchases', 'awakening'].includes(b)])));
 
 /** What a block writes (data-model.md §2). */
 export const BLOCK_SCOPE = Object.freeze({
   spec: 'preset', equipmentSet: 'preset', sigils: 'preset', utility: 'preset', ancient: 'preset',
   conditions: 'character', relics: 'preset', pet: 'preset', mount: 'preset', transcendence: 'preset',
-  minorGlyphs: 'mount', majorGlyphs: 'mount', talents: 'character', stones: 'character',
+  minorGlyphs: 'mount', majorGlyphs: 'mount', talents: 'character', stones: 'character', forge: 'character',
   relicUpgrades: 'character', relicPurchases: 'character',
   boardAllocation: 'character', awakening: 'character',
 });
@@ -252,6 +253,8 @@ export function canonical(character, presetOrId, cand) {
   if (relicLevels) out.relicLevels = relicLevels;
   const stoneAssignment = canonicalStoneAssignment(character, cand.stoneAssignment);
   if (stoneAssignment) out.stoneAssignment = stoneAssignment;
+  const forgePieces = canonicalForgePieces(character, cand.forgePieces);
+  if (forgePieces) out.forgePieces = forgePieces;
   for (const sp of Object.keys(cand.sigilConditions ?? {}).sort(byString)) {
     const v = cand.sigilConditions[sp] || DEFAULT_CONDITION;
     if (equipped.has(sp) && v !== storedCondition(character, sp)) out.sigilConditions[sp] = v;
@@ -314,7 +317,7 @@ export function conditionOptionsFor(species, spec, mode) {
  *   turns the stat-dominance filter off (measurements only, effort.dominance: false)
  */
 export function createBuildSpace(character, presetOrId, {
-  realm = 'base', mode = 'pve', residual = {}, toggles, powerFloor = null, relicBudget, boardIchorBudget, dominance = NO_DOMINANCE_CONTEXT,
+  realm = 'base', mode = 'pve', residual = {}, toggles, powerFloor = null, relicBudget, boardIchorBudget, forgeLimit, dominance = NO_DOMINANCE_CONTEXT,
   pruneDominated = true,
 } = {}) {
   const preset = presetOf(character, presetOrId);
@@ -322,8 +325,10 @@ export function createBuildSpace(character, presetOrId, {
   const on = { ...SPACE_DEFAULTS };
   const medals = normaliseRelicBudget(relicBudget);
   const ichor = normaliseIchorBudget(boardIchorBudget);
+  const forge = normaliseForgeLimit(forgeLimit);
   const progressionAllowed = (c) => relicProgressionAllowed(character, c, on, medals)
     && boardAllocationAllowed(character, c, on.boardAllocation, ichor)
+    && forgePiecesAllowed(c, on.forge, forge)
     && (!c.awakening || (on.awakening && !awakeningViolations(character, c).length));
   for (const b of BLOCKS) if (toggles && b in toggles) on[b] = !!toggles[b];
   const cls = character.class;
@@ -410,6 +415,12 @@ export function createBuildSpace(character, presetOrId, {
     const c = canon(c0);
     if (c.boardAllocation && c.boardAllocation.boardId !== runningBoardOf(character, { ...c, boardAllocation: undefined })?.id) delete c.boardAllocation;
     if (c.stoneAssignment && c.stoneAssignment.setKey !== stoneSetKey(c, realm)) delete c.stoneAssignment;
+    if (c.forgePieces) {
+      // pieces go with the set worn; reverting some of them can bring back a stat the others already stack
+      const pieces = c.forgePieces.setKey === stoneSetKey(c, realm) ? unstackForgePieces(character, c.forgePieces) : null;
+      if (pieces) c.forgePieces = pieces;
+      else delete c.forgePieces;
+    }
     const spec = specOf(c);
     if (c.talentAllocation) {
       const clean = sanitiseAllocation(c.talentAllocation, spec, talentCap);
@@ -552,6 +563,7 @@ export function createBuildSpace(character, presetOrId, {
     stones(c) {
       return stoneAssignmentNeighbours(character, c, realm).map(legalise);
     },
+    forge(c) { return forgePieceNeighbours(character, c, realm, forge).map(legalise); },
     // Compound: the switch plus its legality bundle; the inner ascent over the spec's picks is the driver's.
     spec(c) {
       const other = c.talentSet === 1 ? 0 : 1;
@@ -786,6 +798,7 @@ export function createBuildSpace(character, presetOrId, {
     toggles: on,
     relicBudget: medals,
     boardIchorBudget: ichor,
+    forgeLimit: forge,
     start: startCandidate(),
     blocks,
     key,
@@ -796,6 +809,8 @@ export function createBuildSpace(character, presetOrId, {
     describeArgs,
     powerFloor: floor,
     powerOf,
+    /** Gem and seal sockets of the candidate's gear set that a piece could still go into. */
+    emptyForgeSockets: (c) => emptyForgeSockets(character, canon(c), realm, forge),
     /** False only when a Combat Power floor is set and the candidate's Power is below it. */
     admissible: (c) => progressionAllowed(c) && (floor == null || powerOf(c) >= floor),
     /** Owned mounts the mount block never tries because another owned mount dominates them: [{id, by}]. */

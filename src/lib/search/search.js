@@ -154,7 +154,7 @@ export function prepare(request) {
   }
   const powerFloor = normalisePowerFloor(request.powerFloor);
   const space = createBuildSpace(character, preset, {
-    realm, mode, residual, toggles: togglesOf(request.space), powerFloor, relicBudget: request.relicBudget, boardIchorBudget: request.boardIchorBudget, dominance: dominanceContextOf(target, mode),
+    realm, mode, residual, toggles: togglesOf(request.space), powerFloor, relicBudget: request.relicBudget, boardIchorBudget: request.boardIchorBudget, forgeLimit: request.forgeLimit, dominance: dominanceContextOf(target, mode),
     // effort.dominance: false turns the stat-dominance filter off (benchmarks only, like batchDrop)
     pruneDominated: request.effort?.dominance !== false,
   });
@@ -168,6 +168,7 @@ export function prepare(request) {
     ...(powerFloor != null ? { powerFloor } : {}),
     relicBudget: space.relicBudget,
     boardIchorBudget: space.boardIchorBudget,
+    ...(space.toggles.forge ? { forgeLimit: space.forgeLimit } : {}),
     // the partner's build is an input of every fight: a changed partner is a different run
     ...(target.partner ? { partnerKey: target.partner.key } : {}),
     ...(override ? { residualKey: metricKey('residual', residual) } : {}),
@@ -590,6 +591,7 @@ export function enumerateJoint(space, base, enabled) {
   if (enabled.has('stones') && (space.domainSizes(base).stones ?? 1) > 1) return null;
   if (enabled.has('relicUpgrades') || enabled.has('relicPurchases')) return null;
   if (enabled.has('boardAllocation')) return null;
+  if (enabled.has('forge') && (space.domainSizes(base).forge ?? 1) > 1) return null;
   const ids = BLOCKS.filter((id) => enabled.has(id));
   const blockById = new Map(space.blocks.map((b) => [b.id, b]));
   const out = new Map([[space.key(base), base]]);
@@ -745,6 +747,7 @@ async function searchPhase(prep, run) {
   const talentsLocal = enabled.has('talents') && (sizes.talents ?? 1) > 1;
   const stonesLocal = enabled.has('stones') && (sizes.stones ?? 1) > 1;
   const relicsLocal = enabled.has('relicUpgrades') || enabled.has('relicPurchases') || enabled.has('boardAllocation');
+  const forgeLocal = enabled.has('forge') && (sizes.forge ?? 1) > 1;
 
   /** Canonical (inert changes reverted, A.5) arm of a candidate. */
   const canonArm = (a) => {
@@ -947,17 +950,42 @@ async function searchPhase(prep, run) {
     }
   }
 
+  const screenOf = (c) => {
+    try {
+      return objective.screen(space.fighterOf(c).stats);
+    } catch {
+      return -Infinity;
+    }
+  };
+
+  /** Every gem and seal socket filled, one stat at a time, by `pick` (a start only: the ascent races the rest). */
+  function forgeFill(cand, pick) {
+    let c = cand;
+    for (let left = space.emptyForgeSockets(c); left > 0;) {
+      const plus = blockById.get('forge').domain(c).filter((v) => space.emptyForgeSockets(v) < left);
+      if (!plus.length) return c;
+      c = pick(plus);
+      left = space.emptyForgeSockets(c);
+    }
+    return c;
+  }
+
+  const bestScreened = (list) => {
+    const scores = list.map(screenOf);
+    return list[scores.indexOf(Math.max(...scores))];
+  };
+
   function greedyStart() {
-    return talentFill(B.cand, (plus) => {
+    const from = forgeLocal ? forgeFill(B.cand, bestScreened) : B.cand;
+    return talentsLocal ? greedyTalents(from) : from;
+  }
+
+  function greedyTalents(from) {
+    return talentFill(from, (plus) => {
       let best = plus[0];
       let bestV = -Infinity;
       for (const v of plus) {
-        let s = -Infinity;
-        try {
-          s = objective.screen(space.fighterOf(v).stats);
-        } catch {
-          s = -Infinity;
-        }
+        const s = screenOf(v);
         if (s > bestV) {
           bestV = s;
           best = v;
@@ -976,6 +1004,10 @@ async function searchPhase(prep, run) {
         c = talentFill(c, (plus) => plus[Math.floor(rng() * plus.length)]);
         continue;
       }
+      if (id === 'forge') {
+        c = forgeFill(c, (plus) => plus[Math.floor(rng() * plus.length)]);
+        continue;
+      }
       const d = blockById.get(id).domain(c);
       const i = Math.floor(rng() * (d.length + 1));
       if (i < d.length) c = d[i];
@@ -988,7 +1020,7 @@ async function searchPhase(prep, run) {
     const starts = [B];
     if (enabled.has('spec')) for (const v of blockById.get('spec').domain(B.cand)) starts.push(await innerBest(v, SPEC_INNER));
     if (enabled.has('equipmentSet')) for (const v of blockById.get('equipmentSet').domain(B.cand)) starts.push(armOf(v));
-    if (talentsLocal) starts.push(armOf(greedyStart()));
+    if (talentsLocal || forgeLocal) starts.push(armOf(greedyStart()));
     for (const c of prep.warmStarts ?? []) starts.push(armOf(c));
     for (let k = 0; k < effort.randomStarts - (prep.warmStarts?.length ?? 0); k++) starts.push(armOf(randomStart(k)));
     const distinct = [];
@@ -1017,7 +1049,7 @@ async function searchPhase(prep, run) {
   }
 
   let out = null;
-  if (!talentsLocal && !stonesLocal && !relicsLocal && jointSize <= EXHAUSTIVE_MAX) {
+  if (!talentsLocal && !stonesLocal && !relicsLocal && !forgeLocal && jointSize <= EXHAUSTIVE_MAX) {
     const cands = enumerate();
     if (cands) out = await exhaustive(cands);
   }
@@ -1546,7 +1578,7 @@ export async function optimizeMore(request, hooks = {}) {
   const { character, result } = request ?? {};
   if (!result || result.schema !== RESULT_SCHEMA || result.status !== 'done') throw new Error('optimizeMore: needs a finished optimiser result');
   const r = result.request;
-  const prep = prepare({ character, partner: request.partner, presetId: r.presetId, realm: r.realm, target: r.target, objective: r.objective, space: r.space, powerFloor: r.powerFloor, relicBudget: r.relicBudget, boardIchorBudget: r.boardIchorBudget, effort: r.effort, seed: r.seed });
+  const prep = prepare({ character, partner: request.partner, presetId: r.presetId, realm: r.realm, target: r.target, objective: r.objective, space: r.space, powerFloor: r.powerFloor, relicBudget: r.relicBudget, boardIchorBudget: r.boardIchorBudget, forgeLimit: r.forgeLimit, effort: r.effort, seed: r.seed });
   if (prep.characterKey !== r.characterKey) throw new Error('optimizeMore: the character has changed since this run; run the optimiser again');
   if ((prep.target.partner?.key ?? null) !== (r.partnerKey ?? null)) throw new Error('optimizeMore: the Celestial partner has changed since this run; run the optimiser again');
   const targetN = Number.isInteger(request.targetN) && request.targetN >= 2 ? request.targetN : null;

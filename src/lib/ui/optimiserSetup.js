@@ -14,6 +14,7 @@ import { jobSignature } from '../jobs.svelte.js';
 import { crusadePowerRequirement } from '../game/pveContent.js';
 import { formatFlat } from '../format.js';
 import { normaliseRelicBudget } from '../search/relicProgression.js';
+import { normaliseForgeLimit } from '../search/forgePieces.js';
 import { normaliseIchorBudget } from '../search/boardAllocation.js';
 
 /** Keys a stored target/objective carries beyond the spec itself (the result's echo adds them). */
@@ -37,6 +38,7 @@ export const defaultSetup = (defaultEffort = 'standard') => ({
   powerFloor: null,
   relicBudget: normaliseRelicBudget(null),
   boardIchorBudget: null,
+  forgeLimit: normaliseForgeLimit(null),
   effort: EFFORT_LEVELS.includes(defaultEffort) ? defaultEffort : 'standard',
   timeLimit: null,
   seed: 1,
@@ -115,6 +117,7 @@ export function normaliseSetup(raw, character, defaultEffort = 'standard', chara
   out.powerFloor = normalisePowerFloor(r.powerFloor);
   out.relicBudget = normaliseRelicBudget(r.relicBudget);
   out.boardIchorBudget = normaliseIchorBudget(r.boardIchorBudget);
+  out.forgeLimit = normaliseForgeLimit(r.forgeLimit);
   if (EFFORT_LEVELS.includes(r.effort)) out.effort = r.effort;
   out.timeLimit = timeLimitOf(r.timeLimit);
   if (Number.isInteger(r.seed) && r.seed >= 1) out.seed = r.seed;
@@ -179,6 +182,7 @@ export function setupFromRun(run, character, defaultEffort = 'standard', charact
       powerFloor: run.powerFloor,
       relicBudget: run.relicBudget,
       boardIchorBudget: run.boardIchorBudget,
+      forgeLimit: run.forgeLimit,
       effort: EFFORT_LEVELS.includes(level) ? level : undefined,
       timeLimit: run.budget?.budgetMs ? run.budget.budgetMs / 1000 : null,
       seed: run.seed,
@@ -238,6 +242,7 @@ export function requestOf(setup, character, characters = []) {
     relicBudget: normaliseRelicBudget(setup.relicBudget),
     // blank: the Ichor the game says the character has earned, when a profile brought it (else each board's own spend)
     boardIchorBudget: normaliseIchorBudget(setup.boardIchorBudget) ?? normaliseIchorBudget(character?.transcendence?.ichorEarned),
+    ...(setup.space.forge ? { forgeLimit: normaliseForgeLimit(setup.forgeLimit) } : {}),
     ...(setup.powerFloor != null ? { powerFloor: setup.powerFloor } : {}),
     effort: timeLimitOf(setup.timeLimit) ? { level: setup.effort, budgetMs: setup.timeLimit * 1000 } : setup.effort,
     seed: setup.seed,

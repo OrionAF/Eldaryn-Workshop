@@ -273,7 +273,7 @@ export function pushStopText(push) {
 
 /** What each change dimension (effect.js `changesOf`) is called on screen. */
 export const DIMENSION_LABEL = Object.freeze({
-  stones: 'Stone assignment',
+  stones: 'Stone assignment', forge: 'Gems, seals and kits',
   relicUpgrades: 'Relic upgrades', relicPurchases: 'Relic purchases',
   boardAllocation: 'Board allocation', awakening: 'Awakening',
   equipmentSet: 'Gear set', spec: 'Talent set', talents: 'Talents', pet: 'Pet', mount: 'Mount', relics: 'Relics', sigils: 'Sigils',
@@ -444,7 +444,7 @@ export function effortPlan(level, objective, target) {
 
 /** The space toggles in the order of the four step groups (ia.md §3.3; keys are search/space.js BLOCKS). */
 export const SPACE_GROUPS = Object.freeze([
-  { id: 'gear', label: 'Gear', items: [['equipmentSet', 'Gear set'], ['stones', 'Re-slot owned stones']] },
+  { id: 'gear', label: 'Gear', items: [['equipmentSet', 'Gear set'], ['stones', 'Re-slot owned stones'], ['forge', 'Get gems, seals and kits']] },
   { id: 'talents', label: 'Talents', items: [['spec', 'Talent set'], ['talents', 'Talent points']] },
   { id: 'companions', label: 'Companions', items: [['pet', 'Pet'], ['mount', 'Mount'], ['minorGlyphs', 'Minor glyphs'], ['majorGlyphs', 'Major and mythic glyphs']] },
   { id: 'relics', label: 'Relics', items: [['relics', 'Owned relic selection'], ['relicUpgrades', 'Upgrade relics'], ['relicPurchases', 'Buy relics']] },
@@ -486,6 +486,7 @@ export function applyPlan(row, excluded = []) {
     if (g.scope !== 'character') return;
     if (g.changeIds.some((id) => id.startsWith('talents:'))) cand.talentAllocation = null;
     else if (g.changeIds.some((id) => id.startsWith('stones:'))) delete cand.stoneAssignment;
+    else if (g.changeIds.some((id) => id.startsWith('forge:'))) delete cand.forgePieces;
     else if (g.changeIds.some((id) => id.startsWith('board:'))) delete cand.boardAllocation;
     else if (g.changeIds.includes('awakening')) delete cand.awakening;
     else if (g.changeIds.some((id) => id.startsWith('relicLevel:'))) {
