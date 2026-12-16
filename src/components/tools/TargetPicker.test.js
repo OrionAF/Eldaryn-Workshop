@@ -2,6 +2,7 @@ import { it, expect, afterEach } from 'vitest';
 import { flushSync } from 'svelte';
 import TargetPicker from './TargetPicker.svelte';
 import { setup } from '../ui/testkit.js';
+import { noteOpponentViewed } from '../../lib/ui/lastOpponent.js';
 import sentinelProfile from '../../lib/__fixtures__/real/profile-sentinel-l85-oct15b.json';
 import warriorProfile from '../../lib/__fixtures__/real/profile-warrior-l73.json';
 import { normaliseCharacter } from '../../lib/model/index.js';
@@ -101,6 +102,15 @@ it('switching the fight moves an objective it cannot score to one it can', () =>
 it('Oblivion has no output cut switch: the cut always applies', () => {
   const { ui } = mountPicker({ target: { kind: 'oblivion', floor: 3 }, objective: { kind: 'win-rate' } }, { oblivionUnlocked: true });
   expect(ui.q('input[type="checkbox"]')).toBeNull();
+});
+
+it('choosing PVP preselects the opponent viewed last', () => {
+  noteOpponentViewed('me', 'o2');
+  const opponents = [{ id: 'o1', name: 'Tanky', class: 'WARRIOR' }, { id: 'o2', name: 'Glass', class: 'MAGE' }];
+  const { ui, state } = mountPicker({}, { opponents, character: { id: 'me', opponents } });
+  pick(ui, 'Fight', 'pvp');
+  expect(state.target).toEqual({ kind: 'pvp', opponentIds: ['o2'], seats: 'attacker' });
+  localStorage.clear();
 });
 
 it('the PVP branch picks opponents and a seat', () => {

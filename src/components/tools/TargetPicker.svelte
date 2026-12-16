@@ -22,6 +22,7 @@
   import { CELESTIAL_DIFFICULTIES, CELESTIAL_CONSTANTS } from '../../lib/game/celestial.js';
   import { celestialMaxHoldCount } from '../../lib/engine/pve/celestial.js';
   import { targetContext } from '../../lib/ui/optimiserSetup.js';
+  import { defaultOpponentIds } from '../../lib/ui/lastOpponent.js';
   import { PVE_CHAPTERS, PVE_HARD_CHAPTERS, PVE_PROGRESS_CONSTANTS, chapterLabel } from '../../lib/game/combatPve.js';
   import { RAIDS, clanCapForServer } from '../../lib/game/fortress.js';
   import { FORTRESS_BOSS_GROUPS, MAX_SHIELD_PERCENT } from '../../lib/engine/pve/fortressBoss.js';
@@ -68,7 +69,7 @@
     kind: 'celestial', difficulty: 'HARD', partner: null, tank: 'auto', starter: 'me', tactics: { focus: defaultCelestialTactics('HARD').focus },
   });
   const crusadeDefault = () => ({ kind: 'crusade', difficulty: 'NORMAL' });
-  const pvpDefault = () => ({ kind: 'pvp', opponentIds: opponents.slice(0, 1).map((o) => o.id), seats: 'attacker' });
+  const pvpDefault = () => ({ kind: 'pvp', opponentIds: defaultOpponentIds(character?.id, opponents), seats: 'attacker' });
   const SEAT_LABEL = { attacker: 'Attacker', defender: 'Defender', both: 'Both' };
 
   const kinds = $derived([...TARGET_KINDS.filter((k) => k !== 'oblivion' || oblivionUnlocked || target.kind === 'oblivion'), 'celestial', 'crusade', 'pvp']);
