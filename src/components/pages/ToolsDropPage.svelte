@@ -569,6 +569,7 @@
                         >Copy into drop</Button>
                       </div>
                       <span class="soft">{itemSummary(e.item)}</span>
+                      {#if e.item?.forge}<span class="soft" data-testid="forge-lost">Its temporary gem, seal and kits leave with it.</span>{/if}
                     </li>
                   {/each}
                 </ul>
@@ -635,6 +636,7 @@
                 <summary>How this works</summary>
                 <p>
                   Each comparison starts with a few fights and adds more until the item is clearly better or clearly worse, or until it reaches a limit and is reported as too close to call.
+                  A drop gets the Godstone and the permanent gem, seal and kits of its slot. The temporary ones leave with the item it replaces.
                   Every goal is checked on its own, and a preset's verdict weighs all its goals together.
                   Effort sets the smallest difference it tries to spot: {EFFORT.map(({ value: k }) => k).map((k) => `${+(DROP_PRECISION[k].rel * 100).toFixed(2)}%`).join(', ')} of DPS, clear time or reward, and {EFFORT.map(({ value: k }) => k).map((k) => +(DROP_PRECISION[k].prob * 100).toFixed(2)).join(', ')} points of a clear chance, survival or win rate (Quick, Standard, Thorough).
                   The limit is {EFFORT.map(({ value: k }) => k).map((k) => fmtCount(DROP_PRECISION[k].maxN)).join(', ')} fights per build and goal.

@@ -6,6 +6,7 @@ import { SLOT_ORDER } from '../../game/gear.js';
 import { disruptionEffectFor } from '../core/disruption.js';
 import { godstoneTotals } from '../core/godstones.js';
 import { resolveMythicGlyphProc } from '../core/mythicGlyph.js';
+import { calculateForgeBonuses } from '../sources/forge.js';
 
 // Accumulator names (acc.<name>) used by the field tables below. Each table row is
 // [accumulator, sourceField] or [accumulator, sourceField, divisor].
@@ -118,6 +119,8 @@ const SECONDARY_ACC = {
   MINION_PENETRATION: 'minionPenetration',
   OBLIVION_POWER: 'oblivionPower',
 };
+// Forge pieces do carry the PVP ratings (addSecondary, 3.0.4 L1331695).
+const FORGE_ACC = { ...SECONDARY_ACC, PVP_ATTACK: 'pvpAttack', PVP_DEFENSE: 'pvpDefense' };
 const CONDUIT_ACC = { FLAME: 'flame', EARTHEN: 'earthen', DARK: 'dark' };
 
 // formConfig.passiveEffects stat -> accumulator (L1216990-1217110). DR/block are gated separately.
@@ -251,6 +254,8 @@ export function calculateTotalStatsExact(
   addTable(acc, a7, UNUSED_A7);
   addTable(acc, fortress, FORTRESS);
   addTable(acc, mounts, MOUNT);
+  // 3a. gems, seals and kits of the worn items (3.0.4 L1333017)
+  for (const { type, value } of calculateForgeBonuses(equipment)) if (FORGE_ACC[type]) acc[FORGE_ACC[type]] += num(value);
 
   // 4. class / form rules (L1216903-1217133)
   const playerClass = ctx?.playerClass;

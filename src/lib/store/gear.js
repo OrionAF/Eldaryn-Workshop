@@ -3,6 +3,7 @@
 import { EQUIP_SET_KEYS, realmOfSet, normaliseItem, normaliseGodstones } from '../model/equipment.js';
 import { slotsForRealm, BASE_SLOTS, socketSlots } from '../game/gear.js';
 import { GODSTONE_SLOTS } from '../game/professions.js';
+import { normaliseSlotForge } from '../model/forge.js';
 
 export function createGearStore(ctx) {
   /**
@@ -36,6 +37,23 @@ export function createGearStore(ctx) {
   }
 
   /**
+   * The permanent Forge pieces {gem?, seal?, kits?} of a slot of a set; null takes them out. The temporary ones are the
+   * item's own (`item.forge`, setEquipmentItem). False when the set or slot does not exist.
+   */
+  function setSlotForge(setKey, slot, forge) {
+    if (!EQUIP_SET_KEYS.includes(setKey)) return false;
+    const slots = slotsForRealm(realmOfSet(setKey));
+    if (!slots.includes(slot)) return false;
+    return ctx.edit((c) => {
+      const equip = c.equipment[setKey];
+      const next = normaliseSlotForge({ ...equip.forge, [slot]: forge }, slots, c.class);
+      if (next) equip.forge = next;
+      else delete equip.forge;
+      return true;
+    });
+  }
+
+  /**
    * Socket a stone into a slot of a set (the Oblivion set sockets its three rift slots too). A stone may sit in set1 and set2 at once (stones.md
    * §4) but fills one slot per set, so it leaves any other slot of this set first. The stone must
    * come from the set's own pool (Oblivion set <- oblivion pool); returns false otherwise.
@@ -63,7 +81,7 @@ export function createGearStore(ctx) {
   /**
    * Copy every item and stone socket of one base set onto the other (set1 <-> set2). Items are
    * re-normalised so the copy shares nothing with the source. Both sets draw from the same stone
-   * pool, so the socketed ids stay valid. Godstones are fixed to their slot, so each set keeps its own. Returns false for Oblivion, unknown keys or the same key.
+   * pool, so the socketed ids stay valid. Godstones and permanent Forge pieces are fixed to their slot, so each set keeps its own. Returns false for Oblivion, unknown keys or the same key.
    */
   function copyEquipmentSet(fromKey, toKey) {
     const base = ['set1', 'set2'];
@@ -79,5 +97,5 @@ export function createGearStore(ctx) {
     });
   }
 
-  return { setEquipmentItem, clearEquipmentItem, setGodstone, socketStone, unsocketStone, copyEquipmentSet };
+  return { setEquipmentItem, clearEquipmentItem, setGodstone, setSlotForge, socketStone, unsocketStone, copyEquipmentSet };
 }

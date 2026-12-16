@@ -28,6 +28,7 @@ import { SKILL_IDS } from '../game/skills.js';
 import { fortressById } from '../game/fortress.js';
 import { sigilBySpecies } from '../game/sigils.js';
 import { MAX_PRESETS } from './presets.js';
+import { forgeOfState } from './forge.js';
 
 const IMPORT_SUFFIX = ' (imported)';
 const DEFAULT_CONDITION = 'ON_COOLDOWN';
@@ -67,6 +68,7 @@ export function mapItem(raw) {
     primaryStats: { attack: num(raw.primaryStats?.attack) ?? 0, hp: num(raw.primaryStats?.hp) ?? 0 },
     secondaryStats: arr(raw.secondaryStats).filter(isObj).map((s) => ({ type: s.type, value: s.value })),
     conduit: isObj(raw.conduit) ? { type: raw.conduit.type, value: raw.conduit.value } : null,
+    ...(isObj(raw.forge) ? { forge: forgeOfState(raw.forge) } : {}),
   };
 }
 
@@ -84,11 +86,23 @@ function mapGodstones(items, blocks) {
   return out;
 }
 
+/** The permanent Forge pieces of a set's slots; a permanent socket, even an empty one, is used instead of the item's (forge.md §2). */
+function mapSlotForge(outItems, blocks) {
+  const out = {};
+  for (const [slot, block] of Object.entries(isObj(blocks) ? blocks : {})) {
+    if (!isObj(block)) continue;
+    out[slot] = forgeOfState(block);
+    if (isObj(block.socket) && outItems[slot]?.forge) delete outItems[slot].forge.gem;
+  }
+  return out;
+}
+
 function mapEquip(items, sockets, slots, blocks) {
   const out = { items: {}, enchantSlots: {} };
   for (const slot of slots) out.items[slot] = mapItem(items?.[slot]);
   for (const slot of slots) out.enchantSlots[slot] = str(sockets?.[slot]);
   out.godstones = mapGodstones(items, blocks);
+  out.forge = mapSlotForge(out.items, blocks);
   return out;
 }
 

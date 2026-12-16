@@ -15,11 +15,12 @@
 // pipeline is exact, so the character is cloned with the item swapped and recomputed (tier 1).
 import { buildFighter } from '../build/fighter.js';
 import { computePresetStats } from '../build/stats.js';
-import { equipSetKey, itemsWithGodstones } from '../build/presetInputs.js';
+import { equipSetKey, wornItems } from '../build/presetInputs.js';
 import { anchoredDeltaDetailed } from '../engine/pipeline/anchoredDelta.js';
 import { sheetKeyMeta, toDisplay } from '../engine/pipeline/sheet.js';
 import { holm } from '../engine/metrics.js';
 import { withGodstonesOf } from '../engine/core/godstones.js';
+import { forgePieceStats } from '../engine/sources/forge.js';
 import { statByEnum } from '../game/stats.js';
 import { resolveTarget, makeObjective, enemyDealsDamage, meetsTarget } from '../search/objectives.js';
 import { lookSchedule } from '../engine/stats/index.js';
@@ -39,11 +40,10 @@ const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 /** Display label of a ComputedStats key. */
 export const statKeyLabel = (key) => sheetKeyMeta(key)?.label ?? key;
 
+const totalKeyOf = (type) => EXTRA_KEYS[type] ?? statByEnum(type)?.computedKey ?? null;
+
 /** The ComputedStats key an item secondary feeds, or null when it feeds nothing. */
-export function secondaryKey(type) {
-  if (INERT.has(type)) return null;
-  return EXTRA_KEYS[type] ?? statByEnum(type)?.computedKey ?? null;
-}
+export const secondaryKey = (type) => (INERT.has(type) ? null : totalKeyOf(type));
 
 function addItem(acc, item, sign) {
   if (!item) return;
@@ -56,6 +56,8 @@ function addItem(acc, item, sign) {
     const key = secondaryKey(s.type);
     if (key) bump(key, num(s.value));
   }
+  // a gem's or seal's PVP ratings do count (totals.js FORGE_ACC)
+  for (const s of forgePieceStats(item.upgrades, item)) bump(totalKeyOf(s.type), s.value);
   if (item.conduit && CONDUIT_KEY[item.conduit.type]) bump(CONDUIT_KEY[item.conduit.type], num(item.conduit.value));
 }
 
@@ -131,26 +133,29 @@ export function withItem(character, setKey, slot, item) {
 
 /** A clone of `character` whose set `setKey` has every change `{slot, item}` written (everything else shared). */
 export function withItems(character, setKey, changes) {
-  const set = character.equipment[setKey];
-  const items = { ...set.items };
+  return { ...character, equipment: { ...character.equipment, [setKey]: withChanges(character.equipment[setKey], changes) } };
+}
+
+/** One set with the changes written: the slots keep their Godstone and permanent Forge pieces. */
+function withChanges(equip, changes) {
+  const items = { ...equip?.items };
   for (const c of changes) items[c.slot] = c.item;
-  return { ...character, equipment: { ...character.equipment, [setKey]: { ...set, items } } };
+  return { ...equip, items };
 }
 
 /**
- * itemRawDelta over several slots: the set wearing the changes `to` minus the set wearing `from` (each a list of
- * `{slot, item}`; a slot a list leaves out holds what `setItems` has). One change against no `from` is
- * itemRawDelta of that slot.
+ * itemRawDelta over several slots of a set: wearing the changes `to` minus wearing `from` (each a list of
+ * `{slot, item}`; a slot a list leaves out holds what the set has). The items count with their Forge pieces: a
+ * replaced item takes its temporary ones along, and the slot's permanent ones work on the new item.
  * @returns {Object<string, number>} zero entries are left out
  */
-export function changesRawDelta(setItems, to, from = []) {
-  const a = new Map(from.map((c) => [c.slot, c.item]));
-  const b = new Map(to.map((c) => [c.slot, c.item]));
+export function changesRawDelta(equip, to, from = []) {
+  const a = wornItems(withChanges(equip, from));
+  const b = wornItems(withChanges(equip, to));
   const acc = {};
-  for (const slot of new Set([...a.keys(), ...b.keys()])) {
-    const cur = setItems?.[slot] ?? null;
-    addItem(acc, b.has(slot) ? b.get(slot) : cur, 1);
-    addItem(acc, a.has(slot) ? a.get(slot) : cur, -1);
+  for (const slot of new Set([...from, ...to].map((c) => c.slot))) {
+    addItem(acc, b[slot], 1);
+    addItem(acc, a[slot], -1);
   }
   for (const k of Object.keys(acc)) if (Math.abs(acc[k]) < 1e-9) delete acc[k];
   return acc;
@@ -210,8 +215,8 @@ export function swapBuilder(character, { realm = 'base', presetIds = null, sets 
     const method = res.source === 'sheet' ? 'anchored' : 'recomputed';
     if (!changes.length) return { fighter, method, approx: false, errors: {} };
     if (method === 'anchored') {
-      const a = anchoredDeltaDetailed(fighter.stats, changesRawDelta(character.equipment?.[p.setKey]?.items, changes), { ...res.ctx, exact: res.exact });
-      const items = itemsWithGodstones(withItems(character, p.setKey, changes).equipment[p.setKey]);
+      const a = anchoredDeltaDetailed(fighter.stats, changesRawDelta(character.equipment?.[p.setKey], changes), { ...res.ctx, exact: res.exact });
+      const items = wornItems(withChanges(character.equipment[p.setKey], changes));
       return { fighter: { ...fighter, stats: withGodstonesOf(a.stats, items) }, method, approx: a.approx, errors: a.errors };
     }
     return { fighter: buildFighter(withItems(character, p.setKey, changes), p.presetId, { realm }), method, approx: false, errors: {} };
@@ -238,7 +243,7 @@ export function swapBuilder(character, { realm = 'base', presetIds = null, sets 
       errors: a.errors,
       sheetStatus: res.sheetStatus,
       warnings: res.warnings,
-      rawDelta: changesRawDelta(character.equipment?.[p.setKey]?.items, to, from),
+      rawDelta: changesRawDelta(character.equipment?.[p.setKey], to, from),
       before: b.fighter,
       after: a.fighter,
       statsBefore: b.fighter.stats,

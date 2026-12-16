@@ -25,6 +25,15 @@
  * @property {SecondaryStat[]} secondaryStats
  * @property {{type: 'FLAME'|'EARTHEN'|'DARK', value: number}|null} [conduit]
  * @property {{effect: string, rarity: string}} [godstone]  the Godstone of the Weapon or Offhand slot it is worn in (Game/forge.md §6)
+ * @property {ForgePieces} [upgrades]  the gem, seal and kits that work on it (engine/sources/forge.js)
+ */
+
+/**
+ * Gem, seal and enhancement kits of one item or slot (model/forge.js); keys are absent when empty.
+ * @typedef {Object} ForgePieces
+ * @property {{rarity: string, stats: string[]}} [gem]
+ * @property {{rarity: string, stat: string}} [seal]
+ * @property {{p0?: string, p1?: string, p2?: string}} [kits]  kit rarity per secondary
  */
 
 /**

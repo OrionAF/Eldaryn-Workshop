@@ -18,6 +18,8 @@
   import { rosterStore } from '../../lib/rosterStore.svelte.js';
   import { EQUIP_SETS, otherGodstoneEffect } from '../../lib/model/equipment.js';
   import { dropAscension } from '../../lib/model/drop.js';
+  import { forgeStackExcess } from '../../lib/model/forge.js';
+  import { FORGE_STAT_STACK_LIMIT } from '../../lib/game/forge.js';
   import { slotsForRealm, socketSlots } from '../../lib/game/gear.js';
   import { STONE_TYPES } from '../../lib/game/stones.js';
   import Tabs from '../ui/Tabs.svelte';
@@ -118,6 +120,8 @@
   const slotList = $derived(slotsForRealm(realm));
   const scores = $derived(Object.fromEntries(slotList.map((s) => [s, gearScore(equip?.items[s], basis?.weights ?? null, realm)])));
   const grades = $derived(Object.fromEntries(slotList.map((s) => [s, scores[s]?.grade ?? null])));
+  /** Stats more gems and seals of this set carry than the game allows. */
+  const excess = $derived(forgeStackExcess(equip));
   const slotIndex = $derived(slotList.indexOf(slot));
   /** Moves the selection by `delta` slots, wrapping at both ends. */
   function stepSlot(delta) {
@@ -265,8 +269,15 @@
             godstone={equip.godstones?.[slot] ?? null}
             godstoneTaken={otherGodstoneEffect(equip, slot)}
             ongodstone={(g) => rosterStore.setGodstone(setKey, slot, g)}
+            slotForge={equip.forge?.[slot] ?? null}
+            onslotforge={(f) => rosterStore.setSlotForge(setKey, slot, f)}
             onchange={(item) => rosterStore.setEquipmentItem(setKey, slot, item)}
           />
+          {#if excess.length}
+            <p class="excess" role="status" data-testid="forge-excess">
+              The game allows {FORGE_STAT_STACK_LIMIT} gems and seals with the same stat in a gear set. {setMeta.label} has {excess.map((e) => `${e.count} with ${statLabel(e.stat)}`).join(', ')}.
+            </p>
+          {/if}
         </div>
         {#snippet footer()}
           <div class="socket-foot">
@@ -389,6 +400,7 @@
   .score-for p { margin: 0; }
   .step { display: inline-flex; align-items: center; gap: var(--sp-2); }
   .step-count { font-size: var(--fs-12); color: var(--text-muted); }
+  .excess { margin: var(--sp-3) 0 0; font-size: var(--fs-12); color: var(--status-warn); }
   .socket-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
   .socket-line { font-size: var(--fs-13); color: var(--text-soft); display: inline-flex; flex-wrap: wrap; gap: var(--sp-2); align-items: baseline; }
   .stat { color: var(--text-muted); font-size: var(--fs-12); }
