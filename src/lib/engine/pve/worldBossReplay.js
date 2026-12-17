@@ -289,10 +289,14 @@ export function simulateWorldBoss(attacker, affinity, rng) {
 const PLAYER_SWING = new Set(['attacker_hit', 'attacker_crit', 'defender_block', 'defender_miss']);
 // a boss swing: a hit, an avoid, a swing lost to control, or the minion taking it
 const BOSS_SWING = new Set(['defender_hit', 'attacker_dead', 'attacker_block', 'attacker_miss', 'defender_blind',
-  'defender_paralyze', 'defender_fear', 'minion_damaged']);
+  'defender_paralyze', 'defender_fear', 'attacker_blind', 'attacker_paralyzed', 'minion_damaged']);
 const BOSS_HIT = new Set(['defender_hit', 'attacker_dead']);
-// boss swings whose loss rebounds under Rising Wrath (worldBossHooks CONTROLLED_LOST_SWINGS)
-const LOST_SWING = new Set(['attacker_block', 'attacker_miss', 'defender_blind', 'defender_paralyze', 'defender_fear']);
+// boss swings whose loss rebounds under Rising Wrath (worldBossHooks CONTROLLED_LOST_SWINGS). The server names
+// a blinded or stunned boss swing `attacker_blind` / `attacker_paralyzed`, the app's fight `defender_*`.
+const AVOIDED_SWING = new Set(['attacker_block', 'attacker_miss']);
+const LOST_SWING = new Set([...AVOIDED_SWING, 'defender_blind', 'defender_paralyze', 'defender_fear', 'attacker_blind', 'attacker_paralyzed']);
+// a debuff that changes the boss's swing clock or its hit (a plain bleed or poison does not)
+const CHANGES_BOSS = /attackSpeedReduction|attackReduction/i;
 const SPELL_SCHEDULE = new Set(['attacker_spell_cast', 'attacker_spell_buff_start', 'attacker_spell_end']);
 // rows that take their damage off the boss in the engine (defender_miss is a penetration hit too)
 const BOSS_DAMAGE = new Set([...WORLD_BOSS_DAMAGE_TYPES, 'defender_miss']);
@@ -429,6 +433,10 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
     i = j;
   }
 
+  // does a debuff in the log change the boss? One that is not a plain debuff of the given sheet may
+  const plainDebuffs = new Set((model?.spells ?? []).filter((s) => s.spell?.debuff && !CHANGES_BOSS.test(JSON.stringify(s.spell))).map((s) => s.species));
+  const debuffed = rows.some((e) => (DEBUFF_PASS.test(e.type) || e.type === 'attacker_spell_debuff_applied') && !plainDebuffs.has(e.spell?.species));
+
   // ---- terminal: duration, death and the damage the client adds up ----
   run('terminal', (c) => {
     if (!last) return c.bad('empty combatLog');
@@ -500,7 +508,7 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
       return;
     }
     if (!model) return c.skip(needSheet);
-    if (rows.some((e) => DEBUFF_PASS.test(e.type) || e.type === 'attacker_spell_debuff_applied')) return c.skip('a debuff on the boss may slow its swing clock');
+    if (debuffed) return c.skip('a debuff on the boss may slow its swing clock');
     schedule(c, (r) => swingTimes(r, BOSS_SWING), 'the boss swing clock');
     c.note(`${MODEL} (the Enraged interval and ramp, §16)`);
   });
@@ -524,7 +532,6 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
       : [0],
   };
   const playerSizesFixed = model && !model.stacks && !buffs(model.spells, ['ATTACK_PERCENT', 'CRIT_DAMAGE', 'PENETRATION']);
-  const debuffed = rows.some((e) => e.type === 'attacker_spell_debuff_applied');
   const bossSizesFixed = model && !model.stacks && !debuffed && !buffs(model.spells, ['DAMAGE_REDUCTION']);
   const bossAttackAt = (ts) => model.hooks?.enemyAt?.(ts)?.attack ?? 0;
   const playerWant = (e) => {
@@ -662,14 +669,17 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
       const pct = aff.avoidedReboundPct ?? 0;
       const sizes = model && !model.stacks && !debuffed;
       for (const [ts, idx] of byTs) {
-        const lost = idx.filter((i) => LOST_SWING.has(rows[i].type) && (aff.controlledSwingsRebound || rows[i].type === 'attacker_block' || rows[i].type === 'attacker_miss'));
+        const lost = idx.filter((i) => LOST_SWING.has(rows[i].type) && (aff.controlledSwingsRebound || AVOIDED_SWING.has(rows[i].type)));
         if (!lost.length || pct <= 0) continue;
         const th = idx.find((i) => rows[i].type === 'thorns_reflect');
         if (th === undefined) { c.bad(`a lost boss swing (${rows[lost[0]].type}) has no rebound row`, { index: lost[0], timestamp: ts }); continue; }
         if (!sizes) { c.ok(); continue; }
-        const want = lost.length * Math.round((bossAttackAt(ts) * pct) / 100);
-        if (rows[th].damage === want) c.ok();
-        else c.bad(`the rebound is not ${pct} % of the boss hit (uncut by wrath)`, { index: th, timestamp: ts, expected: want, actual: rows[th].damage });
+        // a blocked or dodged hit was rolled like any boss hit; one lost to control was not (§16.5)
+        const full = model.hooks.reboundFor({ type: 'attacker_miss' }, model.hooks.enemyAt(ts));
+        const rolled = lost.filter((i) => AVOIDED_SWING.has(rows[i].type)).length * full * BOSS_HIT_SPREAD;
+        const want = lost.length * full;
+        if (Math.abs(rows[th].damage - want) <= Math.ceil(rolled)) c.ok();
+        else c.bad(`the rebound is not ${pct} % of the boss hit (uncut by wrath)`, { index: th, timestamp: ts, expected: rolled ? `${Math.floor(want - rolled)} to ${Math.ceil(want + rolled)}` : want, actual: rows[th].damage });
       }
       c.note(`the rebound and its size are ${MODEL}`);
       if (model && !sizes) c.note('a stack sigil or a debuff changes the rebound: only its presence is compared');

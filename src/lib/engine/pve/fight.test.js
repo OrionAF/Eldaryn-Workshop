@@ -539,8 +539,8 @@ describe('world boss hooks (combat-pve.md §16)', () => {
   const enraged = worldBossMob('ENRAGED').affinity;
   it('base hit is 18 % of the max HP at speed 1; the ramp starts at the frenzy', () => {
     const h = worldBossHooks(enraged, 10000);
-    expect(h.enemyAt(0)).toEqual({ attack: 1800, attackSpeed: 1 });
-    expect(h.enemyAt(20000)).toEqual({ attack: 1800, attackSpeed: 1 });
+    expect(h.enemyAt(0)).toMatchObject({ attack: 1800, attackSpeed: 1 });
+    expect(h.enemyAt(20000)).toMatchObject({ attack: 1800, attackSpeed: 1 });
     // 10 s into the frenzy: damage x (1 + 0.03 * 10) = 2340, speed 1 + 0.08 * 10 = 1.8
     const t30 = h.enemyAt(30000);
     expect(t30.attack).toBe(2340);
@@ -553,6 +553,8 @@ describe('world boss hooks (combat-pve.md §16)', () => {
       expect(h.reboundFor({ type }, { attack: 1800 })).toBe(1080);
     }
     expect(h.reboundFor({ type: 'defender_hit' }, { attack: 1800 })).toBe(0);
+    // the frenzy growth counts twice: 10 s in, 1800 * 1.3 * 1.3 * 60 %
+    expect(h.reboundFor({ type: 'defender_paralyze' }, h.enemyAt(30000))).toBe(1825);
     // without controlledSwingsRebound only blocks and dodges rebound
     const plain = worldBossHooks({ ...enraged, controlledSwingsRebound: false }, 10000);
     expect(plain.reboundFor({ type: 'defender_paralyze' }, { attack: 1800 })).toBe(0);

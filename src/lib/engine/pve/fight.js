@@ -846,7 +846,12 @@ export function simulateFight(player, enemy, ctx, rng) {
     if (debuffs.length > 0) {
       const slowed = slowedAttackSpeed(enemyNow.attackSpeed, debuffs);
       const attack = weakenedAttack(enemyNow.attack, debuffs);
-      if (slowed !== enemyNow.attackSpeed || attack !== enemyNow.attack) enemyNow = { ...enemyNow, attackSpeed: slowed, attack };
+      if (slowed !== enemyNow.attackSpeed || attack !== enemyNow.attack) {
+        const was = enemyNow;
+        enemyNow = { ...was, attackSpeed: slowed, attack };
+        // a weakened boss has a weaker hit to deal back (no log of one yet)
+        if (was.reboundAttack > 0 && was.attack > 0) enemyNow.reboundAttack = was.reboundAttack * (attack / was.attack);
+      }
     }
 
     if (mythic !== null) view = foldMythicIntoAttacker(view, mythic, mythicState, defiance); // 3.0.2
@@ -1148,7 +1153,9 @@ const CONTROLLED_LOST_SWINGS = new Set([...AVOIDED_SWINGS, 'defender_blind', 'de
  *    of the base hit per second) and its attack speed by `attackSpeedRampPerSec`, up to `maxAttackSpeed`;
  *  - `avoidedReboundPct` % of every hit the player blocks or dodges is dealt back (the would-be hit,
  *    before the player's DR); with `controlledSwingsRebound` (2.8.2 Rising Wrath) also every swing lost
- *    to blind, paralyze/stun or fear. The rebound lands in full: the wrath cut does not touch it;
+ *    to blind, paralyze/stun or fear. The rebound lands in full: the wrath cut does not touch it. The
+ *    frenzy's damage growth counts twice in it and nothing is rounded before the end (`reboundAttack`;
+ *    server logs of 2026-12-17, combat-pve.md §16.5);
  *  - with `wrathStartMs` > 0 (2.8.2), later than that after the opening summon window the player's
  *    direct damage (swings, spells, DoT ticks, minion) lands `wrathDirectDamagePct` % (the `wrath` ctx);
  *  - `penetrationPiercesSpellResist` needs no extra rule: Penetration already pierces a Block roll in
@@ -1173,12 +1180,12 @@ export function worldBossHooks(affinity, playerMaxHp) {
       affinity.maxAttackSpeed > 0 ? affinity.maxAttackSpeed : Infinity,
       affinity.baseAttackSpeed + (affinity.attackSpeedRampPerSec ?? 0) * frenzy,
     );
-    return { attack: Math.round(base * dmgMult), attackSpeed: speed };
+    return { attack: Math.round(base * dmgMult), attackSpeed: speed, reboundAttack: base * dmgMult * dmgMult };
   };
   const pct = affinity.avoidedReboundPct ?? 0;
   const lost = affinity.controlledSwingsRebound ? CONTROLLED_LOST_SWINGS : AVOIDED_SWINGS;
   const reboundFor = pct > 0
-    ? (ev, enemy) => (lost.has(ev.type) ? Math.round((enemy.attack * pct) / 100) : 0)
+    ? (ev, enemy) => (lost.has(ev.type) ? Math.round(((enemy.reboundAttack ?? enemy.attack) * pct) / 100) : 0)
     : null;
   return { enemyAt, reboundFor, wrath };
 }

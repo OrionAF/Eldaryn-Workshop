@@ -5,6 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import fight from './world-boss-fortified-mystic.json';
 import enraged from './world-boss-enraged-mystic-l95.json';
+import rebounds from './world-boss-enraged-sentinel-l43.json';
 import { decodeWorldBossLog, worldBossReplayCheck, worldBossDamageOf, simulateWorldBoss } from '../../engine/pve/worldBossReplay.js';
 import { worldBossHooks } from '../../engine/pve/fight.js';
 import { worldBossMob } from '../../engine/pve/enemies.js';
@@ -139,5 +140,44 @@ describe('real World Boss fight (Rising Wrath, Mystic Mage L95)', () => {
     expect(Math.max(...share)).toBeLessThanOrEqual(1.15);
     // the spread is real: a single fixed size would not cover it
     expect(Math.max(...share) - Math.min(...share)).toBeGreaterThan(0.25);
+  });
+});
+
+// The user's Sentinel against Rising Wrath: dodges, blinds and stuns that deal the hit back (combat-pve.md §16.5)
+describe('real World Boss fight (Rising Wrath, Sentinel L43)', () => {
+  const log = rebounds.response;
+  const own = decodeWorldBossLog(log.combatLog);
+  const run = (response) => worldBossReplayCheck(response, { attacker: rebounds.fighter, affinity: 'ENRAGED' });
+  const tampered = (edit) => {
+    const copy = structuredClone(own);
+    edit(copy);
+    return { ...log, combatLog: copy };
+  };
+  const reboundAt = (r, ts) => r.find((e) => e.timestamp === ts && e.type === 'thorns_reflect');
+
+  it('every rule runs and none fails', () => {
+    const report = run(log);
+    expect(report.mismatches).toEqual([]);
+    expect(report.rules.filter((r) => r.status !== 'pass')).toEqual([]);
+    const thrown = own.filter((e) => e.type === 'thorns_reflect');
+    expect(thrown).toHaveLength(14);
+    // all 14, the death and the Dormant block rule
+    expect(rule(report, 'affinity').checked).toBe(16);
+  });
+
+  it('a stunned or blinded swing deals back 60 %, with the frenzy growth counted twice', () => {
+    const base = rebounds.fighter.stats.totalHp * 0.18 * 0.6;
+    for (const ts of [1000, 14000, 24200, 25600, 26300, 26900, 27500, 31500]) {
+      const ramp = 1 + (0.03 * Math.max(0, ts - 20000)) / 1000;
+      expect(reboundAt(own, ts).damage, String(ts)).toBe(Math.round(base * ramp * ramp));
+    }
+  });
+
+  it('a stunned swing\'s rebound is exact, a dodged one is held to the roll, and a missing one fails', () => {
+    const affinityOf = (edit) => rule(run(tampered(edit)), 'affinity').status;
+    expect(affinityOf((r) => { reboundAt(r, 25600).damage += 1; })).toBe('fail');
+    expect(affinityOf((r) => { reboundAt(r, 29900).damage += 1; })).toBe('pass');
+    expect(affinityOf((r) => { reboundAt(r, 29900).damage *= 1.2; })).toBe('fail');
+    expect(affinityOf((r) => { r.splice(r.indexOf(reboundAt(r, 26900)), 1); })).toBe('fail');
   });
 });

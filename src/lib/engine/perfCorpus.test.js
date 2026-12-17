@@ -113,6 +113,7 @@ function corpus(c, opponent) {
 // With the old awakening.json every hash still matched.
 // 2026-12-17 World Boss log (combat-pve.md §16.4): three ENRAGED entries re-recorded. Spell and debuff rows now
 // carry the damage wrath left (log hashes), and wrath starts after 30 000 ms, not at it (Marksmanship's outcomes).
+// Same day, §16.5: ENRAGED entries with a rebound after 20 s re-recorded, the frenzy growth counts twice in it.
 const EXPECTED = {
   'WARRIOR_DPS': {
     dummy: ['218b107f', 'f6cca40d'],
@@ -122,7 +123,7 @@ const EXPECTED = {
     raid: ['b5133f28', '650b9ff9'],
     oblivion: ['4c00a19c', 'b6496c10'],
     'oblivion-cut': ['0be13de4', 'da55c70c'],
-    worldBoss: ['8f7418f8', '8e229580'],
+    worldBoss: ['4b5353c0', 'd696d50e'],
     'pvp-attacker': ['f0fcb426', '5a3e8bce'],
     'pvp-defender': ['08ac993e', 'da03443a'],
   },
@@ -134,7 +135,7 @@ const EXPECTED = {
     raid: ['12d92ba1', 'd603bd2c'],
     oblivion: ['aa94783d', 'e4db0736'],
     'oblivion-cut': ['9ed1fb34', '8b7889e4'],
-    worldBoss: ['e61af9e0', 'd67af220'],
+    worldBoss: ['51cd6b09', '64c0a445'],
     'pvp-attacker': ['74485120', 'b37dc2e6'],
     'pvp-defender': ['87f3e23f', '72749b94'],
   },
@@ -146,7 +147,7 @@ const EXPECTED = {
     raid: ['54e1a593', 'd5c88f38'],
     oblivion: ['790d9411', '1ab92dbf'],
     'oblivion-cut': ['6c072578', '0e268f82'],
-    worldBoss: ['c6621b65', '1b36fe8f'],
+    worldBoss: ['7c84a658', '50ba24d4'],
     'pvp-attacker': ['42599506', '6c5dc0bd'],
     'pvp-defender': ['f2006247', '7ad925fc'],
   },
@@ -158,7 +159,7 @@ const EXPECTED = {
     raid: ['563673e0', 'ad3d72ed'],
     oblivion: ['806c4ffb', '1ab1fb09'],
     'oblivion-cut': ['9201f2bc', 'c1707ace'],
-    worldBoss: ['c5d4ae4c', 'e332a677'],
+    worldBoss: ['aab970a5', 'f954972a'],
     'pvp-attacker': ['c024d8d4', 'f17d38d8'],
     'pvp-defender': ['ca485f19', '541f4817'],
   },
@@ -182,7 +183,7 @@ const EXPECTED = {
     raid: ['42f32dc8', 'dd0342dc'],
     oblivion: ['a54310ce', '24fedfdb'],
     'oblivion-cut': ['8c0053e3', '14efeda0'],
-    worldBoss: ['f667e604', '45490c92'],
+    worldBoss: ['92392197', 'f92613ac'],
     'pvp-attacker': ['8726cd1c', '49db668a'],
     'pvp-defender': ['a0424eb2', '623cae84'],
   },
@@ -242,7 +243,7 @@ const EXPECTED = {
     raid: ['593aa800', '7945e8fd'],
     oblivion: ['8fbc5ac3', '840edcf5'],
     'oblivion-cut': ['db1a59cf', '66cd1a8c'],
-    worldBoss: ['ab9407f5', '2d2a81b4'],
+    worldBoss: ['2b2fe184', 'bb731e61'],
     'pvp-attacker': ['139dd2af', '0b55370a'],
     'pvp-defender': ['9ad054b3', '3fff554c'],
   },
