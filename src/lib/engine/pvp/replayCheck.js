@@ -24,8 +24,9 @@ import { openingSummonWindowMs } from '../core/minions.js';
 import { getBuffedMaxHp } from '../core/buffs.js';
 import { getEquippedStackDef, STACK_KINDS } from '../core/stacks.js';
 import { rollGodstoneMitigate } from '../core/godstones.js';
-import { advanceMythicMomentum, mythicAttack, mythicMomentumCritBonus } from '../core/mythicGlyph.js';
-import { godstoneEffect } from '../../game/professions.js';
+import { advanceMythicMomentum, foldMythicIntoAttacker, mythicAttack, mythicDefiance, mythicMomentumCritBonus } from '../core/mythicGlyph.js';
+import { ceilingFor } from '../core/caps.js';
+import { godstoneEffect, mythicGlyphProperty } from '../../game/professions.js';
 
 /** @typedef {import('./events.js').DuelEvent} DuelEvent */
 /**
@@ -70,16 +71,41 @@ const SWING_BY_TARGET = ['miss', 'block', 'minion_damaged'];
 const damageMultAt = (balance, elapsedMs) =>
   pvpDamageRampMult(balance.damageRamp, elapsedMs) * pvpLateFightDamageMult(balance.lateFightDamage, elapsedMs);
 
-/** Swing times of a side with a constant interval: one timer step per tick from `base` to `end`. */
-function modelSwingTimes(interval, base, end) {
+/**
+ * Swing times of a side: one timer step per tick from `base` to `end`. `intervalAt(t)` is the interval at that
+ * tick; no swing is due at `cutAt`, the tick a spell ended the fight before its swings.
+ */
+function modelSwingTimes(intervalAt, base, end, cutAt = null) {
   const out = [];
-  if (!(interval > 0) || !Number.isFinite(interval)) return out;
   let timer = 0;
-  for (let t = base + TICK; t <= end; t += TICK) {
+  for (let t = base + TICK; t <= end && t !== cutAt; t += TICK) {
     timer += TICK;
+    const interval = intervalAt(t);
     if (timer >= interval) { timer -= interval; out.push(t); }
   }
   return out;
+}
+
+const intervalOf = (attackSpeed) => Math.round(1000 / attackSpeed);
+
+// Whether the swing times of a side without a sheet are those of one attack speed under Defiance: a shorter
+// interval while its HP is low. The first swing bounds the plain interval; rounding leaves the short one open by
+// a millisecond or so.
+function fitsDefiance(actual, hp, maxHp, model) {
+  const { value, param } = mythicGlyphProperty('defiance');
+  const low = (t) => hp.get(t) > 0 && (hp.get(t) / maxHp) * 100 < param;
+  const fastest = intervalOf(ceilingFor('ATTACK_SPEED')); // the ceiling never slows a side that is already past it
+  const first = actual[0] - (hp.keys().next().value - TICK);
+  return Object.values(value).some((pct) => {
+    const boost = 1 + pct / 100;
+    for (let plain = Math.max(1, first - TICK + 1); plain <= Math.ceil(first * boost) + 1; plain++) {
+      for (let k = Math.round((plain - 0.5) / boost); k <= Math.round((plain + 0.5) / boost); k++) {
+        const short = Math.min(plain, Math.max(k, fastest));
+        if (sameList(actual, model((t) => (low(t) ? short : plain)))) return true;
+      }
+    }
+    return false;
+  });
 }
 
 // An attack-speed or regen buff among a side's own spells changes its swing clock or its pulses.
@@ -317,19 +343,58 @@ export function replayCheck(response, fighters = {}) {
     else c.ok();
     const sides = SIDES.filter(swingExact);
     if (!sides.length) return c.skip('swing times not compared (grid only): a minion, spell, stack or Slow can change the swing clock, or no sheet');
-    const times = (s) => {
-      const t = new Set();
-      for (const e of ticks) {
-        const { side, kind } = rowSide(e);
-        if ((side === s && SWING_BY_SWINGER.includes(kind)) || (side === other(s) && SWING_BY_TARGET.includes(kind))) t.add(e.timestamp);
+    const swingerOf = (e) => {
+      const { side, kind } = rowSide(e);
+      return SWING_BY_SWINGER.includes(kind) ? side : SWING_BY_TARGET.includes(kind) ? other(side) : null;
+    };
+    const times = (s) => [...new Set(ticks.filter((e) => swingerOf(e) === s).map((e) => e.timestamp))].sort((x, y) => x - y);
+    const byTick = new Map(); // the rows of each tick, without the rows that end the log
+    for (const e of ticks) {
+      if (e.type === 'time_up' || e.type.endsWith('_dead')) continue;
+      if (!byTick.has(e.timestamp)) byTick.set(e.timestamp, []);
+      byTick.get(e.timestamp).push(e);
+    }
+    // A side killed by the spells and DoTs of a tick ends the fight before its swings (combat-pvp.md §4). A tick's
+    // spell rows come before its swing rows.
+    const lastRows = byTick.get(res.totalDuration) ?? [];
+    const killer = lastRows.find((e) => swingerOf(e) || e.attackerHpAfter <= 0 || e.defenderHpAfter <= 0);
+    const cutAt = killer && !swingerOf(killer) ? res.totalDuration : null;
+    // The HP of `s` when its swing is due, per tick: after the tick's spells and regen, and for the defender
+    // after the attacker's swing. Second Wind and Shatter after the swings come too late for it.
+    const hpWhenDue = (s) => {
+      const key = `${s}HpAfter`;
+      const late = (e) => godstoneEffect(e.godstone)?.kind === 'heal' || e.mythicGlyph === 'shatter';
+      const out = new Map();
+      let hp = res[`${s}MaxHp`];
+      for (let t = base + TICK; t <= res.totalDuration; t += TICK) {
+        const rows = byTick.get(t);
+        if (rows) {
+          const first = rows.findIndex(swingerOf);
+          let end = s === 'attacker' ? first : rows.findIndex((e) => swingerOf(e) === s);
+          if (end < 0 && first >= 0) end = rows.findIndex((e, i) => i > first && late(e));
+          if (end < 0) end = rows.length;
+          if (end > 0) hp = rows[end - 1][key];
+        }
+        out.set(t, hp);
+        if (rows) hp = rows[rows.length - 1][key];
       }
-      return [...t].sort((x, y) => x - y);
+      return out;
     };
     for (const s of sides) {
       const actual = times(s);
+      const model = (intervalAt) => modelSwingTimes(intervalAt, base, res.totalDuration, cutAt);
+      const maxHp = res[`${s}MaxHp`];
       if (sheet?.known[s]) {
-        const interval = Math.round(1000 / sheet.e[s].attackSpeed);
-        const want = modelSwingTimes(interval, base, res.totalDuration);
+        const e = sheet.e[s];
+        const myth = sheet.myth[s];
+        const interval = intervalOf(e.attackSpeed);
+        let intervalAt = () => interval;
+        if (myth?.proc.defianceStat === 'ATTACK_SPEED') { // Defiance speeds the side up while its HP is low
+          const hp = hpWhenDue(s);
+          const calm = { controlled: false, feared: false }; // the target's state moves no swing clock
+          intervalAt = (t) => intervalOf(foldMythicIntoAttacker(e, myth, calm, mythicDefiance(myth, hp.get(t), maxHp)).attackSpeed);
+        }
+        const want = model(intervalAt);
         if (sameList(actual, want)) c.ok();
         else {
           const i = actual.findIndex((v, k) => v !== want[k]);
@@ -338,9 +403,10 @@ export function replayCheck(response, fighters = {}) {
         }
       } else {
         // infer the integer interval that reproduces the log
-        let found = null;
-        for (let i = 1; i <= 5000 && found == null; i++) if (sameList(actual, modelSwingTimes(i, base, res.totalDuration))) found = i;
-        if (found != null) c.ok();
+        let found = false;
+        for (let i = 1; i <= 5000 && !found; i++) found = sameList(actual, model(() => i));
+        if (!found && actual.length) found = fitsDefiance(actual, hpWhenDue(s), maxHp, model);
+        if (found) c.ok();
         else c.bad(`${s} swing times fit no constant interval`, { actual: actual.slice(0, 5) });
       }
     }

@@ -446,3 +446,63 @@ describe('replayCheck: a cooldown cut by Quickening', () => {
     expect(castsBad(result, { ...fits, attacker: bare }).map((m) => m.timestamp)).toContain(cast.timestamp);
   });
 });
+
+describe('replayCheck: the swing clock under Defiance and a killing spell', () => {
+  const swingsBad = failsOf('swing-times');
+  const isSwing = (e) => ['defender_hit', 'defender_crit', 'attacker_block'].includes(e.type) && !e.doubleHit;
+
+  // the defender's HP goes below 30% during the fight
+  const defiance = resolveMythicGlyphProc('defiance', 'EPIC', { playerClass: 'SENTINEL', activeSpec: 'SENTINEL_DISRUPTION' });
+  const slow = {
+    attacker: { ...plainA, stats: { ...plainA.stats, totalHp: 50000, totalAttack: 200 } },
+    defender: { ...plainD, stats: { ...plainD.stats, totalAttackSpeed: 2, totalHpRegen: 0, mythicGlyph: defiance } },
+  };
+
+  it('Defiance shortens the interval while HP is low', () => {
+    for (const seed of [1, 2, 3, 4]) {
+      const r = runDuel({ ...slow, rng: mulberry32(seed), log: true }).result;
+      const at = r.ticks.filter(isSwing).map((e) => e.timestamp);
+      const gaps = new Set(at.slice(1).map((t, i) => t - at[i]));
+      expect(gaps.has(500), `seed ${seed}`).toBe(true);
+      expect(Math.min(...gaps), `seed ${seed}`).toBeLessThan(450);
+      expect(swingsBad(r, slow), `seed ${seed}`).toEqual([]);
+      expect(swingsBad(r), `seed ${seed}`).toEqual([]); // the log alone
+      // the same log without the glyph on the sheet, and with one low-HP swing a tick late
+      const bare = { ...slow, defender: { ...slow.defender, stats: { ...slow.defender.stats, mythicGlyph: undefined } } };
+      expect(swingsBad(r, bare), `seed ${seed}`).toHaveLength(1);
+      const late = clone(r);
+      const last = late.ticks.findLast(isSwing);
+      for (const e of late.ticks) if (e.timestamp === last.timestamp && e.type.startsWith('defender_')) e.timestamp += 10;
+      late.ticks.sort((x, y) => x.timestamp - y.timestamp);
+      expect(swingsBad(late, slow), `seed ${seed}`).toHaveLength(1);
+      expect(swingsBad(late), `seed ${seed}`).toHaveLength(1);
+    }
+  });
+
+  it('no swing is due on the tick a spell kills, but one is on the tick a swing kills', () => {
+    // swings every 100 ms, so one falls due on the tick of the first Arcane Shard, at 1000 ms
+    const caster = fighter('MYSTIC', 'MYSTIC_MAGE', ['ARCANE_SHARD'], { totalAttack: 1000, totalAttackSpeed: 10, totalCritChance: 0, totalDoubleHit: 0 });
+    const foe = (totalHp) => ({ ...plainD, stats: { ...plainD.stats, totalHp, totalAttack: 1, totalMissChance: 0 } });
+    const duel = (hp, seed) => {
+      const fits = { attacker: caster, defender: foe(hp) };
+      return { fits, r: runDuel({ ...fits, rng: mulberry32(seed), log: true }).result };
+    };
+    let spellKills = 0;
+    let swingKills = 0;
+    for (let hp = 100; hp <= 1500; hp += 10) {
+      const { fits, r } = duel(hp, hp);
+      expect(swingsBad(r, fits), `hp ${hp}`).toEqual([]);
+      const end = r.ticks.filter((e) => e.timestamp === r.totalDuration && !e.type.endsWith('_dead'));
+      const swung = end.filter((e) => ['attacker_hit', 'attacker_crit'].includes(e.type));
+      if (!swung.length && r.totalDuration % 100 === 0) spellKills++;
+      if (swung.length) {
+        swingKills++;
+        const gone = clone(r); // the killing swing is missing from the log
+        gone.ticks = gone.ticks.filter((e) => e.timestamp !== r.totalDuration || e.type.endsWith('_dead'));
+        expect(swingsBad(gone, fits), `hp ${hp}`).toHaveLength(1);
+      }
+    }
+    expect(spellKills).toBeGreaterThan(0);
+    expect(swingKills).toBeGreaterThan(0);
+  });
+});
