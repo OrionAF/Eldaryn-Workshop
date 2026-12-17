@@ -79,6 +79,8 @@ export const REGEN_PULSES_PER_SEC = 10;
  *   wrath cut while it holds
  * @property {number} [attackerReflectMult]  the cut on reflected damage (minion thorns); defaults to
  *   attackerOutputMult. The World Boss wrath cut leaves reflects alone (combat-pve.md §16)
+ * @property {number} [attackerLeechMult]  the cut on the damage the player's lifesteal reads; defaults to
+ *   attackerOutputMult. The World Boss wrath cut leaves lifesteal alone (server logs, combat-pve.md §16.6)
  * @property {boolean} [fullBlockReflect=false]  2.9.7 Retribution at 25+ stacks: a clean block carries
  *   `unblockedDamage` (combat-pve.md §23)
  * @property {Object|null} [godstone=null]  3.0.2: the player's Godstone runtime (core/godstones.js; mutated)
@@ -221,6 +223,7 @@ export function processCombatTick(player, enemy, attackerHp, defenderHp, timers,
     minion = null,
     attackerOutputMult = 1,
     attackerReflectMult = attackerOutputMult,
+    attackerLeechMult = attackerOutputMult,
     fullBlockReflect = false,
     godstone = null,
     mythic = null,
@@ -277,13 +280,15 @@ export function processCombatTick(player, enemy, attackerHp, defenderHp, timers,
     const negated = negate > 0 ? lane(P, 'avoid')() * 100 < negate : false;
     if (!negated) {
       const roll = rollAttackDamage(player, P, mythic);
-      const d1 = cutBy(applyDamageReduction(roll.damage, enemy.damageReduction), attackerOutputMult);
-      const d2 = cutBy(applyDamageReduction(roll.doubleHitDamage, enemy.damageReduction), attackerOutputMult);
+      const full1 = applyDamageReduction(roll.damage, enemy.damageReduction);
+      const full2 = applyDamageReduction(roll.doubleHitDamage, enemy.damageReduction);
+      const d1 = cutBy(full1, attackerOutputMult);
+      const d2 = cutBy(full2, attackerOutputMult);
       const s1 = absorbWithShield(defShield, d1);
       defShield = s1.shieldHp;
       defHp = Math.max(0, defenderHp - s1.hpDamage);
       dealt = 0 + d1;
-      atkHp = lifestealHeal(player, maxHp, healBudget, atkHp, d1);
+      atkHp = lifestealHeal(player, maxHp, healBudget, atkHp, cutBy(full1, attackerLeechMult));
       events.push({
         timestamp,
         type: roll.isCrit ? 'attacker_crit' : 'attacker_hit',
@@ -297,7 +302,7 @@ export function processCombatTick(player, enemy, attackerHp, defenderHp, timers,
         defShield = s2.shieldHp;
         defHp = Math.max(0, defHp - s2.hpDamage);
         dealt += d2;
-        atkHp = lifestealHeal(player, maxHp, healBudget, atkHp, d2);
+        atkHp = lifestealHeal(player, maxHp, healBudget, atkHp, cutBy(full2, attackerLeechMult));
         events.push({
           timestamp, type: roll.doubleHitCrit ? 'attacker_crit' : 'attacker_hit', damage: d2, attackerHp: atkHp, defenderHp: defHp, doubleHit: true,
           ...(roll.doubleHitCrit ? { mythicGlyph: 'twin_fang' } : {}),
@@ -306,13 +311,14 @@ export function processCombatTick(player, enemy, attackerHp, defenderHp, timers,
       if (godstone !== null) { // the weapon Godstone's extra strikes (3.0.2)
         const target = { hp: defHp };
         for (const g of rollGodstoneStrikes(player, godstone, target, enemy.maxHp)) {
-          const d = cutBy(applyDamageReduction(g.raw, enemy.damageReduction), attackerOutputMult);
+          const full = applyDamageReduction(g.raw, enemy.damageReduction);
+          const d = cutBy(full, attackerOutputMult);
           const s = absorbWithShield(defShield, d);
           defShield = s.shieldHp;
           defHp = Math.max(0, defHp - s.hpDamage);
           target.hp = defHp;
           dealt += d;
-          atkHp = lifestealHeal(player, maxHp, healBudget, atkHp, d);
+          atkHp = lifestealHeal(player, maxHp, healBudget, atkHp, cutBy(full, attackerLeechMult));
           events.push({ timestamp, type: 'attacker_hit', damage: d, attackerHp: atkHp, defenderHp: defHp, godstone: g.id });
         }
       }
@@ -367,13 +373,14 @@ export function processCombatTick(player, enemy, attackerHp, defenderHp, timers,
         const base = Math.round((player.attack * player.penetration) / 100);
         penCrit = rollPenetrationCrit(player, P);
         const mult = penCrit ? player.critDamage : 1;
-        const d = cutBy(mitigateInline(Math.round(base * mult), enemy.damageReduction), attackerOutputMult);
+        const full = mitigateInline(Math.round(base * mult), enemy.damageReduction);
+        const d = cutBy(full, attackerOutputMult);
         const s = absorbWithShield(defShield, d);
         defShield = s.shieldHp;
         defHp = Math.max(0, defenderHp - s.hpDamage);
         dealt = 0 + d;
         shown = d;
-        atkHp = lifestealHeal(player, maxHp, healBudget, atkHp, d);
+        atkHp = lifestealHeal(player, maxHp, healBudget, atkHp, cutBy(full, attackerLeechMult));
       }
       events.push({
         timestamp,

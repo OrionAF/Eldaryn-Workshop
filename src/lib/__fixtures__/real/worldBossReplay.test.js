@@ -166,11 +166,22 @@ describe('real World Boss fight (Rising Wrath, Sentinel L43)', () => {
   });
 
   it('a stunned or blinded swing deals back 60 %, with the frenzy growth counted twice', () => {
-    const base = rebounds.fighter.stats.totalHp * 0.18 * 0.6;
+    const base = Math.round(rebounds.fighter.stats.totalHp * 0.18);
     for (const ts of [1000, 14000, 24200, 25600, 26300, 26900, 27500, 31500]) {
       const ramp = 1 + (0.03 * Math.max(0, ts - 20000)) / 1000;
-      expect(reboundAt(own, ts).damage, String(ts)).toBe(Math.round(base * ramp * ramp));
+      expect(reboundAt(own, ts).damage, String(ts)).toBe(Math.round(Math.round(base * ramp) * ramp * 0.6));
     }
+  });
+
+  it('wrath does not cut lifesteal: a hit after 30 s heals from its full size', () => {
+    const { totalAttack, totalCritDamage, totalLifesteal, totalHp } = rebounds.fighter.stats;
+    const healed = (list, hpOf) => list.flatMap((e, i) => (/^attacker_(hit|crit)$/.test(e.type) && e.timestamp > 30000 && hpOf(e) > hpOf(list[i - 1]) && hpOf(e) < totalHp
+      ? [[hpOf(e) - hpOf(list[i - 1]), e.type === 'attacker_crit' ? Math.round(totalAttack * totalCritDamage) : totalAttack]] : []));
+    const server = healed(own, (e) => e.attackerHpAfter);
+    expect(server).toHaveLength(7);
+    const app = healed(simulateWorldBoss(rebounds.fighter, 'ENRAGED', laneRng(1)).log, (e) => e.attackerHp);
+    expect(app.length).toBeGreaterThan(0);
+    for (const [heal, full] of [...server, ...app]) expect(Math.abs(heal - (full * totalLifesteal) / 100)).toBeLessThanOrEqual(1);
   });
 
   it('a stunned swing\'s rebound is exact, a dodged one is held to the roll, and a missing one fails', () => {
