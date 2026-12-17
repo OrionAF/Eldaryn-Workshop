@@ -19,6 +19,8 @@ import { FORTRESS_BOSS_GROUPS } from '../engine/pve/fortressBoss.js';
 import { FORTRESS_BOSSES, RAIDS, raidById } from '../game/fortress.js';
 import { CLASSIC_DUNGEONS, CRUSADE_HELL_BOSSES, OBLIVION_FLOORS } from '../game/pveContent.js';
 import { presetDuelFighter, opponentFighter, missingStats, arrange } from './duel.js';
+import { buildFighter } from '../build/fighter.js';
+import { activeRealmOf } from '../model/oblivion.js';
 import { WORLD_BOSS_AFFINITIES } from '../game/worldBoss.js';
 
 /** The fights a log can be checked for, in the order the picker lists them. */
@@ -342,29 +344,71 @@ export function arenaOpponentOf(parsed, opponents = []) {
 }
 
 /**
- * An Arena log checked against one opponent with each of the character's presets, best first: the game
- * fights with the preset active there, which the log does not name and which need not be the one the Duel
- * tab has picked. Fewest differences wins, then the most rules compared, then `prefer` (a preset id), then
- * the character's active preset. Null when the opponent's sheet cannot fight.
+ * The realms whose gear may have fought a log, the likeliest first. A log does not name its realm, and the
+ * character may have switched since, so both are tried when both can fight: the active realm, then the other one
+ * (the Oblivion gear only when there is some). An Oblivion floor is always fought with the Oblivion gear, Celestial Normal and
+ * Hard with the base gear (Game/pve-content.md §9).
+ * @param {Object} character
+ * @param {{kind?: string, difficulty?: string|null}} [o]  `difficulty`: Celestial
+ * @returns {Array<'base'|'oblivion'>}
+ */
+export function realmsOfLog(character, { kind = 'arena', difficulty = null } = {}) {
+  if (kind === 'oblivion') return ['oblivion'];
+  if (kind === 'celestial' && difficulty !== 'MYTHIC') return ['base'];
+  if (activeRealmOf(character) === 'oblivion') return ['oblivion', 'base'];
+  const o = character?.oblivion;
+  const hasGear = !!o?.sheet || Object.values(character?.equipment?.oblivion?.items ?? {}).some(Boolean);
+  return o?.unlocked && hasGear ? ['base', 'oblivion'] : ['base'];
+}
+
+const comparedOf = (report) => report.rules.filter((r) => r.status !== 'skipped').length;
+
+/**
+ * An Arena log checked against one opponent with each of the character's presets, in each realm's gear
+ * (`realmsOfLog`), best first: the game fights with the preset active there, which the log does not name and
+ * which need not be the one the Duel tab has picked. Fewest differences wins, then the most rules compared,
+ * then the active realm, then `prefer` (a preset id), then the character's active preset. Null when the
+ * opponent's sheet cannot fight.
  * @param {Object} parsed
  * @param {{character: Object, opponent: Object, prefer?: string|null}} o
- * @returns {{presetId: string, report: Object, tried: Array<{presetId: string, differences: number, compared: number}>}|null}
+ * @returns {{presetId: string, realm: string, report: Object, tried: Array<{presetId: string, realm: string, differences: number, compared: number}>}|null}
  */
 export function bestArenaCheck(parsed, { character, opponent, prefer = null }) {
   const theirs = opponent ? opponentFighter(opponent) : null;
   if (!theirs || missingStats(theirs).length) return null;
   const tried = [];
-  for (const p of character?.presets ?? []) {
-    const mine = presetDuelFighter(character, p.id);
-    if (missingStats(mine).length) continue;
-    const sides = arrange(mine, theirs, 'attacker');
-    const report = replayCheck(parsed, { attacker: sides.attacker, defender: sides.defender });
-    tried.push({ presetId: p.id, report, differences: report.totalMismatches, compared: report.rules.filter((r) => r.status !== 'skipped').length });
+  const realms = realmsOfLog(character);
+  for (const realm of realms) {
+    for (const p of character?.presets ?? []) {
+      const mine = presetDuelFighter(character, p.id, { realm });
+      if (missingStats(mine).length) continue;
+      const sides = arrange(mine, theirs, 'attacker');
+      const report = replayCheck(parsed, { attacker: sides.attacker, defender: sides.defender });
+      tried.push({ presetId: p.id, realm, report, differences: report.totalMismatches, compared: comparedOf(report) });
+    }
   }
   if (!tried.length) return null;
   const rank = (x) => (x.presetId === prefer ? 0 : x.presetId === character.activePresetId ? 1 : 2);
-  tried.sort((a, b) => a.differences - b.differences || b.compared - a.compared || rank(a) - rank(b));
-  return { presetId: tried[0].presetId, report: tried[0].report, tried: tried.map(({ presetId, differences, compared }) => ({ presetId, differences, compared })) };
+  tried.sort((a, b) => a.differences - b.differences || b.compared - a.compared || realms.indexOf(a.realm) - realms.indexOf(b.realm) || rank(a) - rank(b));
+  return { presetId: tried[0].presetId, realm: tried[0].realm, report: tried[0].report, tried: tried.map(({ presetId, realm, differences, compared }) => ({ presetId, realm, differences, compared })) };
+}
+
+/**
+ * A log of any other fight checked against one preset in the gear of each realm it may have been fought in
+ * (`realmsOfLog`): fewest differences wins, then the most rules compared, then the active realm.
+ * @param {Object} parsed
+ * @param {{character: Object, presetId: string, kind: string, target?: Object, partners?: Array<Object>}} o
+ *   `target` and `partners` as verifyFightLog takes them
+ * @returns {{realm: 'base'|'oblivion', report: Object}}
+ */
+export function bestRealmCheck(parsed, { character, presetId, kind, target = {}, partners = [] }) {
+  const tried = realmsOfLog(character, { kind, difficulty: target.difficulty }).map((realm) => {
+    const report = verifyFightLog(parsed, { kind, target, partners, attacker: buildFighter(character, presetId, { realm }) });
+    return { realm, report };
+  });
+  // a stable sort: on a tie the likelier realm stays first
+  tried.sort((a, b) => a.report.totalMismatches - b.report.totalMismatches || comparedOf(b.report) - comparedOf(a.report));
+  return tried[0];
 }
 
 /**

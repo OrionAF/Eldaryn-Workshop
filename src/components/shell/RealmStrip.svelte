@@ -24,7 +24,7 @@
 {#if shown}
   <section class="strip" aria-label="Oblivion realm" data-testid="realm-strip">
     <span class="mark" aria-hidden="true">◆</span>
-    <p><b>You are in the Oblivion realm.</b> The Optimiser, Stat Sheet and Combat Power use your Oblivion gear, not your base gear.</p>
+    <p><b>You are in the Oblivion realm.</b> The Optimiser, Duel, Stat Sheet and Combat Power use your Oblivion gear, not your base gear.</p>
     <Button variant="secondary" size="small" onclick={leave}>Switch to base realm</Button>
   </section>
 {/if}

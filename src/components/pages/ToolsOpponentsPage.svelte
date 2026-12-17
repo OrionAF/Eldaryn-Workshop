@@ -5,6 +5,7 @@
    * and the Optimiser read this library; this page is where it is written.
    */
   import { rosterStore } from '../../lib/rosterStore.svelte.js';
+  import { activeRealmOf } from '../../lib/model/oblivion.js';
   import { go } from '../../lib/router.svelte.js';
   import { requestImportFocus } from '../../lib/importFlow.svelte.js';
   import { prefs } from '../../lib/prefs.svelte.js';
@@ -89,7 +90,7 @@
     const id = rosterStore.cloneOpponentFromPreset(clonePreset, cloneSpec);
     if (id) {
       pick(id);
-      setStatus('Copied your preset. Adjust the stats to match the real opponent.');
+      setStatus(`Copied your preset${activeRealmOf(character) === 'oblivion' ? ' in your Oblivion gear' : ''}. Adjust the stats to match the real opponent.`);
     } else setStatus(`At most ${MAX_OPPONENTS} saved opponents.`);
   }
 </script>

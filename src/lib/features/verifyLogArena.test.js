@@ -9,7 +9,12 @@ import { gameProfileToCharacter } from '../model/gameProfile.js';
 import { runDuel } from '../engine/pvp/resolver.js';
 import { mulberry32 } from '../engine/rng.js';
 import { cloneAsOpponent, presetDuelFighter, opponentFighter, arrange } from './duel.js';
-import { arenaOpponentOf, bestArenaCheck } from './verifyLog.js';
+import { arenaOpponentOf, bestArenaCheck, bestRealmCheck, realmsOfLog } from './verifyLog.js';
+import { fixtureCharacter } from '../build/fixtures.js';
+import { buildFighter } from '../build/fighter.js';
+import { simulatePve } from '../engine/pve/fight.js';
+import { dungeonMobs } from '../engine/pve/enemies.js';
+import { dungeonResponseOf } from '../engine/pve/dungeonReplay.js';
 
 const NOW = '2026-10-15T00:00:00.000Z';
 const base = normaliseCharacter(gameProfileToCharacter(sentinel, { now: NOW }));
@@ -62,5 +67,37 @@ describe('the preset an Arena log was fought with', () => {
   it('nothing to check against an opponent whose sheet cannot fight', () => {
     expect(bestArenaCheck(fightOf(boss, foe), { character: me, opponent: { id: 'x', name: 'Empty', stats: {} } })).toBeNull();
     expect(bestArenaCheck(fightOf(boss, foe), { character: me, opponent: null })).toBeNull();
+  });
+});
+
+describe('the realm a log was fought in', () => {
+  const two = normaliseCharacter(fixtureCharacter('WARRIOR'));
+  const standingIn = (activeRealm, over = {}) => ({ ...two, oblivion: { ...two.oblivion, activeRealm, ...over } });
+
+  it('both realms are tried, the active one first, unless the fight is tied to one or there is no Oblivion gear', () => {
+    expect(realmsOfLog(standingIn('base'))).toEqual(['base', 'oblivion']);
+    expect(realmsOfLog(standingIn('oblivion'))).toEqual(['oblivion', 'base']);
+    expect(realmsOfLog(standingIn('base', { unlocked: false }))).toEqual(['base']);
+    const bare = { ...standingIn('base'), equipment: { ...two.equipment, oblivion: { ...two.equipment.oblivion, items: {} } } };
+    expect(realmsOfLog(bare)).toEqual(['base']);
+    expect(realmsOfLog(standingIn('base'), { kind: 'oblivion' })).toEqual(['oblivion']);
+    expect(realmsOfLog(standingIn('oblivion'), { kind: 'celestial', difficulty: 'HARD' })).toEqual(['base']);
+  });
+
+  it.each([['oblivion', 'base'], ['base', 'oblivion']])('an Arena fight in %s gear fits it while the character is in the %s realm', (fought, now) => {
+    const sides = arrange(presetDuelFighter(two, 'p1', { realm: fought }), opponentFighter(foe), 'attacker');
+    const log = { result: runDuel({ attacker: sides.attacker, defender: sides.defender, rng: mulberry32(3), log: true }).result, won: true };
+    const best = bestArenaCheck(log, { character: standingIn(now), opponent: foe, prefer: 'p1' });
+    expect(best).toMatchObject({ presetId: 'p1', realm: fought });
+    const differences = (realm) => best.tried.find((x) => x.presetId === 'p1' && x.realm === realm).differences;
+    expect(differences(fought)).toBeLessThan(differences(now));
+  });
+
+  it.each([['oblivion', 'base'], ['base', 'oblivion']])('a dungeon fought in %s gear fits it while the character is in the %s realm', (fought, now) => {
+    const target = { dungeon: 'dungeon_1', step: 1 };
+    const fighter = buildFighter(two, 'p1', { realm: fought });
+    const sim = simulatePve({ fighter, enemy: dungeonMobs(target.dungeon, target.step), mode: 'dungeon', rng: mulberry32(1), log: true });
+    const best = bestRealmCheck(dungeonResponseOf(sim, { shieldMax: 0 }), { character: standingIn(now), presetId: 'p1', kind: 'dungeon', target });
+    expect(best.realm).toBe(fought);
   });
 });

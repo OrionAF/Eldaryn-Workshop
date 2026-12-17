@@ -5,6 +5,8 @@
    * a verdict with the N that would resolve it, "Run more", the fighters as the resolver reads them
    * and one sample duel. The Verify tab checks an exported fight log. Reads the character; writes
    * nothing. The result lives in the job store, so it survives navigation (plan U3).
+   * My fighter wears the gear of the realm the character is in (Game/pve-content.md §9); a run keeps the realm it
+   * was made in (`meta.realm`), and the page says so when that is not the current one.
    * "All opponents" queues one duel job per saved opponent (same N and seed) and lists them in a table.
    */
   import { untrack } from 'svelte';
@@ -18,6 +20,7 @@
   import { startJob, cancelJob, resumeJob, isStale, jobsStore } from '../../lib/jobs.svelte.js';
   import { runOptimizerTask } from '../../lib/optimizerClient.js';
   import { duelSignature } from '../../lib/ui/jobSignatures.js';
+  import { activeRealmOf } from '../../lib/model/oblivion.js';
   import {
     presetDuelFighter,
     opponentFighter,
@@ -42,6 +45,7 @@
   import EmptyState from '../ui/EmptyState.svelte';
   import RunProgress from '../ui/RunProgress.svelte';
   import RunPulse from '../ui/RunPulse.svelte';
+  import GearRealm from '../optimiser/GearRealm.svelte';
   import WinRateTable from '../duel/WinRateTable.svelte';
   import FightersTable from '../duel/FightersTable.svelte';
   import SampleDuel from '../duel/SampleDuel.svelte';
@@ -89,7 +93,8 @@
   const preset = $derived(character.presets.find((p) => p.id === presetPick) ?? character.presets.find((p) => p.id === character.activePresetId) ?? character.presets[0]);
   const allMode = $derived(opponentPick === ALL && character.opponents.length > 1);
   const opponent = $derived(character.opponents.find((o) => o.id === opponentPick) ?? character.opponents[0] ?? null);
-  const mine = $derived(presetDuelFighter(character, preset.id));
+  const realm = $derived(activeRealmOf(character));
+  const mine = $derived(presetDuelFighter(character, preset.id, { realm }));
   const theirs = $derived(opponent ? opponentFighter(opponent) : null);
 
   /** One warning per fighter, naming every stat it lacks (not one banner per missing stat). */
@@ -118,17 +123,13 @@
 
   // ---- the job ---------------------------------------------------------------------------------
 
-  /** What a run depends on: the two fighters as the engine will read them, the seat and N. */
-  function signatureFor(presetId, opponentId, seatId, n) {
-    return duelSignature(rosterStore.current, presetId, opponentId, seatId, n);
-  }
-
   function launch(request, meta) {
-    const sig = () => signatureFor(meta.presetId, meta.opponentId, meta.seat, meta.n);
+    // what a run depends on: the two fighters as the engine will read them, the seat and N
+    const sig = () => duelSignature(rosterStore.current, meta.presetId, meta.opponentId, meta.seat, meta.n, meta.realm);
     return startJob({
       tool: 'duel',
       title: `${meta.myName} vs ${meta.theirName}`,
-      context: `${meta.seat === 'both' ? 'both seats' : `${meta.seat} seat`} · ${fmtCount(meta.n)} fights${meta.seat === 'both' ? ' each' : ''}`,
+      context: `${meta.seat === 'both' ? 'both seats' : `${meta.seat} seat`} · ${fmtCount(meta.n)} fights${meta.seat === 'both' ? ' each' : ''}${meta.realm === 'oblivion' ? ' · Oblivion gear' : ''}`,
       request: { ...request, meta },
       signature: sig(),
       currentSignature: sig,
@@ -144,7 +145,7 @@
     const labels = seat === 'both' ? ['I attack', 'I defend'] : [seat === 'attacker' ? 'I attack' : 'I defend'];
     return launch(
       { mode: 'duel', ...pair, n, seed: SEED, trace: true, both: seat === 'both', phaseLabels: labels },
-      { seat, n, seed: SEED, characterId: character.id, presetId: preset.id, opponentId: o.id, myName: preset.name, theirName: o.name, ...extraMeta },
+      { seat, n, seed: SEED, characterId: character.id, presetId: preset.id, realm, opponentId: o.id, myName: preset.name, theirName: o.name, ...extraMeta },
     );
   }
 
@@ -164,6 +165,7 @@
 
   const rosterJobs = $derived(roster ? jobsStore.list.filter((j) => j.tool === 'duel' && j.request?.meta?.roster === roster.id) : []);
   const rosterBusy = $derived(rosterJobs.some((j) => j.status === 'queued' || j.status === 'running'));
+  const rosterRealm = $derived(rosterJobs[0]?.request.meta.realm ?? 'base');
   const rosterDone = $derived(rosterJobs.filter((j) => j.status === 'finished').length);
   const rosterTableRows = $derived.by(() => {
     if (!roster) return [];
@@ -196,6 +198,7 @@
   const meta = $derived(job?.request?.meta ?? null);
   const busy = $derived(job?.status === 'queued' || job?.status === 'running');
   const stale = $derived(job ? isStale(job) : false);
+  const otherGear = $derived(!!meta && (meta.realm ?? 'base') !== realm); // the shown run used the other realm's gear
   const seats = $derived(job?.result && meta ? seatsFromResult(job.result, meta.seat) : null);
   // A Both-seats run stopped before both seats had samples says so instead of judging from one seat.
   const partial = $derived(!!seats && meta?.seat === 'both' && !(seats.attack && seats.defend));
@@ -310,6 +313,16 @@
   ];
 </script>
 
+{#snippet otherRealm(ran)}
+  <div data-testid="other-realm">
+    {#if ran === 'oblivion'}
+      <Banner variant="warn" lead="Fought with your Oblivion gear.">You are in the base realm now. Run again to fight with your base gear.</Banner>
+    {:else}
+      <Banner variant="warn" lead="Fought with your base gear.">You are in the Oblivion realm now. Run again to fight with your Oblivion gear, or switch back to the base realm.</Banner>
+    {/if}
+  </div>
+{/snippet}
+
 <div class="page-tabs">
   <Tabs items={TABS} bind:value={tabId} label="Duel sections" idPrefix="duel" hideSingle onchange={onTab} />
 </div>
@@ -323,6 +336,7 @@
     <div data-testid="duel-setup">
       <Panel title="Setup" level="primary" scope="tool">
         <Select label="My preset" options={presetOptions} value={preset.id} onchange={(v) => (presetPick = v)} />
+        <GearRealm {character} {preset} {realm} verb="Fights with" />
         {#if character.opponents.length}
           <Select
             label="Opponent"
@@ -382,6 +396,7 @@
       {#if allMode}
         <Panel title={roster ? `${roster.myName} vs all opponents` : 'All opponents'} level="primary" scope="tool">
           {#if roster}
+            {#if rosterJobs.length && rosterRealm !== realm}{@render otherRealm(rosterRealm)}{/if}
             <p class="note" data-testid="roster-progress">
               <span class="num">{rosterDone}</span> of <span class="num">{rosterJobs.length}</span> duels finished{roster.skipped.length ? `, ${roster.skipped.length} skipped` : ''}. Pick a name to open that duel.
             </p>
@@ -403,6 +418,7 @@
           {#if stale}
             <Banner variant="warn" lead="Setup changed since this run.">The preset or the opponent is not what was simulated. Run again for a current result.</Banner>
           {/if}
+          {#if otherGear}{@render otherRealm(meta.realm ?? 'base')}{/if}
           {#if job.status === 'cancelled'}
             <Banner variant="info" lead="Cancelled.">
               Showing the fights finished so far.
@@ -440,7 +456,7 @@
           {/if}
         </Panel>
 
-        {#if columns.length && meta}
+        {#if columns.length && meta && !otherGear}
           <Panel title="Stats used in the fight" scope="tool">
             <FightersTable rows={columns} myName={preset.name} theirName={opponent.name} />
           </Panel>

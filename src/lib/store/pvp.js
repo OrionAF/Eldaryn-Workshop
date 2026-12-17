@@ -3,6 +3,7 @@
 // normaliseOpponent, so a bad class/spec/sigil never persists.
 import { MAX_OPPONENTS, newOpponent, normaliseOpponent } from '../model/opponents.js';
 import { cloneAsOpponent } from '../features/duel.js';
+import { activeRealmOf } from '../model/oblivion.js';
 import { normaliseSheetValues } from '../engine/pipeline/sheet.js';
 import { newId } from '../model/character.js';
 
@@ -29,11 +30,11 @@ export function createPvpStore(ctx) {
     });
   }
 
-  /** "Clone my preset as spec X": a saved opponent with my preset's stats. Null at the cap or for an unknown preset. */
+  /** "Clone my preset as spec X": a saved opponent with my preset's stats in the realm the character is in. Null at the cap or for an unknown preset. */
   function cloneOpponentFromPreset(presetId, spec, name) {
     return ctx.edit((c) => {
       if (c.opponents.length >= MAX_OPPONENTS || !ctx.findPreset(presetId, c)) return null;
-      const o = cloneAsOpponent(c, presetId, spec, name);
+      const o = cloneAsOpponent(c, presetId, spec, name, { realm: activeRealmOf(c) });
       c.opponents.push(o);
       return o.id;
     });

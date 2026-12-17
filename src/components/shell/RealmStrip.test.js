@@ -22,7 +22,7 @@ it('shows only in the Oblivion realm, says which gear is in use, and goes back t
   rosterStore.setActiveRealm('oblivion');
   flushSync();
   const strip = ui.q('[data-testid="realm-strip"]');
-  expect(strip.textContent).toMatch(/You are in the Oblivion realm\..*use your Oblivion gear/);
+  expect(strip.textContent).toMatch(/You are in the Oblivion realm\..*Duel.*use your Oblivion gear/);
   click(strip.querySelector('button'));
   await tick();
   flushSync();
