@@ -111,6 +111,8 @@ function corpus(c, opponent) {
 // (combat-pve.md §5.4). No outcome hash and no PVP hash moved.
 // 3.0.2: both Necromancer specs re-recorded: Shadow Awakening gives Minion Penetration instead of Spell Vamp.
 // With the old awakening.json every hash still matched.
+// 2026-12-17 World Boss log (combat-pve.md §16.4): three ENRAGED entries re-recorded. Spell and debuff rows now
+// carry the damage wrath left (log hashes), and wrath starts after 30 000 ms, not at it (Marksmanship's outcomes).
 const EXPECTED = {
   'WARRIOR_DPS': {
     dummy: ['218b107f', 'f6cca40d'],
@@ -120,7 +122,7 @@ const EXPECTED = {
     raid: ['b5133f28', '650b9ff9'],
     oblivion: ['4c00a19c', 'b6496c10'],
     'oblivion-cut': ['0be13de4', 'da55c70c'],
-    worldBoss: ['8f7418f8', 'b917ac5e'],
+    worldBoss: ['8f7418f8', '8e229580'],
     'pvp-attacker': ['f0fcb426', '5a3e8bce'],
     'pvp-defender': ['08ac993e', 'da03443a'],
   },
@@ -144,7 +146,7 @@ const EXPECTED = {
     raid: ['54e1a593', 'd5c88f38'],
     oblivion: ['790d9411', '1ab92dbf'],
     'oblivion-cut': ['6c072578', '0e268f82'],
-    worldBoss: ['53e7e5b0', 'c37aad59'],
+    worldBoss: ['c6621b65', '1b36fe8f'],
     'pvp-attacker': ['42599506', '6c5dc0bd'],
     'pvp-defender': ['f2006247', '7ad925fc'],
   },
@@ -156,7 +158,7 @@ const EXPECTED = {
     raid: ['563673e0', 'ad3d72ed'],
     oblivion: ['806c4ffb', '1ab1fb09'],
     'oblivion-cut': ['9201f2bc', 'c1707ace'],
-    worldBoss: ['c5d4ae4c', '61ae1aaf'],
+    worldBoss: ['c5d4ae4c', 'e332a677'],
     'pvp-attacker': ['c024d8d4', 'f17d38d8'],
     'pvp-defender': ['ca485f19', '541f4817'],
   },

@@ -319,6 +319,12 @@ const buffs = (configs, stats) => (configs ?? []).some((c) => {
 // tick.js mitigateInline (private there): the enemy-hit DR step, without applyDamageReduction's d > 0 guard
 const mitigateInline = (d, dr) => (dr > 0 ? Math.max(1, Math.round(d * (1 - dr / 100))) : d);
 const cutBy = (d, mult) => (mult === 1 ? d : Math.round(d * mult));
+// The server rolls each boss hit within 15 % of the affinity's value (0.851 to 1.146 over the 201 hits of the
+// 2026-12-17 log, combat-pve.md §16.4); the app's fight uses the value itself
+const BOSS_HIT_SPREAD = 0.15;
+// Under wrath the boss loses the cut of a pass's total, rounded once, while each of its `n` rows is rounded on
+// its own: how far the rows' sum can be from the HP lost
+const roundingSlack = (n) => (n > 1 ? Math.floor((n + 1) / 2) : 0);
 
 /** The app's inputs for the attacker against this affinity, and two seeded runs of its fight. */
 function modelOf(attacker, affinity) {
@@ -404,6 +410,24 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
   // the opening summon window: the fight's clock starts when the minion is ready (§12)
   const window = Math.max(0, ...rows.filter((e) => e.timestamp === 0).map((e) => e.summonReadyMs ?? 0));
   const deathAt = rows.findIndex((e) => e.type === 'attacker_dead');
+  // Rising Wrath cuts the player's damage on the ticks after this one. Without an affinity the log may be one.
+  const wrathRec = aff ?? WORLD_BOSS_AFFINITIES.ENRAGED;
+  const wrathAfter = wrathRec.wrathStartMs > 0 && wrathRec.wrathDirectDamagePct < 100 ? window + wrathRec.wrathStartMs : Infinity;
+  // the passes (spells, or debuff ticks) with damage rows: first row -> {end: past the last, dmg, slack: how far its rows may be off}
+  const passes = new Map();
+  for (let i = 0; i < rows.length;) {
+    const cls = runClass(rows[i].type);
+    let j = i + 1;
+    if (cls) {
+      let dmg = 0;
+      let n = 0;
+      for (j = i; j < rows.length && rows[j].timestamp === rows[i].timestamp && runClass(rows[j].type) === cls; j++) {
+        if (BOSS_DAMAGE.has(rows[j].type)) { dmg += rows[j].damage; n++; }
+      }
+      passes.set(i, { end: j, dmg, slack: rows[i].timestamp > wrathAfter ? roundingSlack(n) : 0 });
+    }
+    i = j;
+  }
 
   // ---- terminal: duration, death and the damage the client adds up ----
   run('terminal', (c) => {
@@ -424,7 +448,10 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
       else c.bad('time_up is not the last row, at fightDurationMs, of a fight the player outlasted', { index: up, expected: response.fightDurationMs, actual: rows[up].timestamp });
     }
     const sum = worldBossDamageOf(rows);
+    // under wrath the total is the HP the boss lost, and the rows may be a rounding away from it
+    const slack = [...passes.values()].reduce((n, p) => n + p.slack, 0);
     if (sum === response.damageDealt) c.ok();
+    else if (Math.abs(sum - response.damageDealt) <= slack && response.damageDealt === response.bossHp - last.defenderHpAfter) c.ok();
     else c.bad('damageDealt is not the damage the client adds up from the rows', { expected: sum, actual: response.damageDealt });
     if (aff) {
       // the fight runs to the affinity's length counted from the end of the opening summon window
@@ -488,7 +515,6 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
   // sizes of the player's swings and the boss's hits
   const P = model?.P;
   const wrath = model?.hooks?.wrath ?? null;
-  const wrathFrom = wrath ? window + wrath.afterMs : Infinity;
   const dr = model?.B.damageReduction ?? 0;
   const playerSizes = model && {
     N: applyDamageReduction(P.attack, dr),
@@ -502,7 +528,7 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
   const bossSizesFixed = model && !model.stacks && !debuffed && !buffs(model.spells, ['DAMAGE_REDUCTION']);
   const bossAttackAt = (ts) => model.hooks?.enemyAt?.(ts)?.attack ?? 0;
   const playerWant = (e) => {
-    const m = e.timestamp >= wrathFrom ? wrath.mult : 1;
+    const m = wrath && e.timestamp > wrathAfter ? wrath.mult : 1;
     const list = e.type === 'defender_block' ? playerSizes.pen : e.type === 'attacker_crit' ? [playerSizes.C] : [playerSizes.N];
     return list.map((x) => cutBy(x, m));
   };
@@ -515,10 +541,10 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
         const want = playerWant(e);
         if (want.includes(e.damage)) c.ok();
         else c.bad(`player ${e.type} size differs from the sheet`, { index: i, timestamp: e.timestamp, expected: want.join(' or '), actual: e.damage });
-      } else if (bossSizesFixed && BOSS_HIT.has(e.type)) {
-        const want = mitigateInline(bossAttackAt(e.timestamp), P.damageReduction);
-        if (e.damage === want) c.ok();
-        else c.bad('boss hit size differs from the model', { index: i, timestamp: e.timestamp, expected: want, actual: e.damage });
+      } else if (bossSizesFixed && BOSS_HIT.has(e.type) && !(e.type === 'attacker_dead' && e.damage === 0)) { // the server's death row follows the hit's own
+        const [lo, hi] = [1 - BOSS_HIT_SPREAD, 1 + BOSS_HIT_SPREAD].map((m) => mitigateInline(Math.round(bossAttackAt(e.timestamp) * m), P.damageReduction));
+        if (e.damage >= lo && e.damage <= hi) c.ok();
+        else c.bad('boss hit size is outside the model\'s range', { index: i, timestamp: e.timestamp, expected: `${lo} to ${hi}`, actual: e.damage });
       }
     });
     if (!playerSizesFixed) c.note('an attack, crit-damage or penetration buff or a stack sigil changes the player\'s sizes: only boss hits compared');
@@ -551,16 +577,13 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
     let hp = response.bossHp;
     let i = 0;
     while (i < rows.length) {
-      const cls = runClass(rows[i].type);
-      if (cls) {
+      const pass = passes.get(i);
+      if (pass) {
         // a pass: its rows carry the boss HP after the whole pass (fight.js steps 4-5)
-        let j = i;
-        let dmg = 0;
-        while (j < rows.length && rows[j].timestamp === rows[i].timestamp && runClass(rows[j].type) === cls) {
-          if (BOSS_DAMAGE.has(rows[j].type)) dmg += rows[j].damage;
-          j++;
-        }
-        hp = Math.max(0, hp - dmg);
+        const j = pass.end;
+        hp = Math.max(0, hp - pass.dmg);
+        const logged = rows[i].defenderHpAfter;
+        if (logged !== hp && Math.abs(logged - hp) <= pass.slack) hp = logged;
         for (let k = i; k < j; k++) {
           if (!BOSS_DAMAGE.has(rows[k].type)) continue;
           if (rows[k].defenderHpAfter === hp) c.ok();

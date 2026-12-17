@@ -789,13 +789,14 @@ describe('World Boss through simulatePve', () => {
     expect(reflected.every((e) => e.damage % 1080 === 0)).toBe(true);
   });
 
-  it('wrath cuts swings to wrathDirectDamagePct % from wrathStartMs on; the rebound stays whole', () => {
+  it('wrath cuts swings to wrathDirectDamagePct % after wrathStartMs, not at it; the rebound stays whole', () => {
     const none = worldBossMob('NONE');
     const wrathful = { ...none, affinity: { ...none.affinity, wrathStartMs: 30000, wrathDirectDamagePct: 10 } };
     const r = simulatePve({ fighter: f(), enemy: wrathful, rng: rng(), log: true });
     const hits = r.log.filter((e) => e.type === 'attacker_hit');
-    expect(hits.filter((e) => e.timestamp < 30000).every((e) => e.damage === 1000)).toBe(true);
-    expect(hits.filter((e) => e.timestamp >= 30000).every((e) => e.damage === 100)).toBe(true);
+    expect(hits.some((e) => e.timestamp === 30000)).toBe(true);
+    expect(hits.filter((e) => e.timestamp <= 30000).every((e) => e.damage === 1000)).toBe(true);
+    expect(hits.filter((e) => e.timestamp > 30000).every((e) => e.damage === 100)).toBe(true);
     expect(r.damageDealt).toBe(hits.reduce((a, e) => a + e.damage, 0));
     const enraged = simulatePve({
       fighter: f({ totalHp: 1e9, totalBlockChance: 85, totalAttack: 1 }), enemy: worldBossMob('ENRAGED'),

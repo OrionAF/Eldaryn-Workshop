@@ -60,6 +60,8 @@ const cutBy = (d, mult) => (mult === 1 ? d : Math.round(d * mult));
 export const FIGHT_CAP_MS = 1_200_000;
 /** Tick of the live progress loop and of the world boss (combat-pve.md §2). */
 export const DEFAULT_DT_MS = 100;
+// the spell and debuff pass events whose value is damage to the enemy
+const SPELL_DAMAGE_ROWS = new Set(['spell_damage', 'spell_dot_tick', 'debuff_tick']);
 /** `SHIELD_MITIGATION` of the campaign and dungeon constants (combat-pve.md §13). */
 export const PVE_SHIELD_MITIGATION = PVE_PROGRESS_CONSTANTS.shieldMitigation;
 // DUNGEON_CONSTANTS (L1062719) are not in the synced catalogue, so their two combat values sit here
@@ -284,7 +286,7 @@ function sameBuffSet(a, b) {
  *   minion, thorns and rebound land this share of their damage; the spell pass gets the cut Attack instead,
  *   so spell damage, DoT ticks and the heals from them follow. `simulatePve` does not use it: an Oblivion
  *   floor cuts the player's Attack itself (`riftPlayer`, pve-content.md §11.1)
- * @property {{afterMs:number, mult:number}|null} [wrath]  World Boss wrath (2.8.2): from `afterMs` after
+ * @property {{afterMs:number, mult:number}|null} [wrath]  World Boss wrath (2.8.2): later than `afterMs` after
  *   the opening summon window, the player's swings, spells, DoT ticks and minion land `mult` of their
  *   damage; thorns and rebound do not (combat-pve.md §16)
  * @property {Array<{index:number, entity:Object, hp:number, timer:number}>|null} [bystanders]  raid: the
@@ -383,6 +385,9 @@ export function simulateFight(player, enemy, ctx, rng) {
   // cut is left to apply where they land
   let spellLandMult = 1;
   const cutSpell = (d) => (spellLandMult === 1 ? d : Math.round(d * spellLandMult));
+  // a row's own damage under that cut. The boss loses the cut of the pass's total, so the rows of a pass can
+  // add up to a point or two more or less than its HP moved, as in the server's log (§16.4)
+  const rowDamage = (ev) => (SPELL_DAMAGE_ROWS.has(ev.type) ? cutSpell(ev.value) : ev.value);
   const debuffs = ctx?.debuffs ?? initDebuffState();
   const ticks = [];
   const emit = log ? (ev) => ticks.push(ev) : null;
@@ -462,7 +467,8 @@ export function simulateFight(player, enemy, ctx, rng) {
       }
     }
   }
-  // the wrath clock starts after the opening summon window (worldBossWrathStartLogMs, 2.8.2 L2021380-2021405)
+  // the wrath clock starts after the opening summon window (worldBossWrathStartLogMs, 2.8.2 L2021380-2021405);
+  // the tick at exactly `afterMs` still lands in full (server log of 2026-12-17, combat-pve.md §16.4)
   const wrathFromTs = wrath && wrath.mult !== 1 ? ts + wrath.afterMs : Infinity;
   let wrathOn = false;
 
@@ -550,7 +556,7 @@ export function simulateFight(player, enemy, ctx, rng) {
         retStacks = retributionStacks(retribution.elapsedMs);
         retribution.elapsedMs += dtMs;
       }
-      if (!wrathOn && ts >= wrathFromTs) {
+      if (!wrathOn && ts > wrathFromTs) {
         wrathOn = true;
         directMult = outputMult * wrath.mult;
         spellLandMult = wrath.mult;
@@ -747,7 +753,7 @@ export function simulateFight(player, enemy, ctx, rng) {
           const cast = [];
           res.events.forEach((ev, k) => {
             emit({
-              timestamp: ev.timestamp, type: ev.type, damage: ev.value, attackerHp: hp, defenderHp: enemyHp,
+              timestamp: ev.timestamp, type: ev.type, damage: rowDamage(ev), attackerHp: hp, defenderHp: enemyHp,
               spell: ev.spell, ...(ev.isCrit ? { isCrit: true } : {}), ...procTags(ev),
               ...(res.ownerMomentumStacks !== undefined ? { momentumStacks: res.ownerMomentumStacks } : {}),
             });
@@ -787,7 +793,7 @@ export function simulateFight(player, enemy, ctx, rng) {
             emit({
               timestamp: ev.timestamp,
               type: ev.type === 'debuff_tick' ? 'spell_debuff_tick' : 'spell_debuff_expired',
-              damage: ev.value, attackerHp: hp, defenderHp: enemyHp, spell: ev.source,
+              damage: rowDamage(ev), attackerHp: hp, defenderHp: enemyHp, spell: ev.source,
               debuffStacks: ev.stacks, debuffMaxStacks: ev.maxStacks, debuffPermanent: ev.permanent,
               damagePerTick: ev.damagePerTick, ...(ev.isCrit ? { isCrit: true } : {}), ...procTags(ev),
             });
@@ -1143,7 +1149,7 @@ const CONTROLLED_LOST_SWINGS = new Set([...AVOIDED_SWINGS, 'defender_blind', 'de
  *  - `avoidedReboundPct` % of every hit the player blocks or dodges is dealt back (the would-be hit,
  *    before the player's DR); with `controlledSwingsRebound` (2.8.2 Rising Wrath) also every swing lost
  *    to blind, paralyze/stun or fear. The rebound lands in full: the wrath cut does not touch it;
- *  - with `wrathStartMs` > 0 (2.8.2), from that long after the opening summon window the player's
+ *  - with `wrathStartMs` > 0 (2.8.2), later than that after the opening summon window the player's
  *    direct damage (swings, spells, DoT ticks, minion) lands `wrathDirectDamagePct` % (the `wrath` ctx);
  *  - `penetrationPiercesSpellResist` needs no extra rule: Penetration already pierces a Block roll in
  *    processCombatTick, and the spell resist is the mob's `spellResist`;
