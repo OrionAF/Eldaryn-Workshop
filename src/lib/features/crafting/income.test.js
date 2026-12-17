@@ -1,0 +1,24 @@
+import { expect, it } from 'vitest';
+import { dailyIncome, firstSources } from './income.js';
+
+it('adds Progress and the raid steps that still drop materials', () => {
+  const { gold, items, rows } = dailyIncome({ band: 'D', raid: 'raid_3', raidSteps: 8 });
+  // 144 ten-minute units at 13 %, and 6 of the 8 steps at 1-2 ore each
+  expect(items.iron_ore).toBeCloseTo(144 * 0.13 + 6 * 1.5);
+  expect(items.cobalt_ore).toBeCloseTo(144 * 0.062 + 6 * 0.45);
+  expect(items.binding_essence).toBe(0);
+  // Gold has no daily limit on steps: 240 + 10 a step
+  expect(gold).toBe(120 * 24 + 8 * 240 + 10 * 28);
+  expect(rows.find((r) => r.id === 'iron_ore')).toMatchObject({ raid: 9 });
+});
+
+it('gives nothing without sources', () => {
+  const { gold, items } = dailyIncome({ band: null, raid: null, raidSteps: 6 });
+  expect(gold).toBe(0);
+  expect(Object.values(items).every((v) => v === 0)).toBe(true);
+});
+
+it('knows where a material first drops', () => {
+  expect(firstSources('cobalt_ore')).toMatchObject({ band: { id: 'B' }, raid: { id: 'raid_2' } });
+  expect(firstSources('astral_shard')).toMatchObject({ band: { id: 'E' }, raid: { id: 'raid_5' } });
+});

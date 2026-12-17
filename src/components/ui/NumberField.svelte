@@ -149,6 +149,7 @@
   input {
     flex: 1;
     width: 100%;
+    height: 100%; /* the whole box takes the tap, not only the text line */
     min-width: 0;
     padding: 0;
     border-radius: 0;

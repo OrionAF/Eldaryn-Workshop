@@ -7,7 +7,7 @@
    * The second button reads "Confirm <verb>", the verb being the label's first word, so every confirm
    * in the app is worded the same way; pass `confirmLabel` only when that would read wrong.
    */
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import Button from './ui/Button.svelte';
 
   /** A confirm that nobody answers reverts after this long (design-system §4.10). */
@@ -20,15 +20,21 @@
   let confirming = $state(false);
   let row = $state(null);
   let timer = null;
+  const uid = $props.id();
 
   function arm() {
     confirming = true;
     clearTimeout(timer);
     timer = setTimeout(disarm, REVERT_MS);
   }
-  function disarm() {
+  // Backing out, or letting it revert, hands the keyboard back to the button that asked.
+  async function disarm() {
     clearTimeout(timer);
+    const held = row?.contains(document.activeElement);
     confirming = false;
+    if (!held) return;
+    await tick();
+    if (document.activeElement === document.body) document.querySelector(`[data-confirm-ask="${uid}"]`)?.focus();
   }
   function confirm() {
     disarm();
@@ -43,7 +49,7 @@
 </script>
 
 {#if !confirming}
-  <Button {variant} {size} {disabled} {reason} onclick={arm}>{label}</Button>
+  <Button {variant} {size} {disabled} {reason} data-confirm-ask={uid} onclick={arm}>{label}</Button>
 {:else}
   <span class="confirm-row" bind:this={row} role="group" aria-label={label}>
     {#if prompt}<span class="confirm-prompt">{prompt}</span>{/if}
