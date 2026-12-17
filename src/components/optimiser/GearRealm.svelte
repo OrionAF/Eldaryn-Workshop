@@ -1,6 +1,6 @@
 <script>
   /**
-   * GearRealm.svelte - which gear the run optimises, under the Optimiser's preset picker: the base set the preset
+   * GearRealm.svelte - which gear the run uses, under the preset picker of the Optimiser and the Duel: the base set the preset
    * wears or the Oblivion set, and why when that is not simply the realm the character is in (Game/pve-content.md
    * §9). Warns when the Oblivion set is empty.
    */
@@ -11,8 +11,8 @@
   import Banner from '../ui/Banner.svelte';
   import Button from '../ui/Button.svelte';
 
-  /** `realm`: the realm the fight uses (ui/optimiserSetup.js fightRealm); `targetKind`: the fight's kind. */
-  let { character, preset, realm, targetKind } = $props();
+  /** `realm`: the realm the fight uses (ui/optimiserSetup.js fightRealm); `targetKind`: the fight's kind; `verb`: what the tool does with the gear. */
+  let { character, preset, realm, targetKind = null, verb = 'Optimises' } = $props();
 
   const rift = $derived(realm === 'oblivion');
   const standsIn = $derived(activeRealmOf(character));
@@ -29,7 +29,7 @@
 
 <p class="gear" class:rift data-testid="gear-realm" data-realm={realm}>
   {#if rift}<span aria-hidden="true">◆</span>{/if}
-  <span>Optimises your <b>{rift ? 'Oblivion gear' : `base gear (${setLabel})`}</b>. {why}</span>
+  <span>{verb} your <b>{rift ? 'Oblivion gear' : `base gear (${setLabel})`}</b>. {why}</span>
 </p>
 {#if rift && empty}
   <Banner variant="warn" lead="No Oblivion gear here.">

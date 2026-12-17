@@ -11,9 +11,8 @@
    */
   import {
     FIGHT_KINDS, DUNGEON_OPTIONS, RAID_OPTIONS, STEP_OPTIONS, FLOOR_OPTIONS, AFFINITY_OPTIONS, FORTRESS_OPTIONS, oblivionRunOf,
-    detectFightKind, verifyFightLog, describeFight, fightKindLabel, fortressGroupOf, isPveKind, celestialSeatOf, celestialPartnersOf, crusadeRunOf, arenaOpponentOf, bestArenaCheck,
+    detectFightKind, verifyFightLog, describeFight, fightKindLabel, fortressGroupOf, isPveKind, celestialSeatOf, celestialPartnersOf, crusadeRunOf, arenaOpponentOf, bestArenaCheck, bestRealmCheck,
   } from '../../lib/features/verifyLog.js';
-  import { buildFighter } from '../../lib/build/fighter.js';
   import { opponentFighter, missingStats } from '../../lib/features/duel.js';
   import Panel from '../ui/Panel.svelte';
   import ImportPointer from '../import/ImportPointer.svelte';
@@ -26,6 +25,8 @@
    * `duel`: what the Duel tab has picked (`{presetId, opponent}`, the opponent null when it is "All opponents").
    * An Arena log is checked against the opponent it was fought with when that one is saved, else the tab's,
    * and against whichever of the character's presets fits it: the game fights with the preset active there.
+   * No log names the realm it was fought in, so with Oblivion unlocked the gear of both is tried and the one that
+   * fits is named (features/verifyLog.js realmsOfLog).
    * @type {{fighters?: {attacker: Object, defender: Object, label: string}|null, handoff?: {text: string, n: number}|null, pickOne?: boolean, character?: Object|null, duel?: {presetId: string, opponent: Object|null}|null}}
    */
   let { fighters = null, handoff = null, pickOne = false, character = null, duel = null } = $props();
@@ -51,6 +52,8 @@
   const loaded = $derived(!!text.trim());
   const pve = $derived(isPveKind(kind));
   const presets = $derived(character?.presets ?? []);
+  /** " in Oblivion gear", only for a character that has two realms to tell apart. */
+  const inGear = (realm) => (character?.oblivion?.unlocked ? ` in ${realm === 'oblivion' ? 'Oblivion' : 'base'} gear` : '');
   const preset = $derived(presets.find((p) => p.id === presetPick) ?? presets.find((p) => p.id === character?.activePresetId) ?? presets[0] ?? null);
   const presetOptions = $derived(presets.map((p) => ({ value: p.id, label: p.name })));
   const kindHint = $derived(
@@ -104,9 +107,9 @@
         if (best) {
           const nameOf = (id) => presets.find((p) => p.id === id)?.name ?? 'a preset';
           arenaInfo = {
-            preset: nameOf(best.presetId), opponent: opp.name || 'Opponent', known: !!fought, named: typeof parsed.opponentId === 'string',
+            preset: `${nameOf(best.presetId)}${inGear(best.realm)}`, opponent: opp.name || 'Opponent', known: !!fought, named: typeof parsed.opponentId === 'string',
             tab: duel?.presetId && duel.presetId !== best.presetId ? nameOf(duel.presetId) : '',
-            others: best.tried.filter((x) => x.presetId !== best.presetId).map((x) => `${nameOf(x.presetId)}: ${x.differences} difference${x.differences === 1 ? '' : 's'}`),
+            others: best.tried.filter((x) => x.presetId !== best.presetId || x.realm !== best.realm).map((x) => `${nameOf(x.presetId)}${inGear(x.realm)}: ${x.differences} difference${x.differences === 1 ? '' : 's'}`),
           };
           report = best.report;
           checkedAs = `${describeFight(kind, {})}, against ${arenaInfo.preset} vs ${arenaInfo.opponent}`;
@@ -121,7 +124,6 @@
         ...(run ? { difficulty: run.difficulty ?? undefined, mythicPlus: run.mythicPlus } : {}),
       };
       const against = useFighters && canUseFighters;
-      const sides = !against ? {} : pve ? { attacker: buildFighter(character, preset.id, kind === 'oblivion' ? { realm: 'oblivion' } : undefined) } : { attacker: fighters.attacker, defender: fighters.defender };
       // Celestial: a partner saved as an opponent (imported from that player's Rankings profile) is checked too
       const partners = kind !== 'celestial' ? [] : celestialPartnersOf(parsed, character?.name).map((p) => {
         const o = p.playerId ? (character?.opponents ?? []).find((x) => x.imported?.playerId === p.playerId) : null;
@@ -129,8 +131,9 @@
         return fighter && missingStats(fighter).length === 0 ? { index: p.index, name: p.name ?? o.name, fighter } : null;
       }).filter(Boolean);
       partnerNames = partners.map((p) => p.name);
-      report = verifyFightLog(parsed, { kind, target: picked, partners, ...sides });
-      checkedAs = `${describeFight(kind, picked)}${against ? `, against ${pve ? preset.name : fighters.label}` : ''}`;
+      const best = against && pve ? bestRealmCheck(parsed, { character, presetId: preset.id, kind, target: picked, partners }) : null;
+      report = best?.report ?? verifyFightLog(parsed, { kind, target: picked, partners, ...(against ? { attacker: fighters.attacker, defender: fighters.defender } : {}) });
+      checkedAs = `${describeFight(kind, picked)}${against ? `, against ${best ? `${preset.name}${inGear(best.realm)}` : fighters.label}` : ''}`;
     } catch (e) {
       error = `Could not check this log: ${e.message}`;
     }

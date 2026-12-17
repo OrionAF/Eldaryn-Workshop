@@ -2,7 +2,7 @@ import { it, expect, vi, afterEach } from 'vitest';
 
 const values = { a: 1000, b: 2000 };
 vi.mock('../../lib/build/stats.js', () => ({
-  computePresetStats: (_c, id) => ({ effective: { totalAttack: values[id], totalHp: 500 }, source: 'model', sheetStatus: 'none' }),
+  computePresetStats: (_c, id, { realm }) => ({ effective: { totalAttack: values[id] + (realm === 'oblivion' ? 7 : 0), totalHp: 500 }, source: 'model', sheetStatus: 'none' }),
 }));
 
 import PresetCompare from './PresetCompare.svelte';
@@ -73,4 +73,17 @@ it('Confirm delete deletes the preset and offers Undo on the toast', async () =>
   expect(notifications.toasts.at(-1)).toMatchObject({ message: 'Deleted c', action: { label: 'Undo' } });
   del.mockRestore();
   resetNotifications();
+});
+
+it('in the Oblivion realm the stats and the gear row are the Oblivion gear, and it says so', () => {
+  const c = { ...character(), equipment: { oblivion: { items: { WEAPON: {}, BELT: {} } } } };
+  t = setup(PresetCompare, { character: { ...c, oblivion: { unlocked: true, activeRealm: 'base' } } });
+  expect(t.q('[data-testid="compare-realm"]')).toBeNull();
+  expect(t.q('tr[data-row="gear"]').textContent).toContain('Gear Set 1');
+  const base = t.q('tr[data-row="totalAttack"] td').textContent;
+  t.done();
+  t = setup(PresetCompare, { character: { ...c, oblivion: { unlocked: true, activeRealm: 'oblivion' } } });
+  expect(t.q('[data-testid="compare-realm"]').textContent).toContain('Oblivion gear');
+  expect(t.q('tr[data-row="gear"]').textContent).toContain('Oblivion · 2 items');
+  expect(t.q('tr[data-row="totalAttack"] td').textContent).not.toBe(base);
 });

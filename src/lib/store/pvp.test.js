@@ -132,3 +132,15 @@ it('restoreAllOpponents brings back only as many as the cap leaves room for', ()
   expect(opps()).toHaveLength(MAX_OPPONENTS);
   expect(opps()[0].name).toBe('First');
 });
+
+it('a clone copies the stats of the realm the character is in', () => {
+  const c = rosterStore.current;
+  const preset = c.presets[0].id;
+  rosterStore.setOblivionUnlocked(true);
+  rosterStore.setOblivionSheet({ totalHp: 777, totalAttack: 55 }, preset);
+  rosterStore.cloneOpponentFromPreset(preset, 'WARRIOR_DPS', 'Base');
+  rosterStore.setActiveRealm('oblivion');
+  rosterStore.cloneOpponentFromPreset(preset, 'WARRIOR_DPS', 'Rift');
+  expect(opps()[0].sheet.values.totalHp).not.toBe(777);
+  expect(opps()[1].sheet.values).toMatchObject({ totalHp: 777, totalAttack: 55 });
+});

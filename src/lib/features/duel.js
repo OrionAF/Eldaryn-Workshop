@@ -91,9 +91,10 @@ export function missingStats(fighter) {
  * @param {string} presetId
  * @param {string} spec  SpecKey, any class
  * @param {string} [name]
+ * @param {{realm?: 'base'|'oblivion'}} [opts]  whose gear the copied stats come from
  */
-export function cloneAsOpponent(character, presetId, spec, name) {
-  const f = buildFighter(character, presetId);
+export function cloneAsOpponent(character, presetId, spec, name, opts) {
+  const f = buildFighter(character, presetId, opts);
   const cls = classOfSpec(spec) ?? f.class;
   return normaliseOpponent({
     name: name || `${character.presets.find((p) => p.id === f.presetId)?.name ?? 'Preset'} clone`,

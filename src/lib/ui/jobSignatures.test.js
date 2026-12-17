@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { dropSignature, floorScanSignature, restoredJobSignature } from './jobSignatures.js';
+import { dropSignature, duelSignature, floorScanSignature, restoredJobSignature } from './jobSignatures.js';
+import { cloneAsOpponent } from '../features/duel.js';
+import { fixtureCharacter } from '../build/fixtures.js';
+import { normaliseCharacter } from '../model/index.js';
 
 const char = (over = {}) => ({ id: 'c1', equipment: { weapon: 1 }, presets: [{ id: 'p1' }], drop: null, dropCheck: null, ...over });
 const find = (c) => (id) => (c && c.id === id ? c : null);
@@ -33,5 +36,33 @@ describe('restoredJobSignature', () => {
   it('an unknown tool keeps its saved signature', () => {
     const job = mk(char(), 'mystery');
     expect(restoredJobSignature(job, find(char()))).toBe(job.signature);
+  });
+});
+
+describe('duelSignature', () => {
+  const raw = fixtureCharacter('WARRIOR');
+  const c = normaliseCharacter({ ...raw, opponents: [{ ...cloneAsOpponent(raw, 'p1', 'WARRIOR_TANK', 'Tanky'), id: 'opp-a' }] });
+  const inRealm = (activeRealm, edit = () => {}) => {
+    const next = JSON.parse(JSON.stringify(c));
+    next.oblivion.activeRealm = activeRealm;
+    edit(next);
+    return next;
+  };
+  const sig = (ch, realm) => duelSignature(ch, 'p1', 'opp-a', 'both', 200, realm);
+
+  it('follows the gear of the realm the run used, not the realm the character is in', () => {
+    expect(sig(c, 'oblivion')).not.toBe(sig(c, 'base'));
+    expect(sig(inRealm('oblivion'), 'base')).toBe(sig(c, 'base'));
+    const noRift = inRealm('base', (n) => { n.equipment.oblivion.items = {}; });
+    expect(sig(noRift, 'base')).toBe(sig(c, 'base'));
+    expect(sig(noRift, 'oblivion')).not.toBe(sig(c, 'oblivion'));
+  });
+
+  it('a restored job recomputes in its own realm; one saved without a realm fought with base gear', () => {
+    const meta = { presetId: 'p1', opponentId: 'opp-a', seat: 'both', n: 200 };
+    const here = inRealm('oblivion');
+    const restored = (m) => restoredJobSignature({ tool: 'duel', request: { meta: m }, signature: sig(c, m.realm) }, find(here));
+    expect(restored({ ...meta, realm: 'oblivion' })).toBe(sig(c, 'oblivion'));
+    expect(restored(meta)).toBe(sig(c, 'base'));
   });
 });

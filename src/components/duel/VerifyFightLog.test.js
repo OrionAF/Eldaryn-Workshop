@@ -192,3 +192,16 @@ it('an Arena log that names nobody: the Duel tab\'s opponent is used, and the re
   open({ ...log, opponentId: 'b'.repeat(24) }, { character, duel: { presetId: pvp.id, opponent: other } });
   expect(text('arena-sides')).toContain('The opponent of this fight is not among your saved opponents');
 });
+
+it('an Arena log fought in the Oblivion gear is held against that gear, whichever realm the character is in now', () => {
+  const { character, pvp, other } = arenaCase();
+  const foe = character.opponents[1];
+  const stats = presetDuelFighter(character, pvp.id).stats;
+  const me = { ...character, oblivion: { unlocked: true, level: 20, activeRealm: 'base', sheet: { presetId: pvp.id, values: { totalHp: stats.totalHp * 2, totalAttack: stats.totalAttack * 2, totalAttackSpeed: 1.2 } } } };
+  const sides = arrange(presetDuelFighter(me, pvp.id, { realm: 'oblivion' }), opponentFighter(foe), 'attacker');
+  const log = { result: runDuel({ attacker: sides.attacker, defender: sides.defender, rng: mulberry32(3), log: true }).result, won: true, opponentId: 'a'.repeat(24) };
+  open(log, { character: me, duel: { presetId: pvp.id, opponent: other } });
+  expect(text('replay-verdict')).toBe('No rule failed');
+  expect(text('replay-checked')).toBe('Checked as Arena duel, against PVP in Oblivion gear vs Tin Can.');
+  expect(text('arena-sides')).toMatch(/PVP in base gear: \d+ differences?/);
+});

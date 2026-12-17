@@ -391,3 +391,38 @@ it('Verify tab in All opponents mode asks to pick one opponent instead of using 
   view = setup(ToolsDuelPage, { tab: 'verify' });
   expect(view.q('#duel-panel-verify').textContent).toContain('pick one opponent first');
 });
+
+it('the duel uses the gear of the realm the character is in, says so, and a run keeps its own realm', async () => {
+  ready();
+  const preset = rosterStore.current.presets[0].id;
+  rosterStore.setOblivionUnlocked(true);
+  rosterStore.setOblivionSheet({ totalHp: 777, totalAttack: 55, totalAttackSpeed: 1 }, preset);
+  __resetJobs({ run: fakeRun((req) => ({ ...summary(0.53, req.n), swapped: summary(0.51, req.n) })) });
+  view = setup(ToolsDuelPage);
+  const gear = () => view.q('[data-testid="gear-realm"]');
+  expect(gear().dataset.realm).toBe('base');
+  expect(gear().textContent).toContain('Fights with your base gear (');
+  click(buttonByText(/^Run /));
+  await vi.waitFor(() => expect(view.q('[data-testid="duel-result"]')).not.toBeNull());
+  expect(calls[0].attacker).toMatchObject({ realm: 'base' });
+  expect(calls[0].attacker.stats.totalHp).not.toBe(777);
+  expect(jobsStore.list.at(-1).context).not.toContain('Oblivion');
+  expect(view.q('[data-testid="other-realm"]')).toBeNull();
+
+  rosterStore.setActiveRealm('oblivion');
+  flushSync();
+  expect(gear().dataset.realm).toBe('oblivion');
+  expect(gear().textContent).toContain('Fights with your Oblivion gear. You are in the Oblivion realm');
+  // the base run is not stale, it is marked as the other gear's
+  expect(view.q('[data-testid="other-realm"]').textContent).toContain('Fought with your base gear.');
+  expect(view.q('[data-testid="duel-output"]').textContent).not.toContain('Setup changed since this run');
+  expect(view.q('[data-testid="fighters-table"]')).toBeNull();
+
+  click(buttonByText(/^Run [\d.]+ duels/));
+  await vi.waitFor(() => expect(calls).toHaveLength(2));
+  expect(calls[1].attacker).toMatchObject({ realm: 'oblivion' });
+  expect(calls[1].attacker.stats).toMatchObject({ totalHp: 777, totalAttack: 55 });
+  expect(jobsStore.list.at(-1).context).toContain('Oblivion gear');
+  await vi.waitFor(() => expect(view.q('[data-testid="fighters-table"]')).not.toBeNull());
+  expect(view.q('[data-testid="other-realm"]')).toBeNull();
+});
