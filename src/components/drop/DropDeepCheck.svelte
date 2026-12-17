@@ -55,7 +55,7 @@
   /** A saved Optimiser run that can stand in for the run without the drop (same preset, goal and space, current). */
   const reuse = $derived(
     baseRequest
-      ? reusableRun(character.runs, { presetId: pid, goal: baseRequest.goal, space: DEEP_SPACES[space], character, isCurrent: (r) => !runIsStale(r, character) })
+      ? reusableRun(character.runs, { presetId: pid, goal: baseRequest.goal, realm, space: DEEP_SPACES[space], character, isCurrent: (r) => !runIsStale(r, character) })
       : null,
   );
 

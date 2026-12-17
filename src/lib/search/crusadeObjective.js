@@ -41,7 +41,8 @@ export function resolveCrusadeTarget(raw) {
   const mythicPlus = plus ?? 0;
   const spec = { kind: CRUSADE_TARGET_KIND, difficulty, ...(plus ? { mythicPlus: plus } : {}) };
   return {
-    kind: CRUSADE_TARGET_KIND, spec, key: stableStringify(spec), realm: 'base',
+    // no realm of its own: the active hero fights it, in the Rift with the Rift gear (Game/pve-content.md §9)
+    kind: CRUSADE_TARGET_KIND, spec, key: stableStringify(spec), realm: null,
     // the three bosses as fought (the screen heuristic reads the first)
     enemy: CRUSADE_HELL_BOSSES.map((b) => {
       const e = crusadeBossEntity(b, SOLO_PLAYERS, difficulty, mythicPlus);

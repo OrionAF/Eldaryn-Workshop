@@ -440,6 +440,7 @@ describe('estimateRun: a target every build clears (the run stops at its first c
     // another build, preset, goal target or Effort: no prediction
     expect(estimateRun(r, { history: [{ ...run, characterKey: 'other' }] }).source.already).toBeUndefined();
     expect(estimateRun(r, { history: [{ ...run, presetId: 'p2' }] }).source.already).toBeUndefined();
+    expect(estimateRun(r, { history: [{ ...run, realm: 'oblivion' }] }).source.already).toBeUndefined();
     expect(estimateRun({ ...r, objective: { kind: 'win-rate', target: 0.6 } }, { history: [run] }).source.already).toBeUndefined();
     expect(estimateRun({ ...r, effort: 'standard' }, { history: [run] }).source.already).toBeUndefined();
   }, 60_000);

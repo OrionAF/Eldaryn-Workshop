@@ -218,8 +218,8 @@ export function regimeOf(want, history) {
 
 /**
  * The newest saved run of exactly this question that stopped at its first check (goal `already`, the other
- * saturated regime: every build clears): the same target key, objective (kind and target), preset, character
- * snapshot (`characterKey`) and Effort. Its check ran on this very build, so this run will very likely stop
+ * saturated regime: every build clears): the same target key, objective (kind and target), preset, realm,
+ * character snapshot (`characterKey`) and Effort. Its check ran on this very build, so this run will very likely stop
  * there too (simulation.md §Estimates). null when there is none.
  */
 export function alreadyRunOf(want, history) {
@@ -230,7 +230,7 @@ export function alreadyRunOf(want, history) {
     if (r.target?.key !== want.targetKey || r.objective?.kind !== want.objectiveKind) continue;
     if ((r.objective?.target ?? null) !== (want.objectiveTarget ?? null)) continue;
     if (r.presetId !== want.presetId || !want.characterKey || r.characterKey !== want.characterKey) continue;
-    if (r.budget?.level !== want.level) continue;
+    if (r.budget?.level !== want.level || (r.realm ?? 'base') !== (want.realm ?? 'base')) continue;
     if (!best || r.at > best.at) best = r;
   }
   return best;
@@ -427,7 +427,7 @@ export function estimateRun(request, { calibration = null, history = [] } = {}) 
   // every build clears: a past run of this exact question on this build stopped at its first check
   const already = alreadyRunOf({
     targetKey: target.key, objectiveKind: objective.kind, objectiveTarget: objective.target ?? null,
-    presetId: request?.presetId, characterKey: prep.characterKey, level: effort.level,
+    presetId: request?.presetId, characterKey: prep.characterKey, level: effort.level, realm: prep.realm,
   }, history);
 
   // ---- builds ----------------------------------------------------------------------------------------

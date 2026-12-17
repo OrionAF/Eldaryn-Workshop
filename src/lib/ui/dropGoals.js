@@ -59,7 +59,7 @@ export const resolveDropGoals = (goals, character, characters = []) => (goals ??
  * The resolved goals a drop in `realm` is judged by: the ones that run, in that realm. A target with no realm
  * of its own (`realm: null`: the dummy, World Boss, dungeons, PVP...) is fought by whichever hero is active
  * (pve-content.md §9), so it judges the drops of both realms, each with that realm's Fighter. Only a target
- * that fixes its realm (an Oblivion floor; Celestial and Crusade, base) is limited to that realm's drops.
+ * that fixes its realm (an Oblivion floor; Celestial, base) is limited to that realm's drops.
  */
 export const goalInRealm = (r, realm) => r.realm == null || r.realm === realm;
 export const goalsForRealm = (resolved, realm) => resolved.filter((r) => r.ok && goalInRealm(r, realm));

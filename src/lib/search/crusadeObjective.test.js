@@ -36,7 +36,7 @@ describe('Crusade target spec', () => {
     expect(t.label).toBe('Crusade Normal, solo');
     expect(t.fidelity).toBe('server-model');
     expect(t.mode).toBe('crusade');
-    expect(t.realm).toBe('base');
+    expect(t.realm).toBeNull(); // the active hero fights it
     expect([t.maxMs, t.seconds]).toEqual([CRUSADE_TIME_LIMIT_MS, 300]);
     expect(t.crusade).toEqual({ difficulty: 'NORMAL', mythicPlus: 0, playerCount: 1 });
     expect(t.enemy.map((m) => m.hp)).toEqual([1555200, 2332800, 2974320]);
@@ -110,10 +110,11 @@ describe('Crusade objectives', () => {
     expect(chunk.main).toEqual(makeObjective({ kind: 'stones' }, resolveTarget(normal)).sample(edge, { seed: 5, from: 0, to: 3 }).main);
   });
 
-  it('prepare runs the search in PVE mode on the base realm', () => {
-    const p = prepare({ character: me, target: normal, objective: { kind: 'win-chance' }, realm: 'oblivion' });
+  it('prepare runs the search in PVE mode, in the realm of the request', () => {
+    const p = prepare({ character: me, target: normal, objective: { kind: 'win-chance' } });
     expect(p.mode).toBe('pve');
     expect(p.realm).toBe('base');
+    expect(prepare({ character: me, target: normal, objective: { kind: 'win-chance' }, realm: 'oblivion' }).realm).toBe('oblivion');
     expect(p.objective.goal).toBe('max');
   });
 });

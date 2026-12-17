@@ -2,9 +2,11 @@
   /**
    * TopBar.svelte - the global chrome (ia.md §2.1, design-system §4.1): brand, G1 character switcher,
    * G2 preset + realm, the Jobs pill slot (filled by the job store slice), save state, G5 activity
-   * bell and G6 settings (import lives in Settings, Advanced). Sticky, one row; collapses by CSS only.
+   * bell and G6 settings (import lives in Settings, Advanced). Sticky, one row; collapses by CSS only. It turns
+   * violet while the character is in the Oblivion realm, so the realm stays visible once RealmStrip scrolls away.
    */
   import { rosterStore } from '../../lib/rosterStore.svelte.js';
+  import { activeRealmOf } from '../../lib/model/oblivion.js';
   import { notifications } from '../../lib/notify.svelte.js';
   import CharacterSwitcher from './CharacterSwitcher.svelte';
   import ContextControls from './ContextControls.svelte';
@@ -18,7 +20,7 @@
   const brandHref = $derived(rosterStore.current.presets.length > 0 ? '#/builds/presets' : '#/character/overview');
 </script>
 
-<header class="topbar">
+<header class="topbar" class:rift={activeRealmOf(rosterStore.current) === 'oblivion'}>
   <a class="brand" href={brandHref}>
     <span class="mark" aria-hidden="true">◆</span>
     <span class="word">Eldaryn Workshop</span>
@@ -56,6 +58,7 @@
     background: var(--surface-1);
     border-bottom: 1px solid var(--brass-700);
   }
+  .topbar.rift { background: var(--rarity-oblivion-bg); border-bottom: 2px solid var(--frame-oblivion); }
   .brand {
     display: inline-flex;
     align-items: center;

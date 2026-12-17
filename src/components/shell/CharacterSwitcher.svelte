@@ -10,6 +10,7 @@
   import { notify } from '../../lib/notify.svelte.js';
   import { undoGoneMessage } from '../../lib/deleteUndo.js';
   import { AFTER_IMPORT_PAGE_ID } from '../../lib/routes.js';
+  import { activeRealmOf } from '../../lib/model/oblivion.js';
   import Menu from '../ui/Menu.svelte';
   import Select from '../ui/Select.svelte';
   import Button from '../ui/Button.svelte';
@@ -34,7 +35,7 @@
   let editClass = $state(NONE);
 
   // In the Oblivion realm the hero's own level shows (the Rift hero levels separately from the base one).
-  const inRift = (c) => c.oblivion?.unlocked === true && c.oblivion.activeRealm === 'oblivion';
+  const inRift = (c) => activeRealmOf(c) === 'oblivion';
   const sub = (c) => `${c.class ? classLabel(c.class) : 'No class'} · ${inRift(c) ? `Oblivion Lv ${c.oblivion.level ?? 0}` : `Lv ${c.level ?? 1}`}`;
   const items = $derived([
     ...characters.map((c) => ({
@@ -115,7 +116,7 @@
     <ClassCrest cls={character.class} />
     <span class="text">
       <b class="name">{character.name}</b>
-      <span class="sub">{sub(character)}</span>
+      <span class="sub" class:rift={inRift(character)}>{sub(character)}</span>
     </span>
     <span class="chev" aria-hidden="true">▾</span>
   </button>
@@ -199,6 +200,7 @@
   .text { display: grid; line-height: 1.15; min-width: 0; }
   .name { font-size: var(--fs-14); max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sub { font-size: var(--fs-12); color: var(--text-muted); white-space: nowrap; }
+  .sub.rift { color: var(--scope-oblivion); }
   .chev { color: var(--text-muted); }
   .pop { position: absolute; top: calc(100% + var(--sp-1)); left: 0; min-width: 280px; z-index: var(--z-popover); }
   .form { display: grid; gap: var(--sp-3); }

@@ -21,6 +21,7 @@
   import { forgeStackExcess } from '../../lib/model/forge.js';
   import { FORGE_STAT_STACK_LIMIT } from '../../lib/game/forge.js';
   import { slotsForRealm, socketSlots } from '../../lib/game/gear.js';
+  import { activeRealmOf } from '../../lib/model/oblivion.js';
   import { STONE_TYPES } from '../../lib/game/stones.js';
   import Tabs from '../ui/Tabs.svelte';
   import Panel from '../ui/Panel.svelte';
@@ -42,11 +43,12 @@
   import { jobsStore, isStale } from '../../lib/jobs.svelte.js';
   import { scaleFormat } from '../statWeights/statWeightsView.js';
 
-  // `tab` is the optional third hash segment: 'stones' opens the Enchant stones tab.
+  // `tab` is the optional third hash segment: 'stones' opens the Enchant stones tab, 'oblivion' the Oblivion set.
   let { realm: realmProp = null, tab = null } = $props();
 
   const character = $derived(rosterStore.current);
-  let setTab = $state('set1');
+  // opens on the gear of the realm the character is in; the 'oblivion' tab segment asks for that set
+  let setTab = $state(untrack(() => (tab === 'oblivion' || activeRealmOf(rosterStore.current) === 'oblivion' ? 'oblivion' : 'set1')));
   let view = $state('equipment');
   let selectedSlot = $state('WEAPON');
   let selectedStoneId = $state(null);

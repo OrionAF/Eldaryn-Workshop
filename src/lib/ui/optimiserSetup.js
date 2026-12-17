@@ -16,6 +16,7 @@ import { formatFlat } from '../format.js';
 import { normaliseRelicBudget } from '../search/relicProgression.js';
 import { normaliseForgeLimit } from '../search/forgePieces.js';
 import { normaliseIchorBudget } from '../search/boardAllocation.js';
+import { activeRealmOf } from '../model/oblivion.js';
 
 /** Keys a stored target/objective carries beyond the spec itself (the result's echo adds them). */
 const TARGET_ECHO = ['label', 'key', 'mode', 'fidelity', 'assumptions'];
@@ -193,8 +194,26 @@ export function setupFromRun(run, character, defaultEffort = 'standard', charact
   );
 }
 
-/** The character the search sees: the saved run history is not an input and must not move the characterKey. */
-export const searchCharacter = (character) => ({ ...JSON.parse(JSON.stringify(character)), runs: [] });
+/**
+ * The character the search sees: the saved run history is not an input and must not move the characterKey. Nor is
+ * the realm the character stands in: a request and its run carry their own `realm`, so switching realm does not
+ * make a run stale (realmMismatch says when a run used the other realm's gear).
+ */
+export function searchCharacter(character) {
+  const c = { ...JSON.parse(JSON.stringify(character)), runs: [] };
+  if (c.oblivion?.activeRealm) c.oblivion.activeRealm = 'base';
+  return c;
+}
+
+/** The realm whose gear a fight uses: the target's own when the game fixes it, else the one the character is in. */
+export const fightRealm = (resolvedTarget, character) => resolvedTarget?.realm ?? activeRealmOf(character);
+
+/** Target kinds the game ties to one realm (their resolved `realm` is never null). */
+const FIXED_REALM_KINDS = [CELESTIAL_TARGET_KIND, 'oblivion'];
+
+/** Whether a run ({target, realm}) used the other realm's gear than the same fight would use now. */
+export const realmMismatch = (run, character) =>
+  !FIXED_REALM_KINDS.includes(run?.target?.kind) && (run?.realm ?? 'base') !== activeRealmOf(character);
 
 /**
  * Is a saved run out of date against the character as it is now? A run is measured on one snapshot (its
@@ -236,6 +255,7 @@ export function requestOf(setup, character, characters = []) {
     character: searchCharacter(character),
     ...(partner ? { partner } : {}),
     presetId: setup.presetId,
+    realm: activeRealmOf(character), // a target with a realm of its own overrides it (search.js prepare)
     target: freshTarget(setup.target),
     objective: JSON.parse(JSON.stringify(setup.objective)),
     space: { ...setup.space },

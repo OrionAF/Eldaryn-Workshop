@@ -9,6 +9,7 @@
   import { rosterStore } from '../../lib/rosterStore.svelte.js';
   import { notify } from '../../lib/notify.svelte.js';
   import { computePresetStats } from '../../lib/build/stats.js';
+  import { activeRealmOf } from '../../lib/model/oblivion.js';
   import { sourceContributions } from '../../lib/build/contribution.js';
   import { sheetKeysForClass, sheetKeyMeta, normaliseSheetValues } from '../../lib/engine/pipeline/sheet.js';
   import Panel from '../ui/Panel.svelte';
@@ -30,7 +31,7 @@
   const unlocked = $derived(!!character.oblivion?.unlocked);
 
   // The realm is the one in the top bar (G2): this page has no realm switch of its own.
-  const realm = $derived(unlocked && character.oblivion.activeRealm === 'oblivion' ? 'oblivion' : 'base');
+  const realm = $derived(activeRealmOf(character));
 
   const stats = $derived(computePresetStats(character, preset.id, { realm }));
   const owner = $derived(realm === 'oblivion' ? (character.presets.find((p) => p.id === character.oblivion.sheet?.presetId) ?? null) : preset);
