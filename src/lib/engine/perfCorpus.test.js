@@ -115,6 +115,7 @@ function corpus(c, opponent) {
 // carry the damage wrath left (log hashes), and wrath starts after 30 000 ms, not at it (Marksmanship's outcomes).
 // Same day, §16.5: ENRAGED entries with a rebound after 20 s re-recorded, the frenzy growth counts twice in it.
 // Same day, §16.6: ENRAGED entries re-recorded again, wrath leaves lifesteal whole and the rebound rounds as the server does.
+// Same day, §16.7: the Necromancer ENRAGED entries, ramp from the end of the summon window and minion lifesteal whole.
 const EXPECTED = {
   'WARRIOR_DPS': {
     dummy: ['218b107f', 'f6cca40d'],
@@ -220,7 +221,7 @@ const EXPECTED = {
     raid: ['3d93a935', '12311046'],
     oblivion: ['cf9be161', '1c22a7b2'],
     'oblivion-cut': ['277127f7', '616c6f21'],
-    worldBoss: ['ac3db7d1', '86e5e382'],
+    worldBoss: ['946ee929', '34bb0384'],
     'pvp-attacker': ['b6e89f0c', '22373a79'],
     'pvp-defender': ['8f299a3e', 'f8e890ad'],
   },
@@ -232,7 +233,7 @@ const EXPECTED = {
     raid: ['e16674f5', 'cfeb4f3f'],
     oblivion: ['fc20ffc9', 'e7022287'],
     'oblivion-cut': ['42f971a8', '5d6ae738'],
-    worldBoss: ['55f6dca5', '5ad9e922'],
+    worldBoss: ['67792db9', '5ad9e922'],
     'pvp-attacker': ['eb65f29c', 'd48e49c9'],
     'pvp-defender': ['c169a0de', '9dc5fcd3'],
   },

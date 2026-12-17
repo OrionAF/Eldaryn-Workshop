@@ -79,7 +79,7 @@ export const REGEN_PULSES_PER_SEC = 10;
  *   wrath cut while it holds
  * @property {number} [attackerReflectMult]  the cut on reflected damage (minion thorns); defaults to
  *   attackerOutputMult. The World Boss wrath cut leaves reflects alone (combat-pve.md §16)
- * @property {number} [attackerLeechMult]  the cut on the damage the player's lifesteal reads; defaults to
+ * @property {number} [attackerLeechMult]  the cut on the damage the player's and the minion's lifesteal read; defaults to
  *   attackerOutputMult. The World Boss wrath cut leaves lifesteal alone (server logs, combat-pve.md §16.6)
  * @property {boolean} [fullBlockReflect=false]  2.9.7 Retribution at 25+ stacks: a clean block carries
  *   `unblockedDamage` (combat-pve.md §23)
@@ -414,11 +414,12 @@ export function processCombatTick(player, enemy, attackerHp, defenderHp, timers,
     if (sw) {
       // 3.0.1 (3.0.0 L1133846-1133870): the enemy's Block and Miss can stop the swing
       const av = rollMinionSwingAvoidance(minion, enemy.blockChance, enemy.missChance, lane(minionLane, 'avoid'));
-      const dmg = cutBy(minionSwingDamage(sw.damage, av, enemy.damageReduction), attackerOutputMult);
+      const full = minionSwingDamage(sw.damage, av, enemy.damageReduction);
+      const dmg = cutBy(full, attackerOutputMult);
       const s = absorbWithShield(defShield, dmg);
       defShield = s.shieldHp;
       defHp = Math.max(0, defHp - s.hpDamage);
-      healMinionLifesteal(minion, dmg);
+      healMinionLifesteal(minion, cutBy(full, attackerLeechMult));
       events.push({
         timestamp,
         type: sw.isCrit && !av.avoided ? 'minion_crit' : 'minion_hit',

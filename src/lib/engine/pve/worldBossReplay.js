@@ -434,7 +434,7 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
   }
 
   // does a debuff in the log change the boss? One that is not a plain debuff of the given sheet may
-  const plainDebuffs = new Set((model?.spells ?? []).filter((s) => s.spell?.debuff && !CHANGES_BOSS.test(JSON.stringify(s.spell))).map((s) => s.species));
+  const plainDebuffs = new Set((model?.spells ?? []).filter((s) => s.spell && !CHANGES_BOSS.test(JSON.stringify(s.spell))).map((s) => s.species));
   const debuffed = rows.some((e) => (DEBUFF_PASS.test(e.type) || e.type === 'attacker_spell_debuff_applied') && !plainDebuffs.has(e.spell?.species));
 
   // ---- terminal: duration, death and the damage the client adds up ----
@@ -533,7 +533,9 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
   };
   const playerSizesFixed = model && !model.stacks && !buffs(model.spells, ['ATTACK_PERCENT', 'CRIT_DAMAGE', 'PENETRATION']);
   const bossSizesFixed = model && !model.stacks && !debuffed && !buffs(model.spells, ['DAMAGE_REDUCTION']);
-  const bossAttackAt = (ts) => model.hooks?.enemyAt?.(ts)?.attack ?? 0;
+  // the ramp counts from the end of the opening summon window
+  const bossAt = (ts) => model.hooks?.enemyAt?.(ts - window);
+  const bossAttackAt = (ts) => bossAt(ts)?.attack ?? 0;
   const playerWant = (e) => {
     const m = wrath && e.timestamp > wrathAfter ? wrath.mult : 1;
     const list = e.type === 'defender_block' ? playerSizes.pen : e.type === 'attacker_crit' ? [playerSizes.C] : [playerSizes.N];
@@ -611,13 +613,16 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
     }
     // the player side: a boss hit takes exactly its damage off (no shield), else never raises HP
     const exact = model ? !(P.shieldMax > 0) : false;
+    // a max-HP stack or buff that ends on the hit's tick clamps the HP first, down to the sheet's max at most
+    const maxHpMoves = model && (model.stacks || buffs(model.spells, ['HP_PERCENT']));
+    const clamped = (from, e) => maxHpMoves && e.attackerHpAfter > 0 && e.attackerHpAfter + e.damage < from && e.attackerHpAfter + e.damage >= P.maxHp;
     for (let k = 1; k < rows.length; k++) {
       const e = rows[k];
       if (!BOSS_HIT.has(e.type)) continue;
       const p = rows[k - 1];
       if (model?.chrono && p.timestamp === e.timestamp && p.type.startsWith('attacker_spell_')) continue;
       const want = Math.max(0, p.attackerHpAfter - e.damage);
-      if (exact ? e.attackerHpAfter === want : e.attackerHpAfter <= p.attackerHpAfter) c.ok();
+      if (exact ? e.attackerHpAfter === want || clamped(p.attackerHpAfter, e) : e.attackerHpAfter <= p.attackerHpAfter) c.ok();
       else c.bad('player HP after a boss hit is wrong', { index: k, timestamp: e.timestamp, expected: exact ? want : `<= ${p.attackerHpAfter}`, actual: e.attackerHpAfter });
     }
     c.note('the boss HP starts at bossHp, as the replay screen shows it (L1152229-1152236)');
@@ -675,7 +680,7 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
         if (th === undefined) { c.bad(`a lost boss swing (${rows[lost[0]].type}) has no rebound row`, { index: lost[0], timestamp: ts }); continue; }
         if (!sizes) { c.ok(); continue; }
         // a blocked or dodged hit was rolled like any boss hit; one lost to control was not (§16.5)
-        const full = model.hooks.reboundFor({ type: 'attacker_miss' }, model.hooks.enemyAt(ts));
+        const full = model.hooks.reboundFor({ type: 'attacker_miss' }, bossAt(ts));
         const rolled = lost.filter((i) => AVOIDED_SWING.has(rows[i].type)).length * full * BOSS_HIT_SPREAD;
         const want = lost.length * full;
         if (Math.abs(rows[th].damage - want) <= Math.ceil(rolled)) c.ok();

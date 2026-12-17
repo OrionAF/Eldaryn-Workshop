@@ -277,7 +277,8 @@ function sameBuffSet(a, b) {
  * @property {Object|null} [minion]       Necromancer minion (mutated)
  * @property {boolean} [log=true]         false = no event array (the events still drive the stacks)
  * @property {boolean} [liveSpellResist=false]  spell resist = enemy.spellResist only (live loop)
- * @property {((elapsedMs:number) => Object|null)|null} [enemyAt]  per-tick enemy field overrides
+ * @property {((elapsedMs:number) => Object|null)|null} [enemyAt]  per-tick enemy field overrides, by the time
+ *   since the opening summon window ended
  * @property {((event:Object, enemy:Object) => number)|null} [reboundFor]  extra enemy damage per event
  * @property {boolean} [liveLoop=false]  the live progress loop's transform: it fires at the top of the
  *   next tick, before the spell pass, and its heal joins the clamped spell heal (L1074747-1074773,
@@ -470,6 +471,8 @@ export function simulateFight(player, enemy, ctx, rng) {
   // the wrath clock starts after the opening summon window (worldBossWrathStartLogMs, 2.8.2 L2021380-2021405);
   // the tick at exactly `afterMs` still lands in full (server log of 2026-12-17, combat-pve.md §16.4)
   const wrathFromTs = wrath && wrath.mult !== 1 ? ts + wrath.afterMs : Infinity;
+  // the enemy's ramp (`enemyAt`) counts from the end of the window too (Necromancer logs of 2026-12-17, §16.7)
+  const rampFromTs = ts;
   let wrathOn = false;
 
   // per-tick views the spell pass sets and the rest of the tick reads
@@ -840,7 +843,7 @@ export function simulateFight(player, enemy, ctx, rng) {
     }
     let enemyNow = enemyView;
     if (enemyAt) {
-      const over = enemyAt(ts - startMs);
+      const over = enemyAt(ts - rampFromTs);
       if (over) enemyNow = { ...enemyView, ...over };
     }
     if (debuffs.length > 0) {
