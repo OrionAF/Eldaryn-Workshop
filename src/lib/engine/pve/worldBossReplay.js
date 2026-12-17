@@ -289,10 +289,14 @@ export function simulateWorldBoss(attacker, affinity, rng) {
 const PLAYER_SWING = new Set(['attacker_hit', 'attacker_crit', 'defender_block', 'defender_miss']);
 // a boss swing: a hit, an avoid, a swing lost to control, or the minion taking it
 const BOSS_SWING = new Set(['defender_hit', 'attacker_dead', 'attacker_block', 'attacker_miss', 'defender_blind',
-  'defender_paralyze', 'defender_fear', 'minion_damaged']);
+  'defender_paralyze', 'defender_fear', 'attacker_blind', 'attacker_paralyzed', 'minion_damaged']);
 const BOSS_HIT = new Set(['defender_hit', 'attacker_dead']);
-// boss swings whose loss rebounds under Rising Wrath (worldBossHooks CONTROLLED_LOST_SWINGS)
-const LOST_SWING = new Set(['attacker_block', 'attacker_miss', 'defender_blind', 'defender_paralyze', 'defender_fear']);
+// boss swings whose loss rebounds under Rising Wrath (worldBossHooks CONTROLLED_LOST_SWINGS). The server names
+// a blinded or stunned boss swing `attacker_blind` / `attacker_paralyzed`, the app's fight `defender_*`.
+const AVOIDED_SWING = new Set(['attacker_block', 'attacker_miss']);
+const LOST_SWING = new Set([...AVOIDED_SWING, 'defender_blind', 'defender_paralyze', 'defender_fear', 'attacker_blind', 'attacker_paralyzed']);
+// a debuff that changes the boss's swing clock or its hit (a plain bleed or poison does not)
+const CHANGES_BOSS = /attackSpeedReduction|attackReduction/i;
 const SPELL_SCHEDULE = new Set(['attacker_spell_cast', 'attacker_spell_buff_start', 'attacker_spell_end']);
 // rows that take their damage off the boss in the engine (defender_miss is a penetration hit too)
 const BOSS_DAMAGE = new Set([...WORLD_BOSS_DAMAGE_TYPES, 'defender_miss']);
@@ -319,6 +323,12 @@ const buffs = (configs, stats) => (configs ?? []).some((c) => {
 // tick.js mitigateInline (private there): the enemy-hit DR step, without applyDamageReduction's d > 0 guard
 const mitigateInline = (d, dr) => (dr > 0 ? Math.max(1, Math.round(d * (1 - dr / 100))) : d);
 const cutBy = (d, mult) => (mult === 1 ? d : Math.round(d * mult));
+// The server rolls each boss hit within 15 % of the affinity's value (0.851 to 1.146 over the 201 hits of the
+// 2026-12-17 log, combat-pve.md §16.4); the app's fight uses the value itself
+const BOSS_HIT_SPREAD = 0.15;
+// Under wrath the boss loses the cut of a pass's total, rounded once, while each of its `n` rows is rounded on
+// its own: how far the rows' sum can be from the HP lost
+const roundingSlack = (n) => (n > 1 ? Math.floor((n + 1) / 2) : 0);
 
 /** The app's inputs for the attacker against this affinity, and two seeded runs of its fight. */
 function modelOf(attacker, affinity) {
@@ -404,6 +414,28 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
   // the opening summon window: the fight's clock starts when the minion is ready (§12)
   const window = Math.max(0, ...rows.filter((e) => e.timestamp === 0).map((e) => e.summonReadyMs ?? 0));
   const deathAt = rows.findIndex((e) => e.type === 'attacker_dead');
+  // Rising Wrath cuts the player's damage on the ticks after this one. Without an affinity the log may be one.
+  const wrathRec = aff ?? WORLD_BOSS_AFFINITIES.ENRAGED;
+  const wrathAfter = wrathRec.wrathStartMs > 0 && wrathRec.wrathDirectDamagePct < 100 ? window + wrathRec.wrathStartMs : Infinity;
+  // the passes (spells, or debuff ticks) with damage rows: first row -> {end: past the last, dmg, slack: how far its rows may be off}
+  const passes = new Map();
+  for (let i = 0; i < rows.length;) {
+    const cls = runClass(rows[i].type);
+    let j = i + 1;
+    if (cls) {
+      let dmg = 0;
+      let n = 0;
+      for (j = i; j < rows.length && rows[j].timestamp === rows[i].timestamp && runClass(rows[j].type) === cls; j++) {
+        if (BOSS_DAMAGE.has(rows[j].type)) { dmg += rows[j].damage; n++; }
+      }
+      passes.set(i, { end: j, dmg, slack: rows[i].timestamp > wrathAfter ? roundingSlack(n) : 0 });
+    }
+    i = j;
+  }
+
+  // does a debuff in the log change the boss? One that is not a plain debuff of the given sheet may
+  const plainDebuffs = new Set((model?.spells ?? []).filter((s) => s.spell?.debuff && !CHANGES_BOSS.test(JSON.stringify(s.spell))).map((s) => s.species));
+  const debuffed = rows.some((e) => (DEBUFF_PASS.test(e.type) || e.type === 'attacker_spell_debuff_applied') && !plainDebuffs.has(e.spell?.species));
 
   // ---- terminal: duration, death and the damage the client adds up ----
   run('terminal', (c) => {
@@ -424,7 +456,10 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
       else c.bad('time_up is not the last row, at fightDurationMs, of a fight the player outlasted', { index: up, expected: response.fightDurationMs, actual: rows[up].timestamp });
     }
     const sum = worldBossDamageOf(rows);
+    // under wrath the total is the HP the boss lost, and the rows may be a rounding away from it
+    const slack = [...passes.values()].reduce((n, p) => n + p.slack, 0);
     if (sum === response.damageDealt) c.ok();
+    else if (Math.abs(sum - response.damageDealt) <= slack && response.damageDealt === response.bossHp - last.defenderHpAfter) c.ok();
     else c.bad('damageDealt is not the damage the client adds up from the rows', { expected: sum, actual: response.damageDealt });
     if (aff) {
       // the fight runs to the affinity's length counted from the end of the opening summon window
@@ -473,7 +508,7 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
       return;
     }
     if (!model) return c.skip(needSheet);
-    if (rows.some((e) => DEBUFF_PASS.test(e.type) || e.type === 'attacker_spell_debuff_applied')) return c.skip('a debuff on the boss may slow its swing clock');
+    if (debuffed) return c.skip('a debuff on the boss may slow its swing clock');
     schedule(c, (r) => swingTimes(r, BOSS_SWING), 'the boss swing clock');
     c.note(`${MODEL} (the Enraged interval and ramp, §16)`);
   });
@@ -488,7 +523,6 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
   // sizes of the player's swings and the boss's hits
   const P = model?.P;
   const wrath = model?.hooks?.wrath ?? null;
-  const wrathFrom = wrath ? window + wrath.afterMs : Infinity;
   const dr = model?.B.damageReduction ?? 0;
   const playerSizes = model && {
     N: applyDamageReduction(P.attack, dr),
@@ -498,11 +532,10 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
       : [0],
   };
   const playerSizesFixed = model && !model.stacks && !buffs(model.spells, ['ATTACK_PERCENT', 'CRIT_DAMAGE', 'PENETRATION']);
-  const debuffed = rows.some((e) => e.type === 'attacker_spell_debuff_applied');
   const bossSizesFixed = model && !model.stacks && !debuffed && !buffs(model.spells, ['DAMAGE_REDUCTION']);
   const bossAttackAt = (ts) => model.hooks?.enemyAt?.(ts)?.attack ?? 0;
   const playerWant = (e) => {
-    const m = e.timestamp >= wrathFrom ? wrath.mult : 1;
+    const m = wrath && e.timestamp > wrathAfter ? wrath.mult : 1;
     const list = e.type === 'defender_block' ? playerSizes.pen : e.type === 'attacker_crit' ? [playerSizes.C] : [playerSizes.N];
     return list.map((x) => cutBy(x, m));
   };
@@ -515,10 +548,10 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
         const want = playerWant(e);
         if (want.includes(e.damage)) c.ok();
         else c.bad(`player ${e.type} size differs from the sheet`, { index: i, timestamp: e.timestamp, expected: want.join(' or '), actual: e.damage });
-      } else if (bossSizesFixed && BOSS_HIT.has(e.type)) {
-        const want = mitigateInline(bossAttackAt(e.timestamp), P.damageReduction);
-        if (e.damage === want) c.ok();
-        else c.bad('boss hit size differs from the model', { index: i, timestamp: e.timestamp, expected: want, actual: e.damage });
+      } else if (bossSizesFixed && BOSS_HIT.has(e.type) && !(e.type === 'attacker_dead' && e.damage === 0)) { // the server's death row follows the hit's own
+        const [lo, hi] = [1 - BOSS_HIT_SPREAD, 1 + BOSS_HIT_SPREAD].map((m) => mitigateInline(Math.round(bossAttackAt(e.timestamp) * m), P.damageReduction));
+        if (e.damage >= lo && e.damage <= hi) c.ok();
+        else c.bad('boss hit size is outside the model\'s range', { index: i, timestamp: e.timestamp, expected: `${lo} to ${hi}`, actual: e.damage });
       }
     });
     if (!playerSizesFixed) c.note('an attack, crit-damage or penetration buff or a stack sigil changes the player\'s sizes: only boss hits compared');
@@ -551,16 +584,13 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
     let hp = response.bossHp;
     let i = 0;
     while (i < rows.length) {
-      const cls = runClass(rows[i].type);
-      if (cls) {
+      const pass = passes.get(i);
+      if (pass) {
         // a pass: its rows carry the boss HP after the whole pass (fight.js steps 4-5)
-        let j = i;
-        let dmg = 0;
-        while (j < rows.length && rows[j].timestamp === rows[i].timestamp && runClass(rows[j].type) === cls) {
-          if (BOSS_DAMAGE.has(rows[j].type)) dmg += rows[j].damage;
-          j++;
-        }
-        hp = Math.max(0, hp - dmg);
+        const j = pass.end;
+        hp = Math.max(0, hp - pass.dmg);
+        const logged = rows[i].defenderHpAfter;
+        if (logged !== hp && Math.abs(logged - hp) <= pass.slack) hp = logged;
         for (let k = i; k < j; k++) {
           if (!BOSS_DAMAGE.has(rows[k].type)) continue;
           if (rows[k].defenderHpAfter === hp) c.ok();
@@ -639,14 +669,17 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
       const pct = aff.avoidedReboundPct ?? 0;
       const sizes = model && !model.stacks && !debuffed;
       for (const [ts, idx] of byTs) {
-        const lost = idx.filter((i) => LOST_SWING.has(rows[i].type) && (aff.controlledSwingsRebound || rows[i].type === 'attacker_block' || rows[i].type === 'attacker_miss'));
+        const lost = idx.filter((i) => LOST_SWING.has(rows[i].type) && (aff.controlledSwingsRebound || AVOIDED_SWING.has(rows[i].type)));
         if (!lost.length || pct <= 0) continue;
         const th = idx.find((i) => rows[i].type === 'thorns_reflect');
         if (th === undefined) { c.bad(`a lost boss swing (${rows[lost[0]].type}) has no rebound row`, { index: lost[0], timestamp: ts }); continue; }
         if (!sizes) { c.ok(); continue; }
-        const want = lost.length * Math.round((bossAttackAt(ts) * pct) / 100);
-        if (rows[th].damage === want) c.ok();
-        else c.bad(`the rebound is not ${pct} % of the boss hit (uncut by wrath)`, { index: th, timestamp: ts, expected: want, actual: rows[th].damage });
+        // a blocked or dodged hit was rolled like any boss hit; one lost to control was not (§16.5)
+        const full = model.hooks.reboundFor({ type: 'attacker_miss' }, model.hooks.enemyAt(ts));
+        const rolled = lost.filter((i) => AVOIDED_SWING.has(rows[i].type)).length * full * BOSS_HIT_SPREAD;
+        const want = lost.length * full;
+        if (Math.abs(rows[th].damage - want) <= Math.ceil(rolled)) c.ok();
+        else c.bad(`the rebound is not ${pct} % of the boss hit (uncut by wrath)`, { index: th, timestamp: ts, expected: rolled ? `${Math.floor(want - rolled)} to ${Math.ceil(want + rolled)}` : want, actual: rows[th].damage });
       }
       c.note(`the rebound and its size are ${MODEL}`);
       if (model && !sizes) c.note('a stack sigil or a debuff changes the rebound: only its presence is compared');

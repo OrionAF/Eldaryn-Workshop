@@ -539,8 +539,8 @@ describe('world boss hooks (combat-pve.md §16)', () => {
   const enraged = worldBossMob('ENRAGED').affinity;
   it('base hit is 18 % of the max HP at speed 1; the ramp starts at the frenzy', () => {
     const h = worldBossHooks(enraged, 10000);
-    expect(h.enemyAt(0)).toEqual({ attack: 1800, attackSpeed: 1 });
-    expect(h.enemyAt(20000)).toEqual({ attack: 1800, attackSpeed: 1 });
+    expect(h.enemyAt(0)).toMatchObject({ attack: 1800, attackSpeed: 1 });
+    expect(h.enemyAt(20000)).toMatchObject({ attack: 1800, attackSpeed: 1 });
     // 10 s into the frenzy: damage x (1 + 0.03 * 10) = 2340, speed 1 + 0.08 * 10 = 1.8
     const t30 = h.enemyAt(30000);
     expect(t30.attack).toBe(2340);
@@ -553,6 +553,8 @@ describe('world boss hooks (combat-pve.md §16)', () => {
       expect(h.reboundFor({ type }, { attack: 1800 })).toBe(1080);
     }
     expect(h.reboundFor({ type: 'defender_hit' }, { attack: 1800 })).toBe(0);
+    // the frenzy growth counts twice: 10 s in, 1800 * 1.3 * 1.3 * 60 %
+    expect(h.reboundFor({ type: 'defender_paralyze' }, h.enemyAt(30000))).toBe(1825);
     // without controlledSwingsRebound only blocks and dodges rebound
     const plain = worldBossHooks({ ...enraged, controlledSwingsRebound: false }, 10000);
     expect(plain.reboundFor({ type: 'defender_paralyze' }, { attack: 1800 })).toBe(0);
@@ -789,13 +791,14 @@ describe('World Boss through simulatePve', () => {
     expect(reflected.every((e) => e.damage % 1080 === 0)).toBe(true);
   });
 
-  it('wrath cuts swings to wrathDirectDamagePct % from wrathStartMs on; the rebound stays whole', () => {
+  it('wrath cuts swings to wrathDirectDamagePct % after wrathStartMs, not at it; the rebound stays whole', () => {
     const none = worldBossMob('NONE');
     const wrathful = { ...none, affinity: { ...none.affinity, wrathStartMs: 30000, wrathDirectDamagePct: 10 } };
     const r = simulatePve({ fighter: f(), enemy: wrathful, rng: rng(), log: true });
     const hits = r.log.filter((e) => e.type === 'attacker_hit');
-    expect(hits.filter((e) => e.timestamp < 30000).every((e) => e.damage === 1000)).toBe(true);
-    expect(hits.filter((e) => e.timestamp >= 30000).every((e) => e.damage === 100)).toBe(true);
+    expect(hits.some((e) => e.timestamp === 30000)).toBe(true);
+    expect(hits.filter((e) => e.timestamp <= 30000).every((e) => e.damage === 1000)).toBe(true);
+    expect(hits.filter((e) => e.timestamp > 30000).every((e) => e.damage === 100)).toBe(true);
     expect(r.damageDealt).toBe(hits.reduce((a, e) => a + e.damage, 0));
     const enraged = simulatePve({
       fighter: f({ totalHp: 1e9, totalBlockChance: 85, totalAttack: 1 }), enemy: worldBossMob('ENRAGED'),

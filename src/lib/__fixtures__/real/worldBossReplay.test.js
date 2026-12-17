@@ -4,7 +4,12 @@
 // server log and the rules that run on the log alone.
 import { describe, it, expect } from 'vitest';
 import fight from './world-boss-fortified-mystic.json';
-import { decodeWorldBossLog, worldBossReplayCheck, worldBossDamageOf } from '../../engine/pve/worldBossReplay.js';
+import enraged from './world-boss-enraged-mystic-l95.json';
+import rebounds from './world-boss-enraged-sentinel-l43.json';
+import { decodeWorldBossLog, worldBossReplayCheck, worldBossDamageOf, simulateWorldBoss } from '../../engine/pve/worldBossReplay.js';
+import { worldBossHooks } from '../../engine/pve/fight.js';
+import { worldBossMob } from '../../engine/pve/enemies.js';
+import { laneRng } from '../../engine/rng.js';
 import { detectFightKind, fightLogEvents } from '../../features/verifyLog.js';
 
 const rows = decodeWorldBossLog(fight.combatLog);
@@ -81,5 +86,98 @@ describe('real World Boss fight (Adamant Scales, Mystic Mage)', () => {
     const hit = check(edited((r) => { r.splice(12, 0, { ...r[11], type: 'defender_hit', damage: 500000, attackerHpAfter: 2599080 }); }));
     expect(hit.ok).toBe(false);
     expect(rule(hit, 'boss-swings').status).toBe('fail');
+  });
+});
+
+// The user's Mystic Mage against Rising Wrath, with the sheet it fought on (combat-pve.md §16.4)
+describe('real World Boss fight (Rising Wrath, Mystic Mage L95)', () => {
+  const log = enraged.response;
+  const wrathRows = decodeWorldBossLog(log.combatLog);
+  const checkWrath = (response, opts = {}) => worldBossReplayCheck(response, { attacker: enraged.fighter, affinity: 'ENRAGED', ...opts });
+  const tampered = (edit, top = {}) => {
+    const copy = structuredClone(wrathRows);
+    edit(copy);
+    return { ...log, ...top, combatLog: copy };
+  };
+  const at = (r, ts, type) => r.find((e) => e.timestamp === ts && e.type === type);
+
+  it('no rule fails, with the sheet and without the sheet or the affinity', () => {
+    const report = checkWrath(log);
+    expect(report.mismatches).toEqual([]);
+    for (const name of ['terminal', 'player-swings', 'spell-schedule', 'hit-sizes', 'regen', 'hp-chain', 'affinity']) {
+      expect(rule(report, name), name).toMatchObject({ status: 'pass', failed: 0 });
+    }
+    expect(checkWrath(log, { attacker: null }).mismatches).toEqual([]);
+    expect(checkWrath(log, { attacker: null, affinity: null }).mismatches).toEqual([]);
+  });
+
+  it('wrath cuts the ticks after 30 000 ms, not that tick itself', () => {
+    expect(at(wrathRows, 30000, 'attacker_crit').damage).toBe(34755709);
+    expect(at(wrathRows, 30500, 'attacker_hit').damage).toBe(689597); // a tenth of 6 895 974
+    expect(rule(checkWrath(tampered((r) => { at(r, 30000, 'attacker_crit').damage = 3475571; })), 'hit-sizes').status).toBe('fail');
+    expect(rule(checkWrath(tampered((r) => { at(r, 30500, 'attacker_hit').damage = 6895974; })), 'hit-sizes').status).toBe('fail');
+  });
+
+  it('only a rounding is let through, and only in a pass of several damage rows under wrath', () => {
+    // 31 000 ms: two spells whose rows add up to one less than the boss lost
+    expect(rule(checkWrath(tampered((r) => { at(r, 31000, 'attacker_spell_damage').damage -= 1; })), 'hp-chain').status).toBe('fail');
+    // 32 000 ms: one spell; 28 000 ms: three spells, before wrath
+    for (const ts of [32000, 28000]) {
+      expect(rule(checkWrath(tampered((r) => { at(r, ts, 'attacker_spell_damage').damage -= 1; })), 'hp-chain').status, String(ts)).toBe('fail');
+    }
+    expect(rule(checkWrath({ ...log, damageDealt: log.damageDealt - 1 }), 'terminal').status).toBe('fail');
+  });
+
+  it('the app\'s boss swings on the same ticks, and its hits are within 15 % of the app\'s', () => {
+    const hits = wrathRows.filter((e) => e.type === 'defender_hit');
+    expect(hits).toHaveLength(201);
+    const sim = simulateWorldBoss(enraged.fighter, 'ENRAGED', laneRng(1));
+    const times = sim.log.filter((e) => e.type === 'defender_hit' || (e.type === 'attacker_dead' && e.damage > 0)).map((e) => e.timestamp);
+    expect(times.slice(0, 201)).toEqual(hits.map((e) => e.timestamp));
+    const { enemyAt } = worldBossHooks(worldBossMob('ENRAGED').affinity, enraged.fighter.stats.totalHp);
+    const share = hits.map((e) => e.damage / enemyAt(e.timestamp).attack);
+    expect(Math.min(...share)).toBeGreaterThanOrEqual(0.85);
+    expect(Math.max(...share)).toBeLessThanOrEqual(1.15);
+    // the spread is real: a single fixed size would not cover it
+    expect(Math.max(...share) - Math.min(...share)).toBeGreaterThan(0.25);
+  });
+});
+
+// The user's Sentinel against Rising Wrath: dodges, blinds and stuns that deal the hit back (combat-pve.md §16.5)
+describe('real World Boss fight (Rising Wrath, Sentinel L43)', () => {
+  const log = rebounds.response;
+  const own = decodeWorldBossLog(log.combatLog);
+  const run = (response) => worldBossReplayCheck(response, { attacker: rebounds.fighter, affinity: 'ENRAGED' });
+  const tampered = (edit) => {
+    const copy = structuredClone(own);
+    edit(copy);
+    return { ...log, combatLog: copy };
+  };
+  const reboundAt = (r, ts) => r.find((e) => e.timestamp === ts && e.type === 'thorns_reflect');
+
+  it('every rule runs and none fails', () => {
+    const report = run(log);
+    expect(report.mismatches).toEqual([]);
+    expect(report.rules.filter((r) => r.status !== 'pass')).toEqual([]);
+    const thrown = own.filter((e) => e.type === 'thorns_reflect');
+    expect(thrown).toHaveLength(14);
+    // all 14, the death and the Dormant block rule
+    expect(rule(report, 'affinity').checked).toBe(16);
+  });
+
+  it('a stunned or blinded swing deals back 60 %, with the frenzy growth counted twice', () => {
+    const base = rebounds.fighter.stats.totalHp * 0.18 * 0.6;
+    for (const ts of [1000, 14000, 24200, 25600, 26300, 26900, 27500, 31500]) {
+      const ramp = 1 + (0.03 * Math.max(0, ts - 20000)) / 1000;
+      expect(reboundAt(own, ts).damage, String(ts)).toBe(Math.round(base * ramp * ramp));
+    }
+  });
+
+  it('a stunned swing\'s rebound is exact, a dodged one is held to the roll, and a missing one fails', () => {
+    const affinityOf = (edit) => rule(run(tampered(edit)), 'affinity').status;
+    expect(affinityOf((r) => { reboundAt(r, 25600).damage += 1; })).toBe('fail');
+    expect(affinityOf((r) => { reboundAt(r, 29900).damage += 1; })).toBe('pass');
+    expect(affinityOf((r) => { reboundAt(r, 29900).damage *= 1.2; })).toBe('fail');
+    expect(affinityOf((r) => { r.splice(r.indexOf(reboundAt(r, 26900)), 1); })).toBe('fail');
   });
 });
