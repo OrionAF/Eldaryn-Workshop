@@ -277,7 +277,8 @@ function sameBuffSet(a, b) {
  * @property {Object|null} [minion]       Necromancer minion (mutated)
  * @property {boolean} [log=true]         false = no event array (the events still drive the stacks)
  * @property {boolean} [liveSpellResist=false]  spell resist = enemy.spellResist only (live loop)
- * @property {((elapsedMs:number) => Object|null)|null} [enemyAt]  per-tick enemy field overrides
+ * @property {((elapsedMs:number) => Object|null)|null} [enemyAt]  per-tick enemy field overrides, by the time
+ *   since the opening summon window ended
  * @property {((event:Object, enemy:Object) => number)|null} [reboundFor]  extra enemy damage per event
  * @property {boolean} [liveLoop=false]  the live progress loop's transform: it fires at the top of the
  *   next tick, before the spell pass, and its heal joins the clamped spell heal (L1074747-1074773,
@@ -288,7 +289,7 @@ function sameBuffSet(a, b) {
  *   floor cuts the player's Attack itself (`riftPlayer`, pve-content.md §11.1)
  * @property {{afterMs:number, mult:number}|null} [wrath]  World Boss wrath (2.8.2): later than `afterMs` after
  *   the opening summon window, the player's swings, spells, DoT ticks and minion land `mult` of their
- *   damage; thorns and rebound do not (combat-pve.md §16)
+ *   damage; thorns and rebound do not, and lifesteal reads the uncut hit (combat-pve.md §16)
  * @property {Array<{index:number, entity:Object, hp:number, timer:number}>|null} [bystanders]  raid: the
  *   other living mobs, each swinging at the player on its own `timer` (mutated)
  * @property {{regenTimer:number, attackerTimer:number, resume:Object|null}|null} [raidClock]  raid: receives
@@ -470,6 +471,8 @@ export function simulateFight(player, enemy, ctx, rng) {
   // the wrath clock starts after the opening summon window (worldBossWrathStartLogMs, 2.8.2 L2021380-2021405);
   // the tick at exactly `afterMs` still lands in full (server log of 2026-12-17, combat-pve.md §16.4)
   const wrathFromTs = wrath && wrath.mult !== 1 ? ts + wrath.afterMs : Infinity;
+  // the enemy's ramp (`enemyAt`) counts from the end of the window too (Necromancer logs of 2026-12-17, §16.7)
+  const rampFromTs = ts;
   let wrathOn = false;
 
   // per-tick views the spell pass sets and the rest of the tick reads
@@ -486,7 +489,7 @@ export function simulateFight(player, enemy, ctx, rng) {
   const tickOpts = {
     attackerMaxHp: 0, defenderBlinded: false, defenderParalyzedMs: 0, defenderSilencedMs: 0, defenderStaggerStacks: 0,
     defenderFearedMs: 0, attackerShieldHp: 0, defenderShieldHp: 0, healBudget, blocksShieldOverflow, minion,
-    attackerOutputMult: outputMult, attackerReflectMult: outputMult, godstone, mythic,
+    attackerOutputMult: outputMult, attackerReflectMult: outputMult, attackerLeechMult: outputMult, godstone, mythic,
   };
   // the spell pass input, one object per fight refilled each tick (processSpellsTick keeps nothing)
   const spellInput = {
@@ -840,7 +843,7 @@ export function simulateFight(player, enemy, ctx, rng) {
     }
     let enemyNow = enemyView;
     if (enemyAt) {
-      const over = enemyAt(ts - startMs);
+      const over = enemyAt(ts - rampFromTs);
       if (over) enemyNow = { ...enemyView, ...over };
     }
     if (debuffs.length > 0) {
@@ -1154,10 +1157,11 @@ const CONTROLLED_LOST_SWINGS = new Set([...AVOIDED_SWINGS, 'defender_blind', 'de
  *  - `avoidedReboundPct` % of every hit the player blocks or dodges is dealt back (the would-be hit,
  *    before the player's DR); with `controlledSwingsRebound` (2.8.2 Rising Wrath) also every swing lost
  *    to blind, paralyze/stun or fear. The rebound lands in full: the wrath cut does not touch it. The
- *    frenzy's damage growth counts twice in it and nothing is rounded before the end (`reboundAttack`;
- *    server logs of 2026-12-17, combat-pve.md §16.5);
+ *    frenzy's damage growth counts twice in it: the hit, grown and rounded, grows once more before the
+ *    percentage (`reboundAttack`; server logs of 2026-12-17, combat-pve.md §16.5);
  *  - with `wrathStartMs` > 0 (2.8.2), later than that after the opening summon window the player's
- *    direct damage (swings, spells, DoT ticks, minion) lands `wrathDirectDamagePct` % (the `wrath` ctx);
+ *    direct damage (swings, spells, DoT ticks, minion) lands `wrathDirectDamagePct` % (the `wrath` ctx).
+ *    Lifesteal still heals from the full hit (§16.6);
  *  - `penetrationPiercesSpellResist` needs no extra rule: Penetration already pierces a Block roll in
  *    processCombatTick, and the spell resist is the mob's `spellResist`;
  *  - the player's shield mitigation is the record's `shieldMitigation` (0), set by `simulatePve`.
@@ -1172,7 +1176,7 @@ export function worldBossHooks(affinity, playerMaxHp) {
     ? { afterMs: affinity.wrathStartMs, mult: affinity.wrathDirectDamagePct / 100 }
     : null;
   if (!(affinity.hitDamagePctOfMaxHp > 0)) return wrath ? { enemyAt: null, reboundFor: null, wrath } : null;
-  const base = (playerMaxHp * affinity.hitDamagePctOfMaxHp) / 100;
+  const base = Math.round((playerMaxHp * affinity.hitDamagePctOfMaxHp) / 100);
   const enemyAt = (elapsedMs) => {
     const frenzy = Math.max(0, elapsedMs - (affinity.frenzyStartMs ?? 0)) / 1000;
     const dmgMult = 1 + (affinity.damageRampPerSec ?? 0) * frenzy;
@@ -1180,7 +1184,8 @@ export function worldBossHooks(affinity, playerMaxHp) {
       affinity.maxAttackSpeed > 0 ? affinity.maxAttackSpeed : Infinity,
       affinity.baseAttackSpeed + (affinity.attackSpeedRampPerSec ?? 0) * frenzy,
     );
-    return { attack: Math.round(base * dmgMult), attackSpeed: speed, reboundAttack: base * dmgMult * dmgMult };
+    const attack = Math.round(base * dmgMult);
+    return { attack, attackSpeed: speed, reboundAttack: attack * dmgMult };
   };
   const pct = affinity.avoidedReboundPct ?? 0;
   const lost = affinity.controlledSwingsRebound ? CONTROLLED_LOST_SWINGS : AVOIDED_SWINGS;

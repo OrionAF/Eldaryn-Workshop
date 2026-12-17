@@ -555,6 +555,10 @@ describe('world boss hooks (combat-pve.md §16)', () => {
     expect(h.reboundFor({ type: 'defender_hit' }, { attack: 1800 })).toBe(0);
     // the frenzy growth counts twice: 10 s in, 1800 * 1.3 * 1.3 * 60 %
     expect(h.reboundFor({ type: 'defender_paralyze' }, h.enemyAt(30000))).toBe(1825);
+    // the server's rounding: the base hit, then the grown hit, then the rebound (a Sentinel's log, 26 300 ms)
+    const log = worldBossHooks(enraged, 2993863);
+    expect(log.reboundFor({ type: 'defender_blind' }, log.enemyAt(26300))).toBe(457108);
+    expect(log.reboundFor({ type: 'defender_blind' }, log.enemyAt(1000))).toBe(323337);
     // without controlledSwingsRebound only blocks and dodges rebound
     const plain = worldBossHooks({ ...enraged, controlledSwingsRebound: false }, 10000);
     expect(plain.reboundFor({ type: 'defender_paralyze' }, { attack: 1800 })).toBe(0);

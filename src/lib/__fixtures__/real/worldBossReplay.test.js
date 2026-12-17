@@ -6,6 +6,8 @@ import { describe, it, expect } from 'vitest';
 import fight from './world-boss-fortified-mystic.json';
 import enraged from './world-boss-enraged-mystic-l95.json';
 import rebounds from './world-boss-enraged-sentinel-l43.json';
+import warrior from './world-boss-enraged-warrior-l75.json';
+import necromancer from './world-boss-enraged-necromancer-l47.json';
 import { decodeWorldBossLog, worldBossReplayCheck, worldBossDamageOf, simulateWorldBoss } from '../../engine/pve/worldBossReplay.js';
 import { worldBossHooks } from '../../engine/pve/fight.js';
 import { worldBossMob } from '../../engine/pve/enemies.js';
@@ -166,11 +168,22 @@ describe('real World Boss fight (Rising Wrath, Sentinel L43)', () => {
   });
 
   it('a stunned or blinded swing deals back 60 %, with the frenzy growth counted twice', () => {
-    const base = rebounds.fighter.stats.totalHp * 0.18 * 0.6;
+    const base = Math.round(rebounds.fighter.stats.totalHp * 0.18);
     for (const ts of [1000, 14000, 24200, 25600, 26300, 26900, 27500, 31500]) {
       const ramp = 1 + (0.03 * Math.max(0, ts - 20000)) / 1000;
-      expect(reboundAt(own, ts).damage, String(ts)).toBe(Math.round(base * ramp * ramp));
+      expect(reboundAt(own, ts).damage, String(ts)).toBe(Math.round(Math.round(base * ramp) * ramp * 0.6));
     }
+  });
+
+  it('wrath does not cut lifesteal: a hit after 30 s heals from its full size', () => {
+    const { totalAttack, totalCritDamage, totalLifesteal, totalHp } = rebounds.fighter.stats;
+    const healed = (list, hpOf) => list.flatMap((e, i) => (/^attacker_(hit|crit)$/.test(e.type) && e.timestamp > 30000 && hpOf(e) > hpOf(list[i - 1]) && hpOf(e) < totalHp
+      ? [[hpOf(e) - hpOf(list[i - 1]), e.type === 'attacker_crit' ? Math.round(totalAttack * totalCritDamage) : totalAttack]] : []));
+    const server = healed(own, (e) => e.attackerHpAfter);
+    expect(server).toHaveLength(7);
+    const app = healed(simulateWorldBoss(rebounds.fighter, 'ENRAGED', laneRng(1)).log, (e) => e.attackerHp);
+    expect(app.length).toBeGreaterThan(0);
+    for (const [heal, full] of [...server, ...app]) expect(Math.abs(heal - (full * totalLifesteal) / 100)).toBeLessThanOrEqual(1);
   });
 
   it('a stunned swing\'s rebound is exact, a dodged one is held to the roll, and a missing one fails', () => {
@@ -179,5 +192,62 @@ describe('real World Boss fight (Rising Wrath, Sentinel L43)', () => {
     expect(affinityOf((r) => { reboundAt(r, 29900).damage += 1; })).toBe('pass');
     expect(affinityOf((r) => { reboundAt(r, 29900).damage *= 1.2; })).toBe('fail');
     expect(affinityOf((r) => { r.splice(r.indexOf(reboundAt(r, 26900)), 1); })).toBe('fail');
+  });
+});
+
+// The user's Warrior and Necromancer against Rising Wrath: blocks, max-HP stacks and a minion (combat-pve.md §16.7)
+describe('real World Boss fights (Rising Wrath, Warrior L75 and Necromancer L47)', () => {
+  const run = (fight, response = fight.response) => worldBossReplayCheck(response, { attacker: fight.fighter, affinity: 'ENRAGED' });
+  const tampered = (fight, edit) => {
+    const copy = structuredClone(decodeWorldBossLog(fight.response.combatLog));
+    edit(copy);
+    return { ...fight.response, combatLog: copy };
+  };
+
+  it('no rule fails on either', () => {
+    expect(run(warrior).mismatches).toEqual([]);
+    expect(run(necromancer).mismatches).toEqual([]);
+    for (const name of ['player-swings', 'boss-swings', 'hit-sizes', 'regen', 'hp-chain', 'affinity']) {
+      expect(rule(run(necromancer), name).status, name).toBe('pass');
+    }
+  });
+
+  it('a blocked hit deals back 60 % within the roll, whatever the damage reduction', () => {
+    const own = decodeWorldBossLog(warrior.response.combatLog);
+    const hooks = worldBossHooks(worldBossMob('ENRAGED').affinity, warrior.fighter.stats.totalHp);
+    const blocks = own.filter((e) => e.type === 'attacker_block');
+    expect(blocks).toHaveLength(17);
+    for (const b of blocks) {
+      const thrown = own.find((e) => e.timestamp === b.timestamp && e.type === 'thorns_reflect').damage;
+      const share = thrown / hooks.reboundFor(b, hooks.enemyAt(b.timestamp));
+      expect(share, String(b.timestamp)).toBeGreaterThan(0.85);
+      expect(share, String(b.timestamp)).toBeLessThan(1.15);
+    }
+  });
+
+  it('a max-HP stack lost on the hit clamps the HP first; HP below that, or a gain, still fails', () => {
+    const chain = (by) => rule(run(warrior, tampered(warrior, (r) => {
+      r.find((e) => e.timestamp === 33900 && e.type === 'defender_hit').attackerHpAfter += by;
+    })), 'hp-chain').status;
+    expect(chain(0)).toBe('pass');
+    expect(chain(-1)).toBe('fail');
+    expect(chain(100000)).toBe('fail');
+  });
+
+  it('the ramp and wrath count from the end of the summon window, and wrath leaves minion lifesteal whole', () => {
+    const own = decodeWorldBossLog(necromancer.response.combatLog);
+    const swings = (r) => [...new Set(r.filter((e) => e.type === 'minion_damaged' || e.type === 'defender_hit').map((e) => e.timestamp))];
+    const sim = simulateWorldBoss(necromancer.fighter, 'ENRAGED', laneRng(2)).log;
+    const n = Math.min(swings(own).length, swings(sim).length);
+    expect(n).toBeGreaterThan(45);
+    expect(swings(sim).slice(0, n)).toEqual(swings(own).slice(0, n));
+    // 31 300 ms lands in full, 31 800 is cut; both heal 18.3 % of 24 863
+    const heal = (list, ts, key) => {
+      const i = list.findIndex((e) => e.timestamp === ts && e.type === 'minion_hit');
+      return [list[i].damage, list[i][key] - list[i - 1][key]];
+    };
+    expect(heal(own, 31300, 'minionHpAfter')).toEqual([24863, 4549]);
+    expect(heal(own, 31800, 'minionHpAfter')).toEqual([2486, 4549]);
+    expect(heal(sim, 31800, 'minionHp')).toEqual([2486, 4549]);
   });
 });
