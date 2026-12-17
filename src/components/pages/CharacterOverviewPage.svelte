@@ -10,6 +10,7 @@
   import { sigilBySpecies } from '../../lib/game/sigils.js';
   import { RESIDUAL_KEYS, defaultBaseResidual } from '../../lib/model/character.js';
   import { presetPower } from '../../lib/build/power.js';
+  import { activeRealmOf } from '../../lib/model/oblivion.js';
   import { POWER_TERMS } from '../../lib/engine/power.js';
   import { formatFlat } from '../../lib/format.js';
   import ClassPrompt from '../shell/ClassPrompt.svelte';
@@ -31,7 +32,7 @@
 
   // Combat Power of the active preset in the active realm (Game/stats.md §8)
   const activePreset = $derived(character?.presets?.find((p) => p.id === character.activePresetId) ?? character?.presets?.[0] ?? null);
-  const realm = $derived(unlocked && character?.oblivion?.activeRealm === 'oblivion' ? 'oblivion' : 'base');
+  const realm = $derived(activeRealmOf(character));
   const power = $derived.by(() => {
     if (!activePreset) return null;
     try {

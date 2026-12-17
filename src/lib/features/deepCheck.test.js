@@ -126,6 +126,7 @@ describe('reusableRun and winnerOf', () => {
     // a changed character, another preset, another target, another space, or a cancelled run: no reuse
     expect(reusableRun([run({ target: { key: tk }, characterKey: 'old' })], { presetId: pid, goal: GOAL, character: c, isCurrent })).toBeNull();
     expect(reusableRun([run({ target: { key: tk }, presetId: 'other' })], { presetId: pid, goal: GOAL, character: c, isCurrent })).toBeNull();
+    expect(reusableRun([run({ target: { key: tk } })], { presetId: pid, goal: GOAL, realm: 'oblivion', character: c, isCurrent })).toBeNull(); // a base-gear run
     expect(reusableRun([run({ target: { key: 'x' } })], { presetId: pid, goal: GOAL, character: c, isCurrent })).toBeNull();
     expect(reusableRun([run({ target: { key: tk } })], { presetId: pid, goal: GOAL, space: DEEP_SPACES.light, character: c, isCurrent })).toBeNull();
     expect(reusableRun([run({ target: { key: tk }, headline: { aborted: true } })], { presetId: pid, goal: GOAL, character: c, isCurrent })).toBeNull();

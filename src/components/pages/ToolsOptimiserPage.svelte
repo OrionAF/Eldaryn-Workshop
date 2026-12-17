@@ -32,7 +32,7 @@
   import { runFromResult } from '../../lib/model/runs.js';
   import { presetDuelFighter, opponentFighter, missingStats } from '../../lib/features/duel.js';
   import {
-    normaliseSetup, setupFromRun, requestOf, withTimeReserve, TIME_LIMITS, searchCharacter, signatureOf, runApplyBlock, retiredGoalBlock, otherCharacters, targetContext,
+    normaliseSetup, setupFromRun, requestOf, withTimeReserve, TIME_LIMITS, searchCharacter, signatureOf, runApplyBlock, retiredGoalBlock, otherCharacters, targetContext, fightRealm, realmMismatch,
   } from '../../lib/ui/optimiserSetup.js';
   import {
     viewResult, progressSegments, progressLine, bestLine, canStopEarly, effortPlan, enabledCount, toggleTotal, optimiserJobChips,
@@ -58,6 +58,7 @@
   import TargetPicker from '../tools/TargetPicker.svelte';
   import { rosterPartnerFor } from '../../lib/search/celestialObjective.js';
   import SpaceGroups from '../optimiser/SpaceGroups.svelte';
+  import GearRealm from '../optimiser/GearRealm.svelte';
   import PowerGuard from '../optimiser/PowerGuard.svelte';
   import { presetPower } from '../../lib/build/power.js';
   import { powerFloorText } from '../../lib/search/search.js';
@@ -122,10 +123,12 @@
   });
   const resolvedTarget = $derived(resolvedFull.target);
   const targetLabel = $derived(resolvedTarget?.label ?? '');
+  // the realm whose gear the run optimises (Game/pve-content.md §9)
+  const realm = $derived(fightRealm(resolvedTarget, character));
   // the preset's Combat Power in the realm the fight uses (the guard compares candidates with the same figure)
   const currentPower = $derived.by(() => {
     try {
-      return preset ? presetPower(character, preset.id, { realm: resolvedTarget?.realm ?? 'base' }).power : null;
+      return preset ? presetPower(character, preset.id, { realm }).power : null;
     } catch {
       return null;
     }
@@ -162,7 +165,7 @@
     if (!pvpIds.length) return [{ text: 'Pick at least one opponent.' }];
     const out = [];
     try {
-      for (const m of missingStats(presetDuelFighter(character, preset.id))) out.push({ text: `${preset.name} has no ${m}.`, fix: 'Open Stat Sheet', to: '#/builds/sheet' });
+      for (const m of missingStats(presetDuelFighter(character, preset.id, { realm }))) out.push({ text: `${preset.name} has no ${m}.`, fix: 'Open Stat Sheet', to: '#/builds/sheet' });
     } catch {
       out.push({ text: `${preset.name} cannot be read as a fighter yet.`, fix: 'Open Stat Sheet', to: '#/builds/sheet' });
     }
@@ -225,7 +228,7 @@
     const debug = prefs.debugLog !== 'off' ? { debug: prefs.debugLog } : {};
     start({ ...withTimeReserve(requestOf(s, character, others), allRuns), ...debug }, { characterId: character.id, presetId: preset.id, presetName: preset.name, mode: 'optimize' }, {
       title: `Optimise ${preset.name}`,
-      context: `${targetLabel} · ${OBJECTIVE_LABEL[s.objective.kind]}`,
+      context: `${targetLabel} · ${OBJECTIVE_LABEL[s.objective.kind]}${realm === 'oblivion' ? ' · Oblivion gear' : ''}`,
     });
     setStatus('');
   }
@@ -357,6 +360,18 @@
   }
 </script>
 
+{#snippet otherRealm(run)}
+  {#if realmMismatch(run, character)}
+    <div data-testid="other-realm">
+      {#if run.realm === 'oblivion'}
+        <Banner variant="warn" lead="Made with your Oblivion gear.">You are in the base realm now. Run again to optimise your base gear.</Banner>
+      {:else}
+        <Banner variant="warn" lead="Made with your base gear.">You are in the Oblivion realm now. Run again to optimise your Oblivion gear, or switch back to the base realm.</Banner>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
 <div class="page-tabs">
   <Tabs items={tabs} bind:value={tabId} label="Optimiser sections" idPrefix="opt" onchange={onTab} />
 </div>
@@ -375,6 +390,7 @@
         <section class="step">
           <h3><span class="n">I</span> Build to improve</h3>
           <Select label="Preset" options={presetOptions} value={preset.id} onchange={(v) => (setup.presetId = v)} />
+          <GearRealm {character} {preset} {realm} targetKind={setup.target.kind} />
         </section>
 
         <section class="step">
@@ -472,7 +488,7 @@
               size="block"
               disabled={blockers.length > 0}
               reason={blockers.length ? blockers[0].text : ''}
-              onclick={run}>Optimise {preset.name}</Button
+              onclick={run}>Optimise {preset.name}{realm === 'oblivion' ? ' in Oblivion' : ''}</Button
             >
           {/if}
         {/snippet}
@@ -489,6 +505,7 @@
             Saved {new Date(savedRun.at).toLocaleString()}. You can apply a build from it while your character is unchanged. Run more is not available for a saved run.
             {#snippet action()}<Button variant="ghost" size="small" disabled={!!retiredGoalBlock(savedRun)} reason={retiredGoalBlock(savedRun)} onclick={() => rerun(savedRun)}>Run again with these settings</Button>{/snippet}
           </Banner>
+          {@render otherRealm(savedRun)}
           {#if savedRun.headline.text}
             <div class="headline" role="status">
               <h3>{savedRun.headline.text}</h3>
@@ -520,7 +537,7 @@
         <Panel title={result ? `${result.request ? (resultPreset?.name ?? shown.request.meta.presetName) : ''} vs ${result.target.label}` : 'Running'} level="primary" scope="tool" {stale}>
           {#snippet meta()}
             {#if result}
-              <span class="meta">{result.objective.label} · seed <span class="num">{result.request.seed}</span> · {fmtDuration(result.stats?.ms)}</span>
+              <span class="meta">{#if result.request.realm === 'oblivion'}Oblivion gear · {/if}{result.objective.label} · seed <span class="num">{result.request.seed}</span> · {fmtDuration(result.stats?.ms)}</span>
               <Button variant="ghost" size="small" disabled={!!live || !!runAgainReason} reason={runAgainReason} onclick={runAgain}>Run again</Button>
             {/if}
           {/snippet}
@@ -576,6 +593,7 @@
           {#if stale}
             <Banner variant="warn" lead="Setup changed since this run.">Your character or preset has changed since the run. Run again for an up-to-date result. Apply and Run more are not available until then.</Banner>
           {/if}
+          {#if result}{@render otherRealm({ target: result.target, realm: result.request.realm })}{/if}
           {#if cancelled}
             <Banner variant="info" lead="Cancelled.">
               These builds are not final: they were not yet checked on fresh fights.

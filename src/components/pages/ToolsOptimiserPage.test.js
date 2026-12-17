@@ -90,6 +90,26 @@ it('starts a job whose request has the effort level, the toggles and a run-free 
   await settle();
 });
 
+it('in the Oblivion realm it optimises the Oblivion gear, says so, and flags a result made with the other gear', async () => {
+  mountPage();
+  expect(view.q('[data-testid="gear-realm"]').textContent).toMatch(/Optimises your base gear \(Set \d\)/);
+  rosterStore.setOblivionUnlocked(true);
+  rosterStore.setActiveRealm('oblivion');
+  flushSync();
+  expect(view.q('[data-testid="gear-realm"]').dataset.realm).toBe('oblivion');
+  expect(view.q('[data-testid="gear-realm"]').textContent).toMatch(/Optimises your Oblivion gear/);
+  click(btn(/^Optimise Main in Oblivion/));
+  expect(requests[0].realm).toBe('oblivion');
+  expect(jobsStore.list[0].context).toMatch(/Oblivion gear$/);
+  await settle();
+  // the canned result was measured on the base gear
+  expect(view.q('[data-testid="other-realm"]').textContent).toMatch(/Made with your base gear/);
+  rosterStore.setActiveRealm('base');
+  flushSync();
+  expect(view.q('[data-testid="other-realm"]')).toBeNull();
+  expect(text()).not.toMatch(/Setup changed since this run/);
+});
+
 it('renders a finished result: sticky baseline, tie groups, verdicts, and saves schema 2 to the history', async () => {
   mountPage();
   click(btn(/^Optimise Main/));
