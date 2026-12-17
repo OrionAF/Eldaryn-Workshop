@@ -21,6 +21,8 @@ import { parseEventType } from './events.js';
 import { initSpellRuntimes } from '../core/spells.js';
 import { sigilBySpecies } from '../../game/sigils.js';
 import { openingSummonWindowMs } from '../core/minions.js';
+import { getBuffedMaxHp } from '../core/buffs.js';
+import { getEquippedStackDef, STACK_KINDS } from '../core/stacks.js';
 
 /** @typedef {import('./events.js').DuelEvent} DuelEvent */
 /**
@@ -86,6 +88,14 @@ const buffsStat = (spells, stat) => spells.some((c) => {
   const sp = c.spell;
   return sp && (sp.spellType === 'TRANSFORM' || ((sp.spellType === 'BUFF') && (sp.effects ?? []).some((e) => e.stat === stat)));
 });
+
+// Max HP % one Bulwark stack gives this side (no glyph changes it); 0 without the sigil.
+const bulwarkHpOf = (args) => getEquippedStackDef(args.equipped, STACK_KINDS.BULWARK, args.stackCtx)?.hpPercentPerStack ?? 0;
+
+// Max HP % of a side's own timed buffs, by spell name.
+const hpBuffsOf = (spells) => new Map(spells.filter((c) => c.spell?.spellType === 'BUFF')
+  .map((c) => [c.name, (c.spell.effects ?? []).reduce((n, e) => n + (e.stat === 'HP_PERCENT' ? e.value : 0), 0)])
+  .filter(([, pct]) => pct > 0));
 
 const sameList = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
@@ -181,6 +191,7 @@ export function replayCheck(response, fighters = {}) {
       both: known.attacker && known.defender,
       spells,
       stacks,
+      bulwarkHp: { attacker: bulwarkHpOf(a), defender: bulwarkHpOf(d) },
       minions: { attacker: s.attackerMinion, defender: s.defenderMinion },
       hasMinions: s.hasMinions,
       window: openingSummonWindowMs([s.attackerMinion, s.defenderMinion]),
@@ -334,9 +345,40 @@ export function replayCheck(response, fighters = {}) {
     }
   });
 
+  // The HP cap each regen pulse of `s` heals up to, by row index: max HP raised by the side's running HP
+  // buffs and its Bulwark stacks (combat-pvp.md §4, §7). A tick's spell rows come before its pulse, so a buff
+  // counts from its start row to its end row. Stack counts are stamped at the end of a tick, so a pulse sees
+  // those of the last earlier tick.
+  const regenCaps = (s) => {
+    const max = res[`${s}MaxHp`];
+    const buffs = hpBuffsOf(sheet?.spells[s] ?? []);
+    const perStack = sheet?.bulwarkHp[s] ?? 0;
+    const caps = new Map();
+    const running = new Set();
+    let before = 0; // stacks at the end of the last earlier tick
+    let latest = 0;
+    let t = 0;
+    ticks.forEach((e, i) => {
+      if (e.timestamp !== t) { before = latest; t = e.timestamp; }
+      latest = e[`${s}BulwarkStacks`] ?? latest;
+      const { side, kind } = rowSide(e);
+      if (side !== s) return;
+      if (kind === 'spell_buff_start' && buffs.has(e.spell?.name)) running.add(e.spell.name);
+      else if (kind === 'spell_end') running.delete(e.spell?.name);
+      else if (kind === 'regen') {
+        let pct = before * perStack;
+        for (const name of running) pct += buffs.get(name);
+        caps.set(i, getBuffedMaxHp(max, pct));
+      }
+    });
+    return caps;
+  };
+
   // ---- regen: pulse grid and pulse size ----
   run('regen', (c) => {
-    const regen = ticks.map((e, i) => ({ e, i })).filter(({ e }) => e.type.endsWith('_regen'));
+    // Second Wind and Barrier Surge log a `_regen` row of damage 0 at any tick: not a pulse (Game/forge.md §6)
+    const regen = ticks.map((e, i) => ({ e, i }))
+      .filter(({ e }) => e.type.endsWith('_regen') && !(e.godstone !== undefined && e.damage === 0));
     for (const { e, i } of regen) {
       if (e.timestamp > base && (e.timestamp - base) % REGEN_PULSE_MS === 0) c.ok();
       else c.bad('regen pulse is off the 100 ms grid', { index: i, timestamp: e.timestamp, expected: `${base} + k x ${REGEN_PULSE_MS}` });
@@ -348,11 +390,12 @@ export function replayCheck(response, fighters = {}) {
       const want = sheet?.known[s]
         ? (sheet.e[s].hpRegen > 0 ? Math.max(1, Math.round((sheet.e[s].rawMaxHp * sheet.e[s].hpRegen) / 100 / 10)) : 0)
         : Math.max(0, ...rows.map(({ e }) => e.damage));
+      const caps = regenCaps(s);
       const reduced = sheet?.known[s] && regenReducible(s); // Wound or a mark: a smaller pulse is lawful
       for (const { e, i } of rows) {
         if (e.damage === want) c.ok();
         else if (reduced && e.damage > 0 && e.damage < want) c.ok();
-        else if (e.damage > 0 && e.damage < want && e[`${s}HpAfter`] === res[`${s}MaxHp`]) c.ok(); // the last pulse tops up to max
+        else if (e.damage > 0 && e.damage < want && e[`${s}HpAfter`] === caps.get(i)) c.ok(); // the last pulse tops up to the cap
         else c.bad(`${s} regen pulse has the wrong size`, { index: i, timestamp: e.timestamp, expected: want, actual: e.damage });
       }
     }

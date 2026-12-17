@@ -4,6 +4,12 @@ import { runDuel } from './resolver.js';
 import { mulberry32 } from '../rng.js';
 import sample from '../__fixtures__/arena-fight.sample.json';
 import { plainA, plainD } from './replayCheck.fixtures.js';
+import warrior73 from '../../__fixtures__/real/profile-warrior-l73.json';
+import { godstoneTotals } from '../core/godstones.js';
+import { gameProfileToCharacter } from '../../model/gameProfile.js';
+import { normaliseCharacter } from '../../model/index.js';
+import { fixtureCharacter } from '../../build/fixtures.js';
+import { cloneAsOpponent, opponentFighter, presetDuelFighter } from '../../features/duel.js';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const status = (rep, rule) => rep.rules.find((r) => r.rule === rule)?.status;
@@ -196,5 +202,83 @@ describe('replayCheck: a pass means the schedule was compared', () => {
     swing.timestamp += 3; // off the 10 ms grid
     const rep = replayCheck(bad);
     expect(status(rep, 'swing-times')).toBe('fail');
+  });
+});
+
+describe('replayCheck: regen under a raised HP cap', () => {
+  const regenBad = (result, fits) => replayCheck(result, fits).mismatches.filter((m) => m.rule === 'regen');
+  const fight = (fits, seed) => runDuel({ ...fits, rng: mulberry32(seed), log: true }).result;
+  // pulses that top a side up to a cap above its max HP
+  const raisedTopUps = (r, side) => {
+    const full = Math.max(...r.ticks.filter((e) => e.type === `${side}_regen`).map((e) => e.damage));
+    return r.ticks.filter((e) => e.type === `${side}_regen` && e.damage > 0 && e.damage < full && e[`${side}HpAfter`] > r[`${side}MaxHp`]);
+  };
+
+  // an imported level 73 tank whose Iron Bastion raises its max HP from the first second
+  const w = gameProfileToCharacter(warrior73);
+  const buffed = {
+    attacker: presetDuelFighter(normaliseCharacter(fixtureCharacter('WARRIOR')), 'p1', { realm: 'base' }),
+    defender: opponentFighter(cloneAsOpponent(w, w.presets[0].id, 'WARRIOR_TANK', 'T')),
+  };
+
+  it('a pulse may top up to the cap of a running HP buff', () => {
+    const r = fight(buffed, 3);
+    expect(raisedTopUps(r, 'defender').map((e) => e.timestamp)).toEqual(expect.arrayContaining([800, 1200]));
+    expect(replayCheck({ result: r, won: true }, buffed).mismatches).toEqual([]);
+  });
+
+  it('still reports a short pulse that stops anywhere else', () => {
+    const r = clone(fight(buffed, 3));
+    const e = r.ticks.find((x) => x.timestamp === 800 && x.type === 'defender_regen');
+    e.damage -= 1;
+    e.defenderHpAfter -= 1; // one short of the cap
+    expect(regenBad(r, buffed)).toMatchObject([{ timestamp: 800, actual: e.damage }]);
+    e.defenderHpAfter = r.defenderMaxHp; // the unbuffed cap, while the buff runs
+    expect(regenBad(r, buffed)).toHaveLength(1);
+  });
+
+  it('counts the buff only between its start and end rows', () => {
+    const unstarted = clone(fight(buffed, 3));
+    unstarted.ticks = unstarted.ticks.filter((e) => e.type !== 'defender_spell_buff_start');
+    expect(regenBad(unstarted, buffed).map((m) => m.timestamp)).toEqual([800, 1200]);
+    const ended = clone(fight(buffed, 3));
+    const start = ended.ticks.findIndex((e) => e.type === 'defender_spell_buff_start' && e.spell.species === 'IRON_BASTION');
+    const at = ended.ticks.findIndex((e) => e.timestamp === 1200);
+    ended.ticks.splice(at, 0, { ...clone(ended.ticks[start]), timestamp: 1200, type: 'defender_spell_end' });
+    expect(regenBad(ended, buffed).map((m) => m.timestamp)).toEqual([1200]);
+  });
+
+  it('a pulse may top up to the cap of the Bulwark stacks held before its tick', () => {
+    const tank = fighter('WARRIOR', 'WARRIOR_TANK', ['BULWARK_OF_THORNS'], { totalBlockChance: 60, totalHpRegen: 60 });
+    const foe = { ...plainA, stats: { ...plainA.stats, totalAttack: 900 } };
+    const fits = { attacker: foe, defender: tank };
+    let seen = 0;
+    for (const seed of [1, 2, 3, 4]) {
+      const r = fight(fits, seed);
+      const tops = raisedTopUps(r, 'defender');
+      seen += tops.length;
+      expect(regenBad(r, fits), `seed ${seed}`).toEqual([]);
+      if (!tops.length) continue;
+      const bad = clone(r);
+      for (const e of bad.ticks) e.defenderBulwarkStacks = 0; // the log no longer shows the stacks
+      expect(regenBad(bad, fits).length, `seed ${seed}`).toBeGreaterThan(0);
+    }
+    expect(seen).toBeGreaterThan(0);
+  });
+
+  it('a Godstone row is not a pulse, but a damage row with the tag is', () => {
+    const stones = godstoneTotals([null, { effect: 'second_wind', rarity: 'EPIC' }]);
+    const fits = {
+      attacker: { ...plainA, stats: { ...plainA.stats, totalAttack: 900 } },
+      defender: { ...plainD, stats: { ...plainD.stats, ...stones } },
+    };
+    for (const seed of [1, 2, 3]) {
+      const r = clone(fight(fits, seed));
+      const rows = r.ticks.filter((e) => e.type === 'defender_regen' && e.godstone === 'second_wind');
+      expect(rows, `seed ${seed}`).toHaveLength(1);
+      expect(regenBad(r, fits), `seed ${seed}`).toEqual([]);
+      rows[0].damage = 1;
+      expect(regenBad(r, fits).length, `seed ${seed}`).toBeGreaterThan(0);
+    }
   });
 });
