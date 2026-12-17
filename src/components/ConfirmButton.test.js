@@ -123,3 +123,25 @@ it('with a variant it renders ui/Button styling, confirms in the danger look, an
   expect(onConfirm).toHaveBeenCalledTimes(1);
   unmount(app);
 });
+
+it('hands focus back to the first button on Cancel and when it reverts, and not if focus has moved on', async () => {
+  vi.useFakeTimers();
+  const { target, app } = setup();
+  const other = document.body.appendChild(document.createElement('button'));
+  const ask = () => { target.querySelector('button').click(); flushSync(); };
+  ask();
+  [...target.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').focus();
+  document.activeElement.click();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(document.activeElement.textContent).toBe('Remove');
+  ask();
+  await vi.advanceTimersByTimeAsync(4100);
+  expect(document.activeElement.textContent).toBe('Remove');
+  ask();
+  other.focus();
+  await vi.advanceTimersByTimeAsync(4100);
+  expect(document.activeElement).toBe(other);
+  other.remove();
+  unmount(app);
+  vi.useRealTimers();
+});

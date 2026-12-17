@@ -19,6 +19,7 @@ import ToolsDuelPage from './ToolsDuelPage.svelte';
 import ToolsOpponentsPage from './ToolsOpponentsPage.svelte';
 import ToolsOblivionPage from './ToolsOblivionPage.svelte';
 import ToolsStatPrioritiesPage from './ToolsStatPrioritiesPage.svelte';
+import ToolsProfessionsPage from './ToolsProfessionsPage.svelte';
 
 export const PAGE_COMPONENTS = {
   'character/overview': CharacterOverviewPage,
@@ -40,4 +41,5 @@ export const PAGE_COMPONENTS = {
   'tools/opponents': ToolsOpponentsPage,
   'tools/oblivion': ToolsOblivionPage,
   'tools/stat-priorities': ToolsStatPrioritiesPage,
+  'tools/professions': ToolsProfessionsPage,
 };

@@ -34,6 +34,7 @@ import * as drop from './drop.js';
 import * as opponents from './opponents.js';
 import * as runs from './runs.js';
 import * as dropCheck from './dropCheck.js';
+import * as crafting from './crafting.js';
 
 export const SCHEMA_VERSION = 2;
 
@@ -56,6 +57,7 @@ export const DOMAINS = [
   { name: 'opponents', mod: opponents, P: 'Opponents' },
   { name: 'runs', mod: runs, P: 'Runs' },
   { name: 'dropCheck', mod: dropCheck, P: 'DropCheck' },
+  { name: 'crafting', mod: crafting, P: 'Crafting' },
 ].map((d) => {
   const P = d.P;
   return {
