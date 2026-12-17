@@ -62,7 +62,7 @@ export function applyRegen(e, timer, buffedMaxHp) {
 // port of processAttack.mitigate L1452937-1453003 (same sequence on the penetration path L1453430-1453528)
 // Not applyDamageReduction: the client applies DR whenever dr > 0, even for 0 damage (gives 1).
 // 2.8.2 ends both copies with the fight's damage ramp (L1604232, L1604719; updates-2.8.2.md §2).
-function mitigate(x, atk, def, damageMult) {
+export function mitigate(x, atk, def, damageMult) {
   if (def.damageReduction > 0) x = Math.max(1, Math.round(x * (1 - def.damageReduction / 100)));
   if (atk.pvpAttack > 0) x = Math.round(x * (1 + pvpRatingToFraction(atk.pvpAttack)));
   if (def.pvpDefense > 0) x = Math.max(1, Math.round(x * (1 - pvpRatingToFraction(def.pvpDefense))));

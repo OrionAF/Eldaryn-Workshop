@@ -1,11 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import { replayCheck, RULES, MAX_PER_RULE } from './replayCheck.js';
 import { runDuel } from './resolver.js';
-import { mulberry32 } from '../rng.js';
+import { LEGACY_PVP_BALANCE } from './balance.js';
+import { fightRng, mulberry32 } from '../rng.js';
 import sample from '../__fixtures__/arena-fight.sample.json';
 import { plainA, plainD } from './replayCheck.fixtures.js';
 import warrior73 from '../../__fixtures__/real/profile-warrior-l73.json';
+import mystic50 from '../../__fixtures__/real/profile-mystic-l50.json';
 import { godstoneTotals } from '../core/godstones.js';
+import { resolveMythicGlyphProc } from '../core/mythicGlyph.js';
 import { gameProfileToCharacter } from '../../model/gameProfile.js';
 import { normaliseCharacter } from '../../model/index.js';
 import { fixtureCharacter } from '../../build/fixtures.js';
@@ -280,5 +283,166 @@ describe('replayCheck: regen under a raised HP cap', () => {
       rows[0].damage = 1;
       expect(regenBad(r, fits).length, `seed ${seed}`).toBeGreaterThan(0);
     }
+  });
+});
+
+const failsOf = (rule) => (result, fits) => replayCheck(result, fits).mismatches.filter((m) => m.rule === rule);
+
+describe('replayCheck: hit sizes through the fight', () => {
+  const sizesBad = failsOf('hit-sizes');
+  const fight = (fits, rng, o) => runDuel({ ...fits, rng, log: true, ...o }).result;
+  const landed = (r, type, pred = () => true) => r.ticks.filter((e) => e.type === type && pred(e));
+  // a long plain duel with every swing landing, the attacker carrying `extra`
+  const long = (a = {}, d = {}) => ({
+    attacker: { ...plainA, stats: { ...plainA.stats, totalAttack: 200, totalCritChance: 50, ...a } },
+    defender: { ...plainD, stats: { ...plainD.stats, totalHp: 50000, totalMissChance: 0, ...d } },
+  });
+  // both directions of one point must be reported, and nothing else
+  const heldTo = (r, fits, e) => {
+    for (const by of [1, -1]) {
+      e.damage += by;
+      expect(sizesBad(r, fits)).toMatchObject([{ timestamp: e.timestamp, actual: e.damage, expected: e.damage - by }]);
+      e.damage -= by;
+    }
+  };
+
+  it('a hit after 40 s deals double: the level 50 Mystic against itself', () => {
+    const c = normaliseCharacter(gameProfileToCharacter(mystic50));
+    const me = presetDuelFighter(c, c.presets.find((p) => p.name === 'Preset 2').id, { realm: 'base' });
+    const fits = { attacker: me, defender: me };
+    const r = fight(fits, fightRng(1, 0));
+    expect(landed(r, 'attacker_hit', (e) => e.timestamp === 40790)).toMatchObject([{ damage: 24 }]);
+    expect(replayCheck(r, fits).mismatches).toEqual([]);
+    expect(replayCheck(r).mismatches).toEqual([]); // the log alone
+    const late = landed(r, 'attacker_hit', (e) => e.timestamp === 40790)[0];
+    late.damage = 12; // the size before 40 s
+    expect(sizesBad(r, fits)).toMatchObject([{ timestamp: 40790, expected: 24, actual: 12 }]);
+    expect(sizesBad(r)).toHaveLength(1);
+    late.damage = 24;
+    landed(r, 'attacker_hit')[0].damage = 24; // doubled too early
+    expect(sizesBad(r, fits)).toMatchObject([{ expected: 12, actual: 24 }]);
+    expect(sizesBad(r).length).toBeGreaterThan(0);
+  });
+
+  it('a fight on the flat x8 pool has no late-fight damage', () => {
+    const fits = long();
+    const r = fight(fits, mulberry32(3), { balance: LEGACY_PVP_BALANCE });
+    const late = landed(r, 'attacker_hit', (e) => e.timestamp > 40000);
+    expect(late.length).toBeGreaterThan(0);
+    expect(sizesBad(r, fits)).toEqual([]);
+    expect(sizesBad(r)).toEqual([]);
+    late[0].damage *= 2;
+    expect(sizesBad(r, fits)).toHaveLength(1);
+    expect(sizesBad(r).length).toBeGreaterThan(0);
+  });
+
+  it('Godstones: a strike has its own size, Aegis cuts the hit it tags', () => {
+    const fits = long(
+      godstoneTotals([{ effect: 'flurry', rarity: 'EPIC' }, { effect: 'opening_blow', rarity: 'RARE' }]),
+      godstoneTotals([null, { effect: 'aegis', rarity: 'EPIC' }]),
+    );
+    const seen = new Set();
+    for (const seed of [1, 2, 3, 4]) {
+      const r = fight(fits, mulberry32(seed));
+      expect(sizesBad(r, fits), `seed ${seed}`).toEqual([]);
+      expect(sizesBad(r), `seed ${seed}`).toEqual([]);
+      for (const id of ['flurry', 'opening_blow', 'aegis']) {
+        const e = r.ticks.find((x) => x.type === 'attacker_hit' && x.godstone === id);
+        if (!e) continue;
+        seen.add(id);
+        heldTo(r, fits, e);
+        delete e.godstone; // a size only the stone explains
+        expect(sizesBad(r, fits), id).toHaveLength(1);
+        e.godstone = id;
+      }
+    }
+    expect([...seen].sort()).toEqual(['aegis', 'flurry', 'opening_blow']);
+    // a stone the sheets do not carry
+    const r = fight(long(), mulberry32(1));
+    landed(r, 'attacker_hit')[0].godstone = 'aegis';
+    expect(sizesBad(r, long())).toHaveLength(1);
+  });
+
+  it('mythic glyphs: Momentum grows a run of crits, Twin Fang crits the double hit', () => {
+    const glyph = (id) => ({ mythicGlyph: resolveMythicGlyphProc(id, 'EPIC', { playerClass: 'WARRIOR', activeSpec: 'WARRIOR_TANK' }) });
+    const momentum = long(glyph('momentum'));
+    const r = fight(momentum, mulberry32(1));
+    const crits = landed(r, 'attacker_crit', (e) => e.mythicGlyph === 'momentum');
+    expect(new Set(crits.map((e) => e.damage)).size).toBeGreaterThan(2);
+    expect(sizesBad(r, momentum)).toEqual([]);
+    expect(sizesBad(r)).toEqual([]);
+    heldTo(r, momentum, crits[0]);
+
+    const twin = long({ ...glyph('twin_fang'), totalDoubleHit: 60 });
+    const q = fight(twin, mulberry32(1));
+    const fangs = landed(q, 'attacker_crit', (e) => e.doubleHit);
+    expect(fangs.length).toBeGreaterThan(0);
+    expect(sizesBad(q, twin)).toEqual([]);
+    expect(sizesBad(q)).toEqual([]);
+    heldTo(q, twin, fangs[0]);
+  });
+
+  it('Pack Hunt: hits are bigger only while the target is feared', () => {
+    const wolf = {
+      ...plainA, class: 'MYSTIC', spec: 'MYSTIC_DRUID', form: 'WOLF',
+      stats: {
+        ...plainA.stats, totalAttack: 200, totalDisruptionChance: 30,
+        mythicGlyph: resolveMythicGlyphProc('pack_hunt', 'EPIC', { playerClass: 'MYSTIC', activeSpec: 'MYSTIC_DRUID', form: 'WOLF' }),
+      },
+    };
+    const fits = { attacker: wolf, defender: long().defender };
+    const r = fight(fits, mulberry32(2));
+    expect(landed(r, 'defender_feared').length).toBeGreaterThan(0);
+    expect(new Set(landed(r, 'attacker_hit', (e) => e.timestamp <= 40000).map((e) => e.damage)).size).toBe(2);
+    expect(sizesBad(r, fits)).toEqual([]);
+    expect(sizesBad(r)).toEqual([]);
+    const calm = clone(r);
+    calm.ticks = calm.ticks.filter((e) => e.type !== 'defender_feared');
+    expect(sizesBad(calm, fits).length).toBeGreaterThan(0);
+  });
+});
+
+describe('replayCheck: a cooldown cut by Quickening', () => {
+  const castsBad = failsOf('spell-casts');
+  const stones = godstoneTotals([{ effect: 'quickening', rarity: 'EPIC' }]);
+  const quick = { ...mystic, stats: { ...mystic.stats, totalHp: 200000, ...stones } };
+  const fits = { attacker: quick, defender: { ...warrior, stats: { ...warrior.stats, totalHp: 200000 } } };
+  // the first quickened cast that the same spell follows sooner than its full cooldown allows
+  const early = () => {
+    for (let seed = 1; seed <= 20; seed++) {
+      const { result } = runDuel({ ...fits, rng: mulberry32(seed), log: true });
+      const casts = result.ticks.filter((e) => e.type === 'attacker_spell_cast');
+      for (const cast of casts.filter((e) => e.godstone === 'quickening')) {
+        const next = casts.find((e) => e.spell.name === cast.spell.name && e.timestamp > cast.timestamp);
+        if (next && next.timestamp - cast.timestamp < cast.godstoneValue * 1.5) return { result, cast, next };
+      }
+    }
+    throw new Error('no quickened recast in 20 seeds');
+  };
+
+  it('the next cast may come after the cut cooldown, not before', () => {
+    const { result, cast, next } = early();
+    expect(castsBad(result, fits)).toEqual([]);
+    const at = next.timestamp;
+    const moved = clone(result);
+    const row = moved.ticks.splice(result.ticks.indexOf(next), 1)[0];
+    row.timestamp = cast.timestamp + cast.godstoneValue - 10; // one tick inside the cut cooldown
+    moved.ticks.splice(moved.ticks.findIndex((e) => e.timestamp > row.timestamp), 0, row);
+    expect(row.timestamp).toBeLessThan(at);
+    expect(castsBad(moved, fits)[0]).toMatchObject({ timestamp: row.timestamp, expected: `>= ${cast.timestamp + cast.godstoneValue}` });
+  });
+
+  it('reports an early cast without the tag, a wrong cooldown on the tag, and a stone the sheet lacks', () => {
+    const { result, cast, next } = early();
+    const i = result.ticks.indexOf(cast);
+    const untagged = clone(result);
+    delete untagged.ticks[i].godstone;
+    delete untagged.ticks[i].godstoneValue;
+    expect(castsBad(untagged, fits)).toMatchObject([{ timestamp: next.timestamp, message: expect.stringContaining('too early') }]);
+    const wrong = clone(result);
+    wrong.ticks[i].godstoneValue -= 10;
+    expect(castsBad(wrong, fits)).toMatchObject([{ timestamp: cast.timestamp, expected: cast.godstoneValue, actual: cast.godstoneValue - 10 }]);
+    const bare = { ...quick, stats: { ...quick.stats, godstoneSpell: undefined } };
+    expect(castsBad(result, { ...fits, attacker: bare }).map((m) => m.timestamp)).toContain(cast.timestamp);
   });
 });
