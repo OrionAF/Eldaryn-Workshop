@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { dropSignature, duelSignature, floorScanSignature, restoredJobSignature } from './jobSignatures.js';
+import { dropSignature, duelSignature, fortressDuelSignature, floorScanSignature, restoredJobSignature } from './jobSignatures.js';
 import { cloneAsOpponent } from '../features/duel.js';
 import { fixtureCharacter } from '../build/fixtures.js';
 import { normaliseCharacter } from '../model/index.js';
@@ -36,6 +36,26 @@ describe('restoredJobSignature', () => {
   it('an unknown tool keeps its saved signature', () => {
     const job = mk(char(), 'mystery');
     expect(restoredJobSignature(job, find(char()))).toBe(job.signature);
+  });
+});
+
+describe('fortressDuelSignature', () => {
+  const c = normaliseCharacter(fixtureCharacter('WARRIOR'));
+  const find1 = (id) => (id === c.id ? c : null);
+
+  it('covers the preset, the fortress and N; stars, the shield and kills are not part of a run', () => {
+    const sig = fortressDuelSignature(c, 'p1', 'TOP', 3000);
+    expect(sig).toBeTruthy();
+    expect(fortressDuelSignature(c, 'p1', 'CORE', 3000)).not.toBe(sig);
+    expect(fortressDuelSignature(c, 'p1', 'TOP', 12000)).not.toBe(sig);
+    expect(fortressDuelSignature(c, 'gone', 'TOP', 3000)).toBeNull();
+    expect(fortressDuelSignature(null, 'p1', 'TOP', 3000)).toBeNull();
+  });
+
+  it('a restored boss job recomputes from its boss, not from an opponent', () => {
+    const sig = fortressDuelSignature(c, 'p1', 'BOTTOM', 3000);
+    const meta = { presetId: 'p1', n: 3000, seat: 'attacker', boss: { kind: 'fortressBoss', group: 'BOTTOM', stars: 4, aliveDefenders: 3, server: null, kills: 2 } };
+    expect(restoredJobSignature({ tool: 'duel', request: { meta }, signature: sig }, find1)).toBe(sig);
   });
 });
 

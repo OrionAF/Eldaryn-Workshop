@@ -30,6 +30,16 @@ export function duelSignature(character, presetId, opponentId, seatId, n, realm 
   return jobSignature({ characterKey: character.id, presetId, inputs });
 }
 
+/**
+ * One Fortress boss run of the Duel page; null when the character or preset is gone. Only the fortress group is
+ * part of it: stars, the shield and defender kills scale the credit after the run (features/fortressDuel.js).
+ */
+export function fortressDuelSignature(character, presetId, group, n, realm = 'base') {
+  if (!character || !character.presets.some((p) => p.id === presetId)) return null;
+  const inputs = metricKey('fortress-duel-inputs', presetDuelFighter(character, presetId, { realm }), group, n);
+  return jobSignature({ characterKey: character.id, presetId, inputs });
+}
+
 /** Oblivion floor scan; null when the character, or the preset the scan named (none: the default), is gone. */
 export function floorScanSignature(character, opts) {
   if (!character || (opts?.presetId && !character.presets.some((p) => p.id === opts.presetId))) return null;
@@ -55,7 +65,9 @@ export function restoredJobSignature(job, findCharacter) {
     case 'optimiser':
       return character.presets.some((p) => p.id === m.presetId) ? signatureOf(character, m.presetId) : null;
     case 'duel':
-      return duelSignature(character, m.presetId, m.opponentId, m.seat, m.n, m.realm);
+      return m.boss
+        ? fortressDuelSignature(character, m.presetId, m.boss.group, m.n, m.realm)
+        : duelSignature(character, m.presetId, m.opponentId, m.seat, m.n, m.realm);
     case 'oblivion-floors':
       return floorScanSignature(character, job.meta?.opts);
     case 'drop':

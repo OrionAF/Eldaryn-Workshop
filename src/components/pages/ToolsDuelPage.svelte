@@ -8,6 +8,9 @@
    * My fighter wears the gear of the realm the character is in (Game/pve-content.md §9); a run keeps the realm it
    * was made in (`meta.realm`), and the page says so when that is not the current one.
    * "All opponents" queues one duel job per saved opponent (same N and seed) and lists them in a table.
+   * "Fortress boss" fights the clan-war boss instead (simulation.md §Fortress boss): a few thousand 60 s fights,
+   * reported as the average raw damage and the damage credited to the clan. Stars, the shield and defender
+   * kills only scale the credit, so the result follows those fields without a new run.
    */
   import { untrack } from 'svelte';
   import { rosterStore } from '../../lib/rosterStore.svelte.js';
@@ -19,7 +22,7 @@
   import { formatHash } from '../../lib/routes.js';
   import { startJob, cancelJob, resumeJob, isStale, jobsStore } from '../../lib/jobs.svelte.js';
   import { runOptimizerTask } from '../../lib/optimizerClient.js';
-  import { duelSignature } from '../../lib/ui/jobSignatures.js';
+  import { duelSignature, fortressDuelSignature } from '../../lib/ui/jobSignatures.js';
   import { activeRealmOf } from '../../lib/model/oblivion.js';
   import {
     presetDuelFighter,
@@ -33,9 +36,11 @@
     requiredStatsText,
     rosterRows,
   } from '../../lib/features/duel.js';
+  import { defaultBossSpec, resolveBoss, bossDamage, fortressColumns, bossOutcomeText } from '../../lib/features/fortressDuel.js';
   import { fmtCount } from '../../lib/ui/statsFormat.js';
+  import { formatFlat } from '../../lib/format.js';
   import { orderStats, orderedStatLabel } from '../../lib/ui/statOrder.js';
-  import { duelVerdictText, duelHeadline, duelJobChips } from '../../lib/ui/duelFormat.js';
+  import { duelVerdictText, duelHeadline, duelJobChips, bossJobChips } from '../../lib/ui/duelFormat.js';
   import Panel from '../ui/Panel.svelte';
   import Tabs from '../ui/Tabs.svelte';
   import Select from '../ui/Select.svelte';
@@ -46,6 +51,7 @@
   import RunProgress from '../ui/RunProgress.svelte';
   import RunPulse from '../ui/RunPulse.svelte';
   import GearRealm from '../optimiser/GearRealm.svelte';
+  import FortressBossFields, { fortressGroupLabel } from '../tools/FortressBossFields.svelte';
   import WinRateTable from '../duel/WinRateTable.svelte';
   import FightersTable from '../duel/FightersTable.svelte';
   import SampleDuel from '../duel/SampleDuel.svelte';
@@ -64,6 +70,11 @@
   const SEED = 1;
   /** The Opponent select's "All opponents" value: one job per saved opponent. */
   const ALL = '__all__';
+  /** The Opponent select's "Fortress boss" value. */
+  const BOSS = '__fortress_boss__';
+  /** Fights against the boss: an average needs more fights than a win rate, and a boss fight is cheap. */
+  const BOSS_EFFORT = { quick: 1000, standard: 3000, thorough: 10000 };
+  const BOSS_MAX_N = 40000;
 
   const character = $derived(rosterStore.current);
   const readOnly = (id) => [{ value: id, label: id }];
@@ -71,14 +82,20 @@
   let tabId = $state('duel'); // follows the route's tab segment (effect below)
   const kept = untrack(() => getDuelSetup(character.id));
   let presetPick = $state(kept?.presetPick ?? null);
-  let opponentPick = $state(kept?.opponentPick ?? null);
+  // With no kept setup, a boss run shown on arrival (after a reload) brings its boss into the setup.
+  const lastBoss = untrack(() => {
+    const m = kept ? null : jobsStore.list.filter((j) => j.tool === 'duel').at(-1)?.request?.meta;
+    return m?.boss && m.characterId === character.id ? m.boss : null;
+  });
+  let opponentPick = $state(kept?.opponentPick ?? (lastBoss ? BOSS : null));
+  let boss = $state(kept?.boss ?? lastBoss ?? untrack(() => defaultBossSpec(character)));
   let seat = $state(kept?.seat ?? 'both');
   let effort = $state(kept?.effort ?? untrack(() => prefs.defaultEffort));
   let logHandoff = $state(null); // {text, n}: a fight log from the import dialog, for the Verify tab
   let handoffCount = 0;
   // The setup is kept for the session, so leaving the page and coming back finds it as it was.
   $effect(() => {
-    setDuelSetup(character.id, { presetPick, opponentPick, seat, effort });
+    setDuelSetup(character.id, { presetPick, opponentPick, seat, effort, boss: $state.snapshot(boss) });
   });
   let jobId = $state(jobsStore.list.filter((j) => j.tool === 'duel').at(-1)?.id ?? null);
   // The latest All opponents run: {id, myName, skipped: [{id, name, reason}]}, found again from its jobs.
@@ -91,8 +108,11 @@
   let rerolling = $state(false);
 
   const preset = $derived(character.presets.find((p) => p.id === presetPick) ?? character.presets.find((p) => p.id === character.activePresetId) ?? character.presets[0]);
-  const allMode = $derived(opponentPick === ALL && character.opponents.length > 1);
-  const opponent = $derived(character.opponents.find((o) => o.id === opponentPick) ?? character.opponents[0] ?? null);
+  // the boss needs no saved opponent, so it is also what the page offers while there is none
+  const bossMode = $derived(opponentPick === BOSS || character.opponents.length === 0);
+  const bossInfo = $derived(resolveBoss($state.snapshot(boss), character));
+  const allMode = $derived(!bossMode && opponentPick === ALL && character.opponents.length > 1);
+  const opponent = $derived(bossMode ? null : character.opponents.find((o) => o.id === opponentPick) ?? character.opponents[0] ?? null);
   const realm = $derived(activeRealmOf(character));
   const mine = $derived(presetDuelFighter(character, preset.id, { realm }));
   const theirs = $derived(opponent ? opponentFighter(opponent) : null);
@@ -118,23 +138,28 @@
       : [],
   );
   const runnable = $derived(rosterPlan.filter((x) => !x.reason));
-  const perSeat = $derived(EFFORT[effort]);
-  const total = $derived(perSeat * (seat === 'both' ? 2 : 1) * (allMode ? runnable.length : 1));
+  const perSeat = $derived((bossMode ? BOSS_EFFORT : EFFORT)[effort]);
+  const total = $derived(bossMode ? perSeat : perSeat * (seat === 'both' ? 2 : 1) * (allMode ? runnable.length : 1));
 
   // ---- the job ---------------------------------------------------------------------------------
 
   function launch(request, meta) {
     // what a run depends on: the two fighters as the engine will read them, the seat and N
-    const sig = () => duelSignature(rosterStore.current, meta.presetId, meta.opponentId, meta.seat, meta.n, meta.realm);
+    const sig = () => (meta.boss
+      ? fortressDuelSignature(rosterStore.current, meta.presetId, meta.boss.group, meta.n, meta.realm)
+      : duelSignature(rosterStore.current, meta.presetId, meta.opponentId, meta.seat, meta.n, meta.realm));
+    const gear = meta.realm === 'oblivion' ? ' · Oblivion gear' : '';
     return startJob({
       tool: 'duel',
       title: `${meta.myName} vs ${meta.theirName}`,
-      context: `${meta.seat === 'both' ? 'both seats' : `${meta.seat} seat`} · ${fmtCount(meta.n)} fights${meta.seat === 'both' ? ' each' : ''}${meta.realm === 'oblivion' ? ' · Oblivion gear' : ''}`,
+      context: meta.boss
+        ? `Fortress boss · ${fmtCount(meta.n)} fights${gear}`
+        : `${meta.seat === 'both' ? 'both seats' : `${meta.seat} seat`} · ${fmtCount(meta.n)} fights${meta.seat === 'both' ? ' each' : ''}${gear}`,
       request: { ...request, meta },
       signature: sig(),
       currentSignature: sig,
       openRoute: formatHash('tools/duel'),
-      summarize: (r) => duelJobChips(r, meta.seat),
+      summarize: (r) => (meta.boss ? bossJobChips(r, resolveBoss(meta.boss).fortress) : duelJobChips(r, meta.seat)),
     });
   }
 
@@ -149,7 +174,18 @@
     );
   }
 
+  /** One Fortress boss job: my preset attacks the boss of the chosen fortress, with the effort's N. */
+  function runBoss() {
+    if (blockers.length || !bossInfo.spec) return;
+    const n = perSeat;
+    jobId = launch(
+      { mode: 'fortressDuel', fighter: mine, group: bossInfo.group, n, seed: SEED, trace: true },
+      { seat: 'attacker', n, seed: SEED, characterId: character.id, presetId: preset.id, realm, boss: bossInfo.spec, myName: preset.name, theirName: bossInfo.name },
+    );
+  }
+
   function run() {
+    if (bossMode) return runBoss();
     if (allMode) return runAll();
     if (blockers.length || !opponent) return;
     jobId = launchAgainst(opponent, theirs);
@@ -184,7 +220,7 @@
 
   function pickOpponent(id) {
     opponentPick = id;
-    if (id !== ALL) noteOpponentViewed(character.id, id);
+    if (id !== ALL && id !== BOSS) noteOpponentViewed(character.id, id);
   }
 
   /** A row of the All opponents table opens that opponent's duel on its own. */
@@ -199,7 +235,13 @@
   const busy = $derived(job?.status === 'queued' || job?.status === 'running');
   const stale = $derived(job ? isStale(job) : false);
   const otherGear = $derived(!!meta && (meta.realm ?? 'base') !== realm); // the shown run used the other realm's gear
-  const seats = $derived(job?.result && meta ? seatsFromResult(job.result, meta.seat) : null);
+  const bossJob = $derived(!!meta?.boss);
+  // The credit follows the setup's fields while it names the run's fortress (they only scale the result);
+  // otherwise it is the run's own.
+  const followsSetup = $derived(bossJob && bossMode && !!bossInfo.spec && bossInfo.group === meta.boss.group);
+  const creditBoss = $derived(bossJob ? (followsSetup ? bossInfo : resolveBoss(meta.boss)) : null);
+  const damage = $derived(bossJob && job?.result?.n > 0 ? bossDamage(job.result, creditBoss.fortress) : null);
+  const seats = $derived(job?.result && meta && !bossJob ? seatsFromResult(job.result, meta.seat) : null);
   // A Both-seats run stopped before both seats had samples says so instead of judging from one seat.
   const partial = $derived(!!seats && meta?.seat === 'both' && !(seats.attack && seats.defend));
   const verdict = $derived(partial ? null : winRateVerdict(seats?.total));
@@ -224,8 +266,9 @@
       total: p.total,
     })),
   );
-  const nextN = $derived(meta ? Math.min(MAX_N, meta.n * RUN_MORE_FACTOR) : 0);
-  const canMore = $derived(!!meta && !busy && meta.n < MAX_N && job?.status === 'finished');
+  const maxN = $derived(bossJob ? BOSS_MAX_N : MAX_N);
+  const nextN = $derived(meta ? Math.min(maxN, meta.n * RUN_MORE_FACTOR) : 0);
+  const canMore = $derived(!!meta && !busy && meta.n < maxN && job?.status === 'finished');
 
   function runMore() {
     if (!canMore || stale) return;
@@ -250,8 +293,9 @@
     rerolling = true;
     const forJob = job.id;
     try {
-      const { attacker, defender } = job.request;
-      const r = await runOptimizerTask({ mode: 'duel', attacker, defender, n: 0, seed: SEED, trace: true, traceSeed: Math.floor(Math.random() * 1e9) }).promise;
+      const { attacker, defender, fighter, group } = job.request;
+      const fight = job.request.mode === 'fortressDuel' ? { mode: 'fortressDuel', fighter, group } : { mode: 'duel', attacker, defender };
+      const r = await runOptimizerTask({ ...fight, n: 0, seed: SEED, trace: true, traceSeed: Math.floor(Math.random() * 1e9) }).promise;
       if (jobId === forJob) reroll = { jobId: forJob, trace: r.trace, traceResult: r.traceResult };
     } catch (e) {
       setStatus(`Could not show another sample: ${e.message}`);
@@ -286,8 +330,12 @@
     });
   });
 
-  const columns = $derived(opponent && !allMode && !blockers.length ? orderStats(simulatedColumns(mine, theirs), character.class, (row) => row.key)
-    .map((row) => ({ ...row, label: orderedStatLabel(row.key, row.label, character.class) })) : []);
+  const columns = $derived.by(() => {
+    if (allMode || blockers.length) return [];
+    const rows = bossMode ? (bossInfo.spec ? fortressColumns(mine, bossInfo.group) : []) : opponent ? simulatedColumns(mine, theirs) : [];
+    return orderStats(rows, character.class, (row) => row.key).map((row) => ({ ...row, label: orderedStatLabel(row.key, row.label, character.class) }));
+  });
+  const theirLabel = $derived(bossMode ? bossInfo.name ?? 'Fortress boss' : opponent?.name ?? '');
   const verifyFighters = $derived(
     opponent && !allMode && !blockers.length
       ? { ...arrange(mine, theirs, 'attacker'), label: `${preset.name} vs ${opponent.name}` }
@@ -297,20 +345,23 @@
   const opponentOptions = $derived([
     ...(character.opponents.length > 1 ? [{ value: ALL, label: 'All opponents' }] : []),
     ...character.opponents.map((o) => ({ value: o.id, label: o.name })),
+    { value: BOSS, label: 'Fortress boss' },
   ]);
   const runReason = $derived(
-    !opponent ? 'Add an opponent first.' : blockers.length ? blockers[0].text : allMode && !runnable.length ? 'No opponent has the stats a duel needs.' : '',
+    bossMode ? (blockers.length ? blockers[0].text : bossInfo.error)
+    : !opponent ? 'Add an opponent first.' : blockers.length ? blockers[0].text : allMode && !runnable.length ? 'No opponent has the stats a duel needs.' : '',
   );
   const seatOptions = [
     { value: 'attacker', label: 'Attacker' },
     { value: 'defender', label: 'Defender' },
     { value: 'both', label: 'Both' },
   ];
-  const effortOptions = [
-    { value: 'quick', label: 'Quick', sub: `${fmtCount(EFFORT.quick)} fights` },
-    { value: 'standard', label: 'Standard', sub: `${fmtCount(EFFORT.standard)} fights` },
-    { value: 'thorough', label: 'Thorough', sub: `${fmtCount(EFFORT.thorough)} fights` },
-  ];
+  const effortOptions = $derived(
+    [['quick', 'Quick'], ['standard', 'Standard'], ['thorough', 'Thorough']]
+      .map(([value, label]) => ({ value, label, sub: `${fmtCount((bossMode ? BOSS_EFFORT : EFFORT)[value])} fights` })),
+  );
+  const mult = (x) => `x ${x.toFixed(2)}`;
+  const range = (a, b) => `${formatFlat(a)} to ${formatFlat(b)}`;
 </script>
 
 {#snippet otherRealm(ran)}
@@ -337,31 +388,42 @@
       <Panel title="Setup" level="primary" scope="tool">
         <Select label="My preset" options={presetOptions} value={preset.id} onchange={(v) => (presetPick = v)} />
         <GearRealm {character} {preset} {realm} verb="Fights with" />
-        {#if character.opponents.length}
-          <Select
-            label="Opponent"
-            options={opponentOptions}
-            value={allMode ? ALL : opponent.id}
-            onchange={pickOpponent}
-            hint={allMode ? 'Runs one duel per opponent, with the same fights and seed.' : 'Edit opponents on the Opponents page.'}
-          />
+        <Select
+          label="Opponent"
+          options={opponentOptions}
+          value={bossMode ? BOSS : allMode ? ALL : opponent.id}
+          onchange={pickOpponent}
+          hint={bossMode ? 'The clan-war boss. You attack it for 60 seconds.' : allMode ? 'Runs one duel per opponent, with the same fights and seed.' : 'Edit opponents on the Opponents page.'}
+        />
+        {#if bossMode}
+          <div class="field" data-testid="duel-boss">
+            <FortressBossFields bind:target={boss} fortress={bossInfo.fortress ?? null} note="Stars, the shield and defender kills change the credited damage only, not the fight." />
+            {#if bossInfo.error}<p class="hint warn" role="alert" data-testid="boss-error">{bossInfo.error}</p>{/if}
+          </div>
+          {#if !character.opponents.length}
+            <p class="hint" data-testid="no-opponents">
+              No saved opponents yet. A duel against a player needs an opponent's stat sheet.
+              <Button variant="ghost" size="small" onclick={() => go('#/tools/opponents')}>Open Opponents</Button>
+            </p>
+          {/if}
         {:else}
-          <EmptyState title="No saved opponents yet" text="A duel needs an opponent's stat sheet.">
-            {#snippet action()}<Button variant="secondary" onclick={() => go('#/tools/opponents')}>Open Opponents</Button>{/snippet}
-          </EmptyState>
+          <div class="field">
+            <span class="lbl">Seat</span>
+            <SegmentedControl label="Seat" options={seatOptions} bind:value={seat} />
+            <span class="hint" data-testid="seat">
+              {seat === 'both' ? 'You attack, then defend. Ties go to the defender, so the seat matters.' : `You are the ${seat}. Ties go to the defender.`}
+            </span>
+          </div>
         {/if}
-        <div class="field">
-          <span class="lbl">Seat</span>
-          <SegmentedControl label="Seat" options={seatOptions} bind:value={seat} />
-          <span class="hint" data-testid="seat">
-            {seat === 'both' ? 'You attack, then defend. Ties go to the defender, so the seat matters.' : `You are the ${seat}. Ties go to the defender.`}
-          </span>
-        </div>
         <div class="field">
           <span class="lbl">Effort</span>
           <SegmentedControl label="Effort" stack options={effortOptions} bind:value={effort} />
-          <RunEstimate fights={duelFights(perSeat, (seat === 'both' ? 2 : 1) * (allMode ? runnable.length : 1))} />
-          <span class="hint">Fights per seat. More effort spots smaller differences and takes longer. Seed <span class="num">{SEED}</span>: the same seed gives the same result.</span>
+          <RunEstimate fights={duelFights(perSeat, bossMode ? 1 : (seat === 'both' ? 2 : 1) * (allMode ? runnable.length : 1))} />
+          {#if bossMode}
+            <span class="hint">Fights against the boss. More fights narrow the likely range of the average. Seed <span class="num">{SEED}</span>: the same seed gives the same result.</span>
+          {:else}
+            <span class="hint">Fights per seat. More effort spots smaller differences and takes longer. Seed <span class="num">{SEED}</span>: the same seed gives the same result.</span>
+          {/if}
         </div>
         {#each blockers as b (b.text)}
           <Banner variant="warn">
@@ -385,7 +447,7 @@
               size="block"
               disabled={!!runReason}
               reason={runReason}
-              onclick={run}>Run {fmtCount(total)} duels</Button
+              onclick={run}>Run {fmtCount(total)} {bossMode ? 'fights' : 'duels'}</Button
             >
           {/if}
         {/snippet}
@@ -416,7 +478,7 @@
             <Banner variant="error" lead="The duel could not finish.">{job.error}</Banner>
           {/if}
           {#if stale}
-            <Banner variant="warn" lead="Setup changed since this run.">The preset or the opponent is not what was simulated. Run again for a current result.</Banner>
+            <Banner variant="warn" lead="Setup changed since this run.">{bossJob ? 'The preset is not what was simulated.' : 'The preset or the opponent is not what was simulated.'} Run again for a current result.</Banner>
           {/if}
           {#if otherGear}{@render otherRealm(meta.realm ?? 'base')}{/if}
           {#if job.status === 'cancelled'}
@@ -425,7 +487,50 @@
               {#snippet action()}<Button variant="ghost" size="small" onclick={() => resumeJob(job.id)}>Resume</Button>{/snippet}
             </Banner>
           {/if}
-          {#if tableRows.length}
+          {#if bossJob && damage}
+            {@const f = creditBoss.fortress}
+            {@const s = creditBoss.spec}
+            <div class="headline" data-testid="boss-result">
+              <h3>Average damage a fight</h3>
+              <p>Over <span class="num">{fmtCount(job.result.n)}</span> fights of 60 seconds against {meta.theirName}.</p>
+            </div>
+            <div class="tiles" data-testid="boss-damage">
+              {#each [['raw', 'Raw damage', damage.raw], ['credited', 'Credited to the clan', damage.credited]] as [id, label, d] (id)}
+                <div class="tile" data-testid="boss-{id}">
+                  <span class="micro-label">{label}{id === 'credited' ? ` (${mult(damage.multiplier)})` : ''}</span>
+                  <span class="big num">{formatFlat(d.mean)}</span>
+                  <span class="sub" title="95% interval on the average">Likely <span class="num">{range(d.lo, d.hi)}</span></span>
+                  <span class="sub" title="8 of 10 fights fall in this range">8 of 10 fights: <span class="num">{range(d.p10, d.p90)}</span></span>
+                </div>
+              {/each}
+            </div>
+            <p class="note" data-testid="boss-multipliers">
+              Credited is raw <span class="num">{mult(f.total)}</span>:
+              shield <span class="num">{Number(f.shieldPercent.toFixed(1))}%</span> (<span class="num">{mult(f.shieldMultiplier)}</span>),
+              <span class="num">{s.kills}</span> defender {s.kills === 1 ? 'kill' : 'kills'} (<span class="num">{mult(f.contributionBonus)}</span>){#if s.group !== 'CORE'},
+              <span class="num">{s.stars}</span> {s.stars === 1 ? 'star' : 'stars'} (<span class="num">{mult(f.starVulnerability)}</span>){/if}.
+              {fortressGroupLabel(s.group)}.
+              {followsSetup ? 'Change the stars, shield or kills in the setup and this updates without a new run.' : ''}
+            </p>
+            <dl class="facts">
+              <div><dt>Raw damage a second</dt><dd>{formatFlat(Math.round(job.result.mean / 60))}</dd></div>
+              <div><dt>You died</dt><dd>{(job.result.diedShare * 100).toFixed(1)}%</dd></div>
+              {#if job.result.killedShare > 0}<div><dt>Boss killed</dt><dd>{(job.result.killedShare * 100).toFixed(1)}%</dd></div>{/if}
+              <div><dt>Average length</dt><dd>{job.result.meanMs != null ? `${(job.result.meanMs / 1000).toFixed(1)} s` : 'n/a'}</dd></div>
+              <div><dt>Seed</dt><dd>{meta.seed}</dd></div>
+            </dl>
+            <p class="note">The game server runs this fight, so the app can only estimate it from the game's own tables. Results are close, not exact. A fight ends at 60 seconds, or sooner if you die.</p>
+            <details class="basis">
+              <summary>How this works</summary>
+              {#each creditBoss.assumptions as a (a.id)}<p>{a.label}{a.value ? `: ${a.value}` : ''}</p>{/each}
+              <p>The likely range is a 95% interval on the average. More fights narrow it. The boss's shield, your defender kills and the fortress's stars never change the fight: the game multiplies your raw damage by them to get the damage your clan is credited.</p>
+            </details>
+            <div class="more">
+              <Button variant="secondary" disabled={!canMore || stale} reason={stale ? 'Setup changed since this run.' : meta.n >= maxN ? 'Already at the most fights allowed.' : ''} onclick={runMore}>
+                Run more fights ({fmtCount(nextN)})
+              </Button>
+            </div>
+          {:else if tableRows.length}
             <div class="headline" data-testid="duel-result">
               {#if partial}
                 <h3 data-testid="duel-partial">Not finished yet</h3>
@@ -458,12 +563,14 @@
 
         {#if columns.length && meta && !otherGear}
           <Panel title="Stats used in the fight" scope="tool">
-            <FightersTable rows={columns} myName={preset.name} theirName={opponent.name} />
+            <FightersTable rows={columns} myName={preset.name} theirName={theirLabel} />
           </Panel>
         {/if}
 
         {#if sample && meta}
           <SampleDuel
+            title={bossJob ? 'One sample fight (a single fight, not the average)' : undefined}
+            outcome={bossJob ? bossOutcomeText(sample.traceResult) : null}
             trace={sample.trace}
             traceResult={sample.traceResult}
             attackerName={sampleNames.attacker}
@@ -476,11 +583,16 @@
         {/if}
       {:else}
         <Panel title="Result" level="primary" scope="tool">
-          <EmptyState title="No duel run yet" text="Pick a preset, an opponent and a seat, then run. The win rate appears here with its likely range." />
+          <EmptyState
+            title="No duel run yet"
+            text={bossMode
+              ? 'Pick a preset and a fortress, then run. Your average raw damage and the damage credited to the clan appear here.'
+              : 'Pick a preset, an opponent and a seat, then run. The win rate appears here with its likely range.'}
+          />
         </Panel>
         {#if columns.length}
           <Panel title="Stats used in the fight" scope="tool">
-            <FightersTable rows={columns} myName={preset.name} theirName={opponent.name} />
+            <FightersTable rows={columns} myName={preset.name} theirName={theirLabel} />
           </Panel>
         {/if}
       {/if}
@@ -517,4 +629,9 @@
   .basis { font-size: var(--fs-12); color: var(--text-muted); }
   .basis summary { cursor: pointer; color: var(--text-soft); }
   .basis p { margin: var(--sp-2) 0 0; }
+  .hint.warn { color: var(--status-warn); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: var(--sp-3); }
+  .tile { display: grid; gap: var(--sp-1); padding: var(--sp-3); background: var(--surface-3); border: 1px solid var(--line-rule); border-radius: var(--r-2); min-width: 0; }
+  .tile .big { font-size: var(--fs-20); font-weight: var(--fw-bold); color: var(--text-ink); overflow-wrap: anywhere; }
+  .tile .sub { color: var(--text-soft); font-size: var(--fs-12); overflow-wrap: anywhere; }
 </style>
