@@ -9,6 +9,7 @@ import { fightRng, mulberry32, hashSeed } from '../engine/rng.js';
 import { simulatePve, preparePveFighter, trainingDummy } from '../engine/pve/fight.js';
 import { oblivionFloorMob } from '../engine/pve/enemies.js';
 import { runDuel, fighterDuelArgs } from '../engine/pvp/resolver.js';
+import { simulateFortressBoss, fortressPlayerDuelArgs } from '../engine/pve/fortressBoss.js';
 import { makeObjective, resolveTarget } from '../search/objectives.js';
 import { duelFighter } from '../features/duel.js';
 
@@ -52,6 +53,29 @@ export const KERNELS = {
         timedOut.push(r.timedOut ? 1 : 0);
       }
       return { main: [won], side: { ms: [ms], timedOut: [timedOut] } };
+    },
+  },
+
+  /**
+   * The Duel page's Fortress boss run (tasks/fortressDuel.js): fight i is the optimiser's Fortress fight
+   * (search/objectives.js fortressSampler, fightRng(seed, i)), so both report the same damage for one build.
+   * args: {group, seed}. main: the boss HP lost; side: the fight's length, the player dead, the boss dead.
+   */
+  fortress: {
+    prepare: ({ fighter }) => fortressPlayerDuelArgs(duelFighter(fighter)),
+    run(player, { group, seed }, from, to) {
+      const damage = [];
+      const ms = [];
+      const died = [];
+      const killed = [];
+      for (let i = from; i < to; i++) {
+        const r = simulateFortressBoss({ fighter: player, group, rng: fightRng(seed, i) });
+        damage.push(r.damageDealt);
+        ms.push(r.timeMs);
+        died.push(r.playerDied ? 1 : 0);
+        killed.push(r.bossHpLeft <= 0 ? 1 : 0);
+      }
+      return { main: [damage], side: { ms: [ms], died: [died], killed: [killed] } };
     },
   },
 
