@@ -4,7 +4,7 @@
 // fortress group; stars, the shield and defender kills scale what the clan is credited
 // (engine/pve/fortressBoss.js, Game/clan-fortress.md §3.1) and are applied here, after the run.
 import { resolveTarget } from '../search/objectives.js';
-import { FORTRESS_BOSSES } from '../game/fortress.js';
+import { FORTRESS_BOSSES, FORTRESS_CONSTANTS } from '../game/fortress.js';
 import { fortressPlayerDuelArgs, fortressBossDuelArgs } from '../engine/pve/fortressBoss.js';
 import { completeDuelStats } from '../engine/pvp/resolver.js';
 import { SHEET_KEYS, sheetKeyMeta } from '../engine/pipeline/sheet.js';
@@ -33,15 +33,22 @@ const scale = (x, k) => (x == null ? null : Math.round(x * k));
 
 /**
  * A fortressDuel summary as the two figures the game reports for a boss fight: the raw damage and the damage
- * credited to the clan (raw x shield x contribution x star vulnerability). Every figure is per fight.
+ * credited to the clan (raw x shield x contribution x star vulnerability). Every figure is per fight, except
+ * `creditedAll`: the credit of a day's attacks when every siege token goes to the boss (`attacks` of them,
+ * clan-fortress.md §1.4), each fought under the same shield, kills and stars.
  * @param {{mean: number, lo: number, hi: number, p10: number, p90: number}|null} summary  tasks/fortressDuel.js
  * @param {{total: number}} fortress  fortressBossMultipliers' output
- * @returns {{raw: Object, credited: Object, multiplier: number}|null}  each {mean, lo, hi, p10, p90}, rounded
+ * @returns {{raw: Object, credited: Object, multiplier: number, attacks: number, creditedAll: {mean: number, lo: number, hi: number}}|null}
+ *   `raw` and `credited` each {mean, lo, hi, p10, p90}; every figure rounded
  */
 export function bossDamage(summary, fortress) {
   if (!summary || summary.mean == null || !fortress) return null;
   const of = (k) => ({ mean: scale(summary.mean, k), lo: scale(summary.lo, k), hi: scale(summary.hi, k), p10: scale(summary.p10, k), p90: scale(summary.p90, k) });
-  return { raw: of(1), credited: of(fortress.total), multiplier: fortress.total };
+  const attacks = FORTRESS_CONSTANTS.siegeTokensPerDay;
+  const credited = of(fortress.total);
+  // a whole multiple of the rounded per-fight credit, so the figures on screen add up
+  const creditedAll = { mean: credited.mean * attacks, lo: credited.lo * attacks, hi: credited.hi * attacks };
+  return { raw: of(1), credited, multiplier: fortress.total, attacks, creditedAll };
 }
 
 /** The boss's own numbers: the only stats it has (clan-fortress.md §1.1; spell resist: §1.4). */

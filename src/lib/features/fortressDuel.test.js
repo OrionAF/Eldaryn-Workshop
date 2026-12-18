@@ -41,6 +41,9 @@ describe('bossDamage', () => {
     expect(d.raw).toEqual({ mean: 1000, lo: 900, hi: 1100, p10: 800, p90: 1200 });
     expect(d.credited).toEqual({ mean: 2501, lo: 2250, hi: 2750, p10: 2000, p90: 3000 });
     expect(d.multiplier).toBe(2.5);
+    // all three siege tokens on the boss: three times the credit shown
+    expect(d.attacks).toBe(3);
+    expect(d.creditedAll).toEqual({ mean: 7503, lo: 6750, hi: 8250 });
   });
   it('no fights, no figures', () => {
     expect(bossDamage({ n: 0, mean: null }, { total: 1 })).toBeNull();

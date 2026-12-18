@@ -135,6 +135,9 @@ it('Fortress boss: stars, defenders and kills rescale the credited damage withou
   setBossNumber('Stars', 3); // x 3.00
   setBossNumber('Defender kills', 5); // x 1.25
   expect(view.q('[data-testid="boss-credited"]').textContent).toContain('3.750.000');
+  // all three attacks of the day on the boss: three times the credit
+  expect(view.q('[data-testid="boss-credited-all"]').textContent).toMatch(/All 3 attacks\s*11\.250\.000\s*Likely 11\.137\.500 to 11\.362\.500/);
+  expect(view.q('[data-testid="boss-raw"]').textContent).not.toContain('All 3 attacks');
   expect(view.q('[data-testid="boss-raw"]').textContent).toContain('1.000.000');
   expect(view.q('[data-testid="boss-multipliers"]').textContent.replace(/\s+/g, ' ')).toMatch(/x 3\.75.*5 defender kills \(x 1\.25\), 3 stars \(x 3\.00\)/);
   setBossNumber('Alive defenders', 13); // shield 46.1% of an 18 cap
