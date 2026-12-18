@@ -21,9 +21,6 @@
   {#if node.effect}
     <div class="drawer-stat effect">{node.effect}</div>
   {/if}
-  {#if node.kind === 'socket'}
-    <div class="drawer-stat">Coming soon</div>
-  {/if}
   {#if cost != null && !unlocked}
     <div class="drawer-cost">Cost: {cost} Ichor</div>
   {/if}

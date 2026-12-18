@@ -167,7 +167,7 @@ export function buildPresetInputs(character, presetId, { realm = 'base' } = {}) 
   const talentSet = character.talentSets?.[preset?.talentSet === 1 ? 1 : 0];
   const talents = calculateTalentBonuses(spec, talentSet?.allocation);
   const tr = transcendencePreset(character, preset);
-  const transcendence = calculateTranscendenceBonuses(tr?.allocatedNodeIds ?? [], transcendenceBoardFor(character, spec));
+  const transcendence = calculateTranscendenceBonuses(tr?.allocatedNodeIds ?? [], transcendenceBoardFor(character, spec), tr?.glyphs ?? null);
   const pet = petBonuses(character, preset);
   // Q3 strict: an Ancient counts only while the resolved board allocates its Transcendence sigil node.
   const ancientDropped = !!preset?.ancientSigilSpecies && !ancientActive(preset.ancientSigilSpecies, tr);

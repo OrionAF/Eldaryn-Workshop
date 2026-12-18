@@ -111,6 +111,7 @@ export function describeBuild(character, presetOrId, { realm = 'base', talentAll
   const conds = gated ? equipped.filter((sp) => cond(sp) && cond(sp) !== DEFAULT_CONDITION).map((sp) => `${sigilName(sp)}: ${conditionLabel(cond(sp))}`) : [];
   lines.push(line('Conditions', join(conds)));
 
-  lines.push(line('Transcendence', tr ? `${tr.name} (${tr.allocatedNodeIds.length} nodes)` : NONE));
+  const glyphCount = Object.keys(tr?.glyphs ?? {}).length;
+  lines.push(line('Transcendence', tr ? `${tr.name} (${tr.allocatedNodeIds.length} nodes${glyphCount ? `, ${glyphCount} glyph${glyphCount === 1 ? '' : 's'}` : ''})` : NONE));
   return lines;
 }

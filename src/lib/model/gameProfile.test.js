@@ -132,7 +132,11 @@ function fixture() {
     mythicIchorEarned: 150,
     transcendencePresets: [
       { id: 'default', name: 'DEFAULT', allocatedNodeIds: ['n_0,-1'] },
-      { id: 'tp2', name: 'Second', allocatedNodeIds: ['n_0,-1', 'n_0,-2'] },
+      { id: 'tp2', name: 'Second', allocatedNodeIds: ['n_0,-1', 'n_0,-2'], glyphs: {
+        'soc_0,-14': { key: 'glyph_focus:RARE', stats: ['HP_PERCENT_PLACEHOLDER'] },
+        'soc_9,-13': { key: 'glyph_nexus:EPIC', stats: [] },
+        'soc_-9,-13': { key: 'gem_ruby:RARE', stats: [] },
+      } },
     ],
     activeTranscendencePresetId: 'tp2',
     skills: {
@@ -364,6 +368,15 @@ describe('gameProfileToCharacter', () => {
     expect(c.transcendence.activePresetId).toBe('tp2');
     expect(c.transcendence.ichorEarned).toBe(150); // mythicIchorEarned: the capacity every board can spend
     expect(c.presets[0].transcendencePresetId).toBe('tp2');
+  });
+
+  it('glyphs in a board\'s sockets: the stash key becomes family and rarity (transcendence.md §8)', () => {
+    const [def, second] = c.transcendence.presets;
+    expect(def.glyphs).toEqual({});
+    expect(second.glyphs).toEqual({
+      'soc_0,-14': { family: 'focus', rarity: 'RARE', stats: [] }, // a pick that is not a stat in reach is dropped
+      'soc_9,-13': { family: 'nexus', rarity: 'EPIC', stats: [] },
+    });
   });
 
   it('skills: the <id>Level keys become skill ids; attunement bans; fortress groups', () => {
