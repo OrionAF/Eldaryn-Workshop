@@ -4,7 +4,7 @@
 // Rules: docs/Reference/Game/transcendence.md §7, §9. Ichor is information, never a gate (plan B7).
 import { newId } from '../model/character.js';
 import {
-  MAX_TRANSCENDENCE_PRESETS, DEFAULT_TRANSCENDENCE_ID, cleanPresetName,
+  MAX_TRANSCENDENCE_PRESETS, DEFAULT_TRANSCENDENCE_ID, cleanPresetName, cleanSocketGlyph,
 } from '../model/transcendence.js';
 import { boardKeyFor, canAllocateNode, canRemoveNode, isAllocatableKind, boardGraph } from '../transcendence.js';
 
@@ -45,6 +45,31 @@ export function createTranscendenceStore(ctx) {
     });
   }
 
+  /**
+   * Put a glyph ({ family, rarity, stats }) in a socket of the given (default: active) board, or empty the
+   * socket with null. A socket with no allocated neighbour takes one too: the glyph sleeps there
+   * (transcendence.md §8). @returns {'ok'|'no-preset'|'no-class'|'not-socket'|'invalid'}
+   */
+  function setTranscendenceGlyph(socketId, glyph, presetId = null) {
+    return ctx.edit((c) => {
+      const preset = presetOf(c, presetId ?? c.transcendence.activePresetId);
+      if (!preset) return 'no-preset';
+      const key = boardKeyFor(c.class, null);
+      if (!key) return 'no-class';
+      if (boardGraph(key).byId.get(socketId)?.kind !== 'socket') return 'not-socket';
+      const next = { ...preset.glyphs };
+      if (glyph == null) delete next[socketId];
+      else {
+        const clean = cleanSocketGlyph(glyph, c.class, socketId);
+        if (!clean) return 'invalid';
+        next[socketId] = clean;
+      }
+      preset.glyphs = next;
+      return 'ok';
+    });
+  }
+
+  /** Clears the nodes. Glyphs stay in their sockets and sleep, as in the game (transcendence.md §8). */
   function resetTranscendencePreset(presetId = null) {
     return ctx.edit((c) => {
       const preset = presetOf(c, presetId ?? c.transcendence.activePresetId);
@@ -59,20 +84,20 @@ export function createTranscendenceStore(ctx) {
     return ctx.edit((c) => {
       const t = c.transcendence;
       if (t.presets.length >= MAX_TRANSCENDENCE_PRESETS) return null;
-      const p = { id: newId('t'), name: cleanPresetName(name, `Preset ${t.presets.length + 1}`), allocatedNodeIds: [] };
+      const p = { id: newId('t'), name: cleanPresetName(name, `Preset ${t.presets.length + 1}`), allocatedNodeIds: [], glyphs: {} };
       t.presets.push(p);
       t.activePresetId = p.id;
       return p.id;
     });
   }
 
-  /** Copy a preset's allocation into a new preset (becomes active). @returns {string|null} id, or null at the cap or for an unknown preset. */
+  /** Copy a preset's allocation and glyphs into a new preset (becomes active). @returns {string|null} id, or null at the cap or for an unknown preset. */
   function duplicateTranscendencePreset(presetId) {
     return ctx.edit((c) => {
       const t = c.transcendence;
       const src = presetOf(c, presetId);
       if (!src || t.presets.length >= MAX_TRANSCENDENCE_PRESETS) return null;
-      const p = { id: newId('t'), name: cleanPresetName(`${src.name} copy`, `Preset ${t.presets.length + 1}`), allocatedNodeIds: [...src.allocatedNodeIds] };
+      const p = { id: newId('t'), name: cleanPresetName(`${src.name} copy`, `Preset ${t.presets.length + 1}`), allocatedNodeIds: [...src.allocatedNodeIds], glyphs: JSON.parse(JSON.stringify(src.glyphs ?? {})) };
       t.presets.push(p);
       t.activePresetId = p.id;
       return p.id;
@@ -111,6 +136,7 @@ export function createTranscendenceStore(ctx) {
   return {
     allocateTranscendenceNode,
     removeTranscendenceNode,
+    setTranscendenceGlyph,
     resetTranscendencePreset,
     addTranscendencePreset,
     duplicateTranscendencePreset,

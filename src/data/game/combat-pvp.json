@@ -628,6 +628,11 @@
    "TICK_MS": 10,
    "PVP_HP_MULTIPLIER": 36,
    "PVP_SHIELD_BASE_MULTIPLIER": 2,
+   "LATE_FIGHT_DAMAGE": {
+    "startMs": 40000,
+    "multiplier": 2,
+    "rampMs": 0
+   },
    "LOW_HP_THRESHOLD_PCT": 25,
    "SWING_LEAD_MS": 400,
    "REGEN_LOG_INTERVAL_MS": 1000,

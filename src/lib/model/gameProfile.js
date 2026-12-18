@@ -23,6 +23,7 @@ import { BASE_SLOTS, OBLIVION_ONLY_SLOTS } from '../game/gear.js';
 import { PET_ALTAR_XP_NEEDED_BY_TIER, petSpeciesById } from '../game/pets.js';
 import { coreAltarProgress, coreAltarXpTableVersion } from '../game/petCores.js';
 import { GLYPH_SECONDARY_POOL, mountBySpecies } from '../game/mountsGlyphs.js';
+import { TRANSCENDENCE_GLYPH_FAMILIES } from '../game/transcendence.js';
 import { GODSTONE_SLOTS, godstoneOfKey } from '../game/professions.js';
 import { SKILL_IDS } from '../game/skills.js';
 import { fortressById } from '../game/fortress.js';
@@ -410,10 +411,25 @@ function mapPresets(profile, sheet, report) {
   return { presets, activePresetId: activeId ?? null, liveId };
 }
 
+/**
+ * A board's socketed glyphs: the game keeps `{ socketId: { key, stats } }` with `key` a stash key
+ * '<defId>:<RARITY>' (transcendence.md §8); v2 keeps `{ family, rarity, stats }`. Normalise validates the rest.
+ */
+function mapBoardGlyphs(raw) {
+  const out = {};
+  for (const [socketId, g] of Object.entries(isObj(raw) ? raw : {})) {
+    if (!isObj(g) || typeof g.key !== 'string') continue;
+    const [defId, rarity] = g.key.split(':');
+    const family = TRANSCENDENCE_GLYPH_FAMILIES.find((f) => f.defId === defId)?.family;
+    if (family) out[socketId] = { family, rarity, stats: arr(g.stats).filter((x) => typeof x === 'string') };
+  }
+  return out;
+}
+
 function mapTranscendence(profile) {
   let presets = arr(profile.transcendencePresets)
     .filter((p) => isObj(p) && str(p.id))
-    .map((p) => ({ id: p.id, name: p.name, allocatedNodeIds: arr(p.allocatedNodeIds).filter((x) => typeof x === 'string') }));
+    .map((p) => ({ id: p.id, name: p.name, allocatedNodeIds: arr(p.allocatedNodeIds).filter((x) => typeof x === 'string'), glyphs: mapBoardGlyphs(p.glyphs) }));
   if (presets.length === 0 && Array.isArray(profile.transcendence?.allocatedNodeIds)) {
     presets = [{ id: 'default', name: 'Default', allocatedNodeIds: profile.transcendence.allocatedNodeIds.filter((x) => typeof x === 'string') }];
   }

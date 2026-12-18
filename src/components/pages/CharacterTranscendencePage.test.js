@@ -118,3 +118,68 @@ it('has zoom and reset-view controls', () => {
   render();
   for (const l of ['Zoom in', 'Zoom out', 'Reset view']) expect(target.querySelector(`button[aria-label="${l}"]`)).not.toBeNull();
 });
+
+// A legal path on the Warrior board from the core to n_0,-13, the node under the centre socket.
+const TO_CENTRE = [
+  'n_0,-1', 'n_0,-2', 'not_0,-3', 'n_0,-4', 'n_0,-5', 'n_-1,-5', 'n_-2,-5', 'n_-2,-6', 'n_-3,-6', 'n_-3,-7', 'not_-4,-7',
+  'n_-4,-8', 'n_-4,-9', 'n_-4,-10', 'n_-4,-11', 'n_-4,-12', 'n_-4,-13', 'n_-3,-13', 'n_-2,-13', 'n_-1,-13', 'n_0,-13',
+];
+const pressed = (label) => [...target.querySelectorAll('.drawer button[aria-pressed="true"]')].some((b) => b.textContent.includes(label));
+const press = (label) => {
+  [...target.querySelectorAll('.drawer button')].find((b) => b.textContent.includes(label)).click();
+  flushSync();
+};
+const activeBoard = () => rosterStore.current.transcendence.presets[0];
+
+it('a click on a glyph socket opens its editor; the choices save at once and show on the board', () => {
+  for (const id of TO_CENTRE) rosterStore.allocateTranscendenceNode(id);
+  render();
+  const outlet = setup(InspectorOutlet);
+  const socket = node('Glyph Socket at 0,-14');
+  expect(socket.disabled).toBe(false);
+  expect(socket.getAttribute('aria-label')).toMatch(/Empty socket$/);
+  expect(target.querySelector('.drawer')).toBeNull();
+  socket.click();
+  flushSync();
+  const drawer = target.querySelector('.drawer');
+  expect(drawer.textContent).toContain('Glyph Socket 4'); // sockets are numbered from the core outwards, left to right
+  expect(drawer.querySelector('[data-testid="socket-state"]').textContent.trim()).toBe('Empty socket');
+  expect(pressed('None')).toBe(true);
+
+  press('Focus');
+  expect(activeBoard().glyphs).toEqual({ 'soc_0,-14': { family: 'focus', rarity: 'COMMON', stats: [] } });
+  expect(drawer.querySelector('[data-testid="socket-state"]').textContent).toContain('pick the stats');
+  expect(drawer.textContent).toContain('Pick 1 more');
+
+  press('HP Regen'); // n_0,-13 gives HP Regen 0.6
+  press('Epic');
+  expect(activeBoard().glyphs['soc_0,-14']).toEqual({ family: 'focus', rarity: 'EPIC', stats: ['hpRegenFlat'] });
+  expect(drawer.querySelector('[data-testid="socket-state"]').textContent.trim()).toBe('Active');
+  expect(drawer.querySelector('.gain').textContent).toContain('+0.15%');
+  // the board: the socket holds an Epic Focus glyph, n_0,-13 is empowered, the reach is ringed while the editor is open
+  expect(node('Glyph Socket at 0,-14').className).toContain('rarity-epic');
+  expect(target.querySelectorAll('.tnode .boost')).toHaveLength(1);
+  expect(target.querySelectorAll('.tnode.in-reach').length).toBe(10);
+  // the inspector: boosted total and the glyph row
+  expect(outlet.target.querySelector('.bonus-list').textContent).toContain('+0.75%');
+  expect(outlet.target.querySelector('.glyph-list').textContent).toContain('Socket 4: Focus Glyph (Epic, +25%)');
+
+  press('Max HP'); // Focus takes one stat: the new pick replaces the old
+  expect(activeBoard().glyphs['soc_0,-14'].stats).toEqual(['hpPercent']);
+
+  press('Remove glyph');
+  expect(activeBoard().glyphs).toEqual({});
+  expect(target.querySelectorAll('.tnode .boost')).toHaveLength(0);
+  press('Done');
+  expect(target.querySelector('.drawer')).toBeNull();
+  outlet.done();
+});
+
+it('a glyph in a socket with no allocated neighbour is shown asleep', () => {
+  rosterStore.setTranscendenceGlyph('soc_0,-14', { family: 'nexus', rarity: 'RARE', stats: [] });
+  render();
+  const socket = node('Glyph Socket at 0,-14');
+  expect(socket.className).toContain('sleeping');
+  expect(socket.getAttribute('aria-label')).toMatch(/Nexus Glyph \(Rare, \+20%\), Sleeping: allocate a node next to this socket to wake it$/);
+  expect(target.querySelector('.ranges')).not.toBeNull(); // "Glyph ranges" appears once a glyph is socketed
+});
