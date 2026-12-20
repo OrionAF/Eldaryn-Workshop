@@ -67,13 +67,13 @@ export function stoneVerdicts(stones, sets = []) {
  * How often saved Optimiser results socketed each stone (model/runs.js `stonesUsed`). A result counts for the pool
  * whose stones it searched, and for a stone when its search had the stone (resultUsage.js countUsage).
  * @param {Array<Object>} runs  the character's saved runs
- * @param {Object<string, number>} [searched]  the character's `searched` record
+ * @param {Object<string, number>} [ownedSince]  the character's `ownedSince` record
  * @returns {ReturnType<typeof countUsage>}  groups 'base' and 'oblivion'
  */
-export function stoneUsage(runs, searched) {
+export function stoneUsage(runs, ownedSince) {
   const pools = ['base', 'oblivion'];
   const entries = (runs ?? [])
     .filter((run) => pools.includes(run?.stonesUsed?.pool) && Array.isArray(run.stonesUsed.ids))
     .map((run) => ({ group: run.stonesUsed.pool, run, ids: run.stonesUsed.ids }));
-  return countUsage(entries, pools, searched);
+  return countUsage(entries, pools, ownedSince);
 }

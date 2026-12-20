@@ -45,11 +45,11 @@ export function glyphVerdicts(glyphs, mounts = []) {
  * How often saved Optimiser results picked each glyph (model/runs.js `glyphsUsed`). A result counts for a tier when
  * it searched that tier, and for a glyph when its search had the glyph (resultUsage.js countUsage).
  * @param {Array<Object>} runs  the character's saved runs
- * @param {Object<string, number>} [searched]  the character's `searched` record
+ * @param {Object<string, number>} [ownedSince]  the character's `ownedSince` record
  * @returns {ReturnType<typeof countUsage>}  groups 'minor' and 'major'
  */
-export function glyphUsage(runs, searched) {
+export function glyphUsage(runs, ownedSince) {
   const tiers = ['minor', 'major'];
   const entries = (runs ?? []).flatMap((run) => tiers.filter((t) => run?.glyphsUsed?.[t]).map((group) => ({ group, run, ids: run.glyphsUsed[group] })));
-  return countUsage(entries, tiers, searched);
+  return countUsage(entries, tiers, ownedSince);
 }

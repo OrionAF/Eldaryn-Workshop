@@ -6,18 +6,18 @@ const zero = () => ({ all: 0, pvp: 0, pve: 0 });
 
 /**
  * A result counts for a thing from the first one known to have had it: the first search it was in
- * (`character.searched`, model/runs.js), or an earlier result that picked it (a result saved before that record).
+ * (`character.ownedSince`, model/runs.js), or an earlier result that picked it (a result saved before that record).
  * @param {Array<{group: string, run: Object, ids: string[]}>} entries  one per saved result and group it searched
  * @param {string[]} groups  every group name (glyph tiers, stone pools)
- * @param {Object<string, number>} [searched]  id -> time (ms) of the first saved result whose search had it
+ * @param {Object<string, number>} [ownedSince]  id -> time (ms) of the first saved result whose search had it, 0 for all of them
  * @returns {{results: Object<string, {all, pvp, pve}>, of: (id: string, group: string) => {picked, results}|null}}
  *   `results`: every result that searched the group; `of`: one thing's counts, null when no result had it
  */
-export function countUsage(entries, groups, searched = {}) {
+export function countUsage(entries, groups, ownedSince = {}) {
   const results = Object.fromEntries(groups.map((g) => [g, zero()]));
   const byGroup = Object.fromEntries(groups.map((g) => [g, []]));
   const picked = new Map();
-  const since = new Map(Object.entries(searched ?? {}));
+  const since = new Map(Object.entries(ownedSince ?? {}));
   const add = (count, side) => {
     count.all++;
     count[side]++;

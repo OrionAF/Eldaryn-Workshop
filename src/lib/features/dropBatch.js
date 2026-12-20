@@ -194,7 +194,7 @@ export function screenKeep(entries, scores, { top = SCREEN_TOP, tol = SCREEN_TOL
 
 /** What resolveTarget needs of the character in the worker: the build, opponents and server, no run history. */
 export function goalCharacter(character) {
-  const { searched: _, ...c } = { ...JSON.parse(JSON.stringify(character)), runs: [] };
+  const { ownedSince: _, ...c } = { ...JSON.parse(JSON.stringify(character)), runs: [] };
   return c;
 }
 

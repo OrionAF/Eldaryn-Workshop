@@ -81,7 +81,7 @@
   );
   const verdicts = $derived(stoneVerdicts(pool, poolSets));
   const surplusDust = $derived([...verdicts.values()].reduce((sum, v) => sum + v.dust, 0));
-  const usage = $derived(stoneUsage(character?.runs, character?.searched));
+  const usage = $derived(stoneUsage(character?.runs, character?.ownedSince));
   const poolResults = $derived(usage.results[realm]);
   /** id -> {picked, results} for every active stone a result's search had; a stone no result has had is left out. */
   const usageById = $derived(

@@ -110,7 +110,7 @@ describe('normaliseRun / normaliseRuns', () => {
   });
 
   it('v1 run history is dropped on migration', () => {
-    expect(migrateRunsFromV1({ runHistory: [{ id: 'a' }] })).toEqual({ value: { runs: [], searched: {} }, idMap: {} });
+    expect(migrateRunsFromV1({ runHistory: [{ id: 'a' }] })).toEqual({ value: { runs: [], ownedSince: {} }, idMap: {} });
     const c = migrateCharacterFromV1({ id: 'v1', name: 'Old', class: 'Warrior', runHistory: [{ id: 'a', kind: 'sim' }], loadouts: [], presets: [] });
     expect(c.runs).toEqual([]);
   });
