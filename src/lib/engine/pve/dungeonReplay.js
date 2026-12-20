@@ -9,7 +9,7 @@
 // comparison did not run reports `skipped` with the reason, never a pass. Pure; no rng.
 // The raid mode (`mode: 'raid'`, Game/combat-pve.md §21.1, §21.3) reads the same row shape, but every living
 // mob swings while the player fights the first one: rows of the mobs behind the target interleave with the
-// target's, each mob's clock starts at an unknown point of its swing, and the shield takes hits 1:1. A raid
+// target's, each mob's clock starts at a fixed point of its swing, and the shield takes hits 1:1. A raid
 // waits only before its first fight: the next target is fought at once, on the clocks that ran before. The
 // raid rules follow the target through its fights and check the mobs behind it on their own clocks; see
 // RAID_REPLAY_RULES. A `/raid/fight-prepare` (or dungeon prepare) response has no outcome fields, so
@@ -21,7 +21,7 @@ import {
 import { applyCombatCeiling, ceilingFor, capConfig } from '../core/caps.js';
 import { initSpellRuntimes } from '../core/spells.js';
 import { openingSwingTimerStart } from '../core/minions.js';
-import { PVE_MODES, preparePveFighter, mobEntityOf, oblivionCombatState, oblivionMobAttack, riftPlayer } from './fight.js';
+import { PVE_MODES, raidSwingStart, preparePveFighter, mobEntityOf, oblivionCombatState, oblivionMobAttack, riftPlayer } from './fight.js';
 import { oblivionEffectiveInstability } from './enemies.js';
 
 export const MAX_PER_RULE = 5;
@@ -137,40 +137,17 @@ function modelSwingTimes(interval, start, end, dt, timer0 = 0) {
 }
 
 /**
- * A raid mob's swings when its clock starts at some timer value: one timer step per tick the mob may
- * swing in (`opp`, their timestamps), a swing whenever the timer reaches the interval. The start point is
- * unknown (combat-pve.md §21.1), so every start that yields the observed first swing is tried. The interval
- * and the tick are whole ms, so whole-ms starts cover every case; `maxT0` caps the start (an opening
- * summon's openingSwingTimerStart). Returns the best candidate: an exact
- * match when one exists, else the one agreeing longest with `got`.
+ * A raid mob's swings when its clock starts at `t0` (raidSwingStart): one timer step per tick the mob may
+ * swing in (`opp`, their timestamps), a swing whenever the timer reaches the interval.
  */
-function fitRandomClock(interval, opp, got, dt, maxT0 = interval - 1) {
-  const run = (t0) => {
-    const out = [];
-    let timer = t0;
-    for (const fc of opp) {
-      timer += dt;
-      if (timer >= interval) { timer -= interval; out.push(fc); }
-    }
-    return out;
-  };
-  let lo = 0;
-  let hi = Math.min(interval - 1, maxT0);
-  if (got.length) {
-    const n = opp.indexOf(got[0]);
-    if (n < 0) return { match: false, want: run(0) };
-    // the first swing is the (n+1)th step: t0 + (n+1) dt >= interval > t0 + n dt
-    lo = Math.max(0, interval - (n + 1) * dt);
-    hi = Math.min(hi, interval - n * dt - 1);
+function raidClockSwings(interval, opp, dt, t0) {
+  const out = [];
+  let timer = t0;
+  for (const t of opp) {
+    timer += dt;
+    if (timer >= interval) { timer -= interval; out.push(t); }
   }
-  let best = null;
-  for (let t0 = lo; t0 <= hi; t0++) {
-    const want = run(t0);
-    if (sameList(want, got)) return { match: true, want };
-    const d = firstDiff(want, got);
-    if (!best || d > best.d) best = { d, want };
-  }
-  return { match: false, want: best ? best.want : run(0) };
+  return out;
 }
 
 /**
@@ -616,9 +593,8 @@ export function dungeonReplayCheck(response, { attacker = null, mobs = null, mod
     if (notes.length) c.note(`${notes.join(' / ')} ms`);
   });
 
-  // Raid clocks (combat-pve.md §21.1, §21.3): every living mob swings, each from an unknown point of its
-  // swing, so a mob's first swing only has to come within one interval, and every later swing follows from
-  // it. The clocks run on the wall clock from the first fight's clock start through every later fight, and
+  // Raid clocks (combat-pve.md §21.1, §21.3): every living mob swings, each from the fixed point of its
+  // swing that its place in the line-up sets (raidSwingStart), so every swing time is known. The clocks run on the wall clock from the first fight's clock start through every later fight, and
   // a mob that becomes the target keeps its clock. An opening summon caps every mob's start point at its
   // interval less 400 ms (openingSwingTimerStart; the 2026-11-23 log). Inside one tick the mobs swing by
   // index (the target is the first living one); none swings once the player is dead. On a tick whose spell
@@ -650,21 +626,18 @@ export function dungeonReplayCheck(response, { attacker = null, mobs = null, mod
         }
       }
       const got = [...new Set(rows.filter((e) => e.mobIndex === j && MOB_SWING.has(e.type)).map((e) => e.timestamp))];
-      const fit = fitRandomClock(interval, opp, got, dt, openingTimer(interval, segs[0], interval - 1));
-      if (fit.match) {
-        if (got.length) for (let i = 0; i < got.length; i++) c.ok();
-        else c.ok(); // no swing, and a start exists that leaves none in the window
+      const want = raidClockSwings(interval, opp, dt, openingTimer(interval, segs[0], raidSwingStart(interval, j, M.mobs.length)));
+      if (sameList(got, want)) {
+        for (let i = 0; i < Math.max(1, got.length); i++) c.ok(); // no swing due and none made is a check too
         return;
       }
-      const at = firstDiff(got, fit.want);
-      c.bad(got.length
-        ? `mob ${j + 1}: swing times fit no start point of a ${interval} ms clock`
-        : `mob ${j + 1} never swung, but every start point of a ${interval} ms clock gives it a swing`, {
-        index: got.length ? rows.findIndex((e) => e.mobIndex === j && MOB_SWING.has(e.type) && e.timestamp === got[at]) : lastRow,
-        timestamp: got[at] ?? fit.want[at], expected: fit.want[at], actual: got[at],
+      const at = firstDiff(got, want);
+      c.bad(`mob ${j + 1}: swing times differ from its ${interval} ms clock`, {
+        index: at < got.length ? rows.findIndex((e) => e.mobIndex === j && MOB_SWING.has(e.type) && e.timestamp === got[at]) : lastRow,
+        timestamp: got[at] ?? want[at], expected: want[at], actual: got[at],
       });
     });
-    if (notes.length) c.note(`${notes.join(' / ')} ms; start points not compared, spacing from each mob's first swing on`);
+    if (notes.length) c.note(`${notes.join(' / ')} ms`);
     if (skipped.length) c.note(`mob ${skipped.join(', ')} skipped: a debuff or paralysis on the target may hold its clock`);
   }
 

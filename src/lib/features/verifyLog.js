@@ -14,7 +14,7 @@ import { celestialMemberCheck } from '../engine/pve/celestialReplay.js';
 import { celestialBossStats, celestialAddStats } from '../engine/pve/celestial.js';
 import { crusadeReplay, crusadeResultOf, crusadeRows, crusadeSeats, crusadeDifficultyOf, loggedBossMaxHp } from '../engine/pve/crusadeReplay.js';
 import { crusadeBossEntity } from '../engine/pve/crusade.js';
-import { dungeonMobs, raidMobs, dungeonSteps, DUNGEON_IDS, oblivionFloorMob } from '../engine/pve/enemies.js';
+import { dungeonMobs, raidMobs, raidSteps, dungeonSteps, DUNGEON_IDS, oblivionFloorMob } from '../engine/pve/enemies.js';
 import { FORTRESS_BOSS_GROUPS } from '../engine/pve/fortressBoss.js';
 import { FORTRESS_BOSSES, RAIDS, raidById } from '../game/fortress.js';
 import { CLASSIC_DUNGEONS, CRUSADE_HELL_BOSSES, OBLIVION_FLOORS } from '../game/pveContent.js';
@@ -128,6 +128,25 @@ export function fightLogEvents(parsed) {
 export function fortressGroupOf(parsed) {
   const name = isObj(parsed) ? parsed.bossName : null;
   return (typeof name === 'string' && FORTRESS_BOSS_GROUPS.find((g) => FORTRESS_BOSSES[g]?.name === name)) || null;
+}
+
+/**
+ * The raid and step a Village Raid log was fought on, or null. The response names neither, but a mob behind
+ * the target shows its full HP, and that fits one step only.
+ * @returns {{raid: string, step: number}|null}
+ */
+export function raidStepOf(parsed) {
+  const fullHp = new Map();
+  let dead = 0;
+  for (const e of tickRows(parsed) ?? []) {
+    if (e?.type === 'mob_death') dead += 1;
+    else if (Number.isInteger(e?.mobIndex) && e.mobIndex > dead && Number.isFinite(e.mobHpAfter)) fullHp.set(e.mobIndex, e.mobHpAfter);
+  }
+  if (!fullHp.size) return null;
+  const fits = RAIDS.flatMap((r) => raidSteps(r.id)
+    .filter((s) => [...fullHp].every(([i, hp]) => s.mobs[i]?.hp === hp))
+    .map((s) => ({ raid: r.id, step: s.step })));
+  return fits.length === 1 ? fits[0] : null;
 }
 
 const DIFFICULTY_NAMES = { NORMAL: 'Normal', HARD: 'Hard', MYTHIC: 'Mythic' };
@@ -421,7 +440,7 @@ export function bestRealmCheck(parsed, { character, presetId, kind, target = {},
  * @param {Object|null} [o.defender]  arena only
  * @param {{dungeon?: string, raid?: string, step?: number, floor?: number, affinity?: string, group?: string, member?: string}} [o.target]
  *   (`member`: Celestial, the character's name, which picks its seat in the party)
- *   what was fought; a part left out leaves the rules that need it skipped
+ *   what was fought; a part left out leaves the rules that need it skipped (a raid's is read from the log)
  * @param {Array<{index: number, name: string|null, fighter: Object}>} [o.partners]  Celestial: other members whose
  *   build is known (celestialPartnersOf gives the seats); each is checked from their own seat
  * @returns {{ok: boolean, mismatches: Array<Object>, rules: Array<Object>, totalMismatches: number}}
@@ -432,8 +451,10 @@ export function verifyFightLog(parsed, { kind, attacker = null, defender = null,
       return replayCheck(parsed, attacker && defender ? { attacker, defender } : {});
     case 'dungeon':
       return dungeonReplayCheck(parsed, { attacker, mobs: target.dungeon && target.step ? dungeonMobs(target.dungeon, target.step) : null, mode: 'dungeon' });
-    case 'raid':
-      return dungeonReplayCheck(parsed, { attacker, mobs: target.raid && target.step ? raidMobs(target.raid, target.step) : null, mode: 'raid' });
+    case 'raid': {
+      const at = target.raid && target.step ? target : raidStepOf(parsed);
+      return dungeonReplayCheck(parsed, { attacker, mobs: at ? raidMobs(at.raid, at.step) : null, mode: 'raid' });
+    }
     case 'oblivion': {
       // the attacker is the Oblivion-realm Fighter; the power is the one the server counted, when it says
       const run = oblivionRunOf(parsed);

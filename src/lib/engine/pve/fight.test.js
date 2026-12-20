@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   simulateFight, simulatePve, preparePveFighter, sigilStateOf, mobEntityOf, trainingDummy,
   oblivionCombatState, oblivionMobAttack, riftDefences, riftPlayer, worldBossHooks, FIGHT_CAP_MS, PVE_SHIELD_MITIGATION, PVE_PLAYER_KEYS, PVE_MODES, pveModeOf,
-  PVE_ASSUMPTIONS, DUNGEON_TICK_MS, DUNGEON_SHIELD_MITIGATION, INTER_MOB_GAP_MS,
+  PVE_ASSUMPTIONS, DUNGEON_TICK_MS, DUNGEON_SHIELD_MITIGATION, INTER_MOB_GAP_MS, raidSwingStart,
 } from './fight.js';
 import { createPlayerEntity, createMobEntity } from '../core/entity.js';
 import { initSpellRuntimes } from '../core/spells.js';
@@ -1000,16 +1000,17 @@ describe('PVE modes (combat-pve.md §2, §13, §14)', () => {
       expect(r.damageTaken).toBe(100 * target.length + 200 * hits(1).length + 300 * hits(2).length);
     });
 
-    it('a swing clock starts at a random point of its swing, after the opening gap', () => {
-      const firsts = new Set();
-      for (let s = 1; s <= 12; s++) {
+    it('a swing clock starts at the fixed point its place sets, after the opening gap, on every seed', () => {
+      // of 3 mobs, mob i starts (i + 1) / 4 into its swing: 750, 500 and 500 ms of its interval are left
+      for (let s = 1; s <= 5; s++) {
         const r = simulatePve({ fighter: tough(), enemy: pack(), maxMs: 3000, rng: mulberry32(s), log: true });
-        const first = r.log.find((e) => e.type === 'defender_hit' && e.mobIndex === 1).timestamp;
-        expect(first).toBeGreaterThan(INTER_MOB_GAP_MS);
-        expect(first).toBeLessThanOrEqual(INTER_MOB_GAP_MS + 1000);
-        firsts.add(first);
+        const first = (i) => r.log.find((e) => e.type === 'defender_hit' && e.mobIndex === i).timestamp;
+        expect([undefined, 1, 2].map(first)).toEqual([1250, 1000, 1000]);
       }
-      expect(firsts.size).toBeGreaterThan(6);
+    });
+
+    it('the start point is rounded to the ms (server logs: 909 ms, fifth of five, swings at 660 then 1 560)', () => {
+      expect([0, 1, 2, 3, 4].map((i) => raidSwingStart(909, i, 5))).toEqual([152, 303, 455, 606, 758]);
     });
 
     it('a dungeon still meets its mobs one at a time', () => {
