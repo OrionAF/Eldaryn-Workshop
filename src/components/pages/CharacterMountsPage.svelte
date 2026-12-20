@@ -74,7 +74,7 @@
   const mountList = (list) => (list.length ? list.map((m) => mountName(m.id)).join(', ') : null);
 
   const verdicts = $derived(glyphVerdicts(glyphs, mounts));
-  const usage = $derived(glyphUsage(character?.runs, character?.searched));
+  const usage = $derived(glyphUsage(character?.runs, character?.ownedSince));
   /** {picked, results} over the results whose search had this glyph; null for one no result has had, or a sealed one. */
   const usageOf = (g) => (g.sealed || (glyphTier(g.glyphType) === 'minor' && !g.secondary) ? null : usage.of(g.id, glyphTier(g.glyphType)));
   const FILTERS = {
