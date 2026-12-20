@@ -10,7 +10,7 @@
    * - `score` (features/glyphScore.js, scored for `specName`) grades a minor glyph's roll and stat.
    * - `verdict` (features/glyphVerdict.js) marks a glyph no build can use: free to ascend or reforge away.
    * - `usage` ({picked, results}, each {all, pvp, pve}; glyphVerdict.js glyphUsage) says in how many saved Optimiser
-   *   results the best build used this glyph. Null until a result has searched the glyph's tier.
+   *   results the best build used this glyph. Counts only results whose search had it; null when none had.
    * - The Artificer's Glyph (§11) has a property picked here, a rarity and an optional stat of its own short list.
    * The stat and value controls carry no visible label (the select names the stat, the box shows the value); a
    * meter shows where the value sits in the stat's full range. Mark sealed and Remove are a footer pinned to the

@@ -81,12 +81,11 @@
   );
   const verdicts = $derived(stoneVerdicts(pool, poolSets));
   const surplusDust = $derived([...verdicts.values()].reduce((sum, v) => sum + v.dust, 0));
-  const usage = $derived(stoneUsage(character?.runs));
+  const usage = $derived(stoneUsage(character?.runs, character?.searched));
   const poolResults = $derived(usage.results[realm]);
-  const NO_PICKS = { all: 0, pvp: 0, pve: 0 };
-  /** id -> {picked, results} for every stone a result could have socketed (active, its pool searched at least once). */
+  /** id -> {picked, results} for every active stone a result's search had; a stone no result has had is left out. */
   const usageById = $derived(
-    new Map(poolResults.all === 0 ? [] : (pool ?? []).filter((s) => s.activated).map((s) => [s.id, { picked: usage.picked.get(s.id) ?? NO_PICKS, results: poolResults }])),
+    new Map((pool ?? []).filter((s) => s.activated).map((s) => [s.id, usage.of(s.id, realm)]).filter(([, u]) => u)),
   );
   /** This session's Stat weights results for this character and realm, newest first, one per preset and goal. */
   const weightsJobs = $derived.by(() => {
@@ -357,7 +356,7 @@
                 No saved Optimiser result has searched {realm === 'oblivion' ? 'Oblivion stones' : 'stones'} yet. Once one has, each stone says how often the best build socketed it.
               {:else}
                 Each stone says how often the best build of a saved Optimiser result socketed it:
-                <span class="mono">{poolResults.all}</span> {poolResults.all === 1 ? 'result' : 'results'} searched {realm === 'oblivion' ? 'Oblivion stones' : 'stones'}. It covers only the targets you have run.
+                <span class="mono">{poolResults.all}</span> {poolResults.all === 1 ? 'result' : 'results'} searched {realm === 'oblivion' ? 'Oblivion stones' : 'stones'}. A stone counts from the first result known to have had it, so a new one says nothing until it has been in a run. It covers only the targets you have run.
               {/if}
             </p>
             <p class="hint" data-testid="worth-hint">

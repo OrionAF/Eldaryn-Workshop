@@ -1,7 +1,11 @@
-// model/runs.js - persisted `runs` (rebuild-plan §3), owned by F2a. Pure; imports only model/debugLog.js.
+// model/runs.js - persisted `runs` (rebuild-plan §3), owned by F2a, and `searched`. Pure; imports L1 and model files only.
 //
 // Domain contract (§3 "Normalisation layout"): every function deals in a PARTIAL CHARACTER.
 //   defaultRuns() / normaliseRuns(rawCharacter, ctx) / migrateRunsFromV1(v1Character) / reconcileRuns(character)
+//
+// `searched` is {glyph or stone id: ms time of the first saved result whose search had it} (withSearched), so the
+// inventories count only results a thing was part of (features/resultUsage.js). It is no search input: it stays out
+// of the characterKey (ui/optimiserSetup.js searchCharacter, features/dropBatch.js goalCharacter).
 //
 // An OptimiserRun is the saved outcome of one optimiser run (search/search.js OptimiserResult), plain data
 // only: every name is resolved to text when the run is recorded (build/describe.js lines), so a run keeps
@@ -58,6 +62,7 @@
 
 import { FORGE_RARITIES } from '../game/forge.js';
 import { normaliseDebugSummary } from './debugLog.js';
+import { glyphTier } from './glyphs.js';
 import { transcendenceBoard } from '../game/transcendence.js';
 
 /** Historical display data, never an Apply input; reject incomplete or unknown trees. */
@@ -370,6 +375,28 @@ function stonesUsedOfSavedRun(raw) {
   return normaliseStonesUsed({ pool: cand.stoneAssignment.setKey === 'oblivion' ? 'oblivion' : 'base', ids: Object.values(cand.stoneAssignment.slots).filter(Boolean) });
 }
 
+/**
+ * The glyphs and stones a run's search could have picked, as ids: for each glyph tier and the stone pool it
+ * searched, what `character` (as the search saw it) owned and could socket. Sealed glyphs, minor glyphs without a
+ * rolled stat and inactive stones are never candidates.
+ */
+export function searchedIdsOf(character, run) {
+  const glyphs = (character?.glyphs ?? []).filter((g) => {
+    const tier = glyphTier(g.glyphType);
+    return !g.sealed && run?.glyphsUsed?.[tier] && (tier !== 'minor' || g.secondary);
+  });
+  const pool = run?.stonesUsed ? character?.[run.stonesUsed.pool === 'oblivion' ? 'oblivionEnchantStones' : 'enchantStones'] : [];
+  return [...glyphs, ...(pool ?? []).filter((s) => s.activated !== false)].map((x) => x.id);
+}
+
+/** `searched` with the ids `run` searched added, each at the earliest result that had it. */
+export function withSearched(searched, character, run) {
+  const at = Date.parse(run?.at) || 0;
+  const out = { ...searched };
+  for (const id of searchedIdsOf(character, run)) out[id] = Math.min(out[id] ?? Infinity, at);
+  return out;
+}
+
 /** One raw run -> a valid run, or null when it has no usable id. */
 export function normaliseRun(raw) {
   if (!isObj(raw) || typeof raw.id !== 'string' || !raw.id) return null;
@@ -578,7 +605,7 @@ export function enforceRosterRunsBudget(characters, { byteBudget = ROSTER_RUN_BY
 // --- domain contract -----------------------------------------------------------------------
 
 export function defaultRuns() {
-  return { runs: [] };
+  return { runs: [], searched: {} };
 }
 
 // eslint-disable-next-line no-unused-vars
@@ -591,7 +618,9 @@ export function normaliseRuns(rawCharacter, ctx) {
     seen.add(r.id);
     runs.push(r);
   }
-  return { runs: enforceRunsBudget(compactRuns(sortRuns(runs))) };
+  const searched = Object.fromEntries(Object.entries(isObj(rawCharacter?.searched) ? rawCharacter.searched : {})
+    .filter(([id, at]) => id && typeof at === 'number' && Number.isFinite(at) && at >= 0));
+  return { runs: enforceRunsBudget(compactRuns(sortRuns(runs))), searched };
 }
 
 // v1 run history (sim, pvp and goal records) has no v2 meaning: dropped (rebuild-plan §3 table).
@@ -600,6 +629,10 @@ export function migrateRunsFromV1(v1Character) {
   return { value: defaultRuns(), idMap: {} };
 }
 
-// A run's presetId is a snapshot: it may outlive its preset on purpose, so nothing is reconciled.
-// eslint-disable-next-line no-unused-vars
-export function reconcileRuns(character) {}
+// A run's presetId is a snapshot: it may outlive its preset on purpose, so the runs are left alone. `searched`
+// keeps only glyphs and stones still owned.
+export function reconcileRuns(character) {
+  const owned = new Set(['glyphs', 'enchantStones', 'oblivionEnchantStones'].flatMap((k) => (character[k] ?? []).map((x) => x.id)));
+  const kept = Object.entries(character.searched ?? {}).filter(([id]) => owned.has(id));
+  if (kept.length !== Object.keys(character.searched ?? {}).length) character.searched = Object.fromEntries(kept);
+}

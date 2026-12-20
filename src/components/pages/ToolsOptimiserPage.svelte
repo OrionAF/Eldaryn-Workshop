@@ -276,7 +276,7 @@
         const fields = prev
           ? { id: prev.id, at: prev.at, name: prev.name, notes: prev.notes, pinned: prev.pinned, applied: prev.applied }
           : {};
-        const saved = rosterStore.addRun(r, { presetName: j.request.meta.presetName, ...fields });
+        const saved = rosterStore.addRun(r, { presetName: j.request.meta.presetName, ...fields }, j.request.character);
         recorded.set(jobKey(j), saved?.id ?? null);
       });
     }

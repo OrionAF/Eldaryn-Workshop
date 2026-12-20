@@ -57,9 +57,9 @@ describe('glyphUsage', () => {
       run('dummy', undefined),
     ]);
     expect(u.results).toEqual({ minor: { all: 2, pvp: 1, pve: 1 }, major: { all: 1, pvp: 1, pve: 0 } });
-    expect(u.picked.get('a')).toEqual({ all: 2, pvp: 1, pve: 1 });
-    expect(u.picked.get('m')).toEqual({ all: 1, pvp: 1, pve: 0 });
-    expect(u.picked.has('zzz')).toBe(false);
+    expect(u.of('a', 'minor').picked).toEqual({ all: 2, pvp: 1, pve: 1 });
+    expect(u.of('m', 'major').picked).toEqual({ all: 1, pvp: 1, pve: 0 });
+    expect(u.of('zzz', 'minor')).toBeNull();
     expect(glyphUsage(undefined).results.minor.all).toBe(0);
   });
 });

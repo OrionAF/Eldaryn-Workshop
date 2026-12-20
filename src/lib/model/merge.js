@@ -10,7 +10,7 @@ import { normaliseCharacter } from './index.js';
 import { MAX_PRESETS } from './presets.js';
 
 /** Fields the existing character keeps. `presets` / `activePresetId` are merged; everything else comes from the profile. */
-export const KEPT_ON_UPDATE = Object.freeze(['id', 'name', 'baseResidual', 'opponents', 'runs', 'drop', 'dropCheck', 'crafting']);
+export const KEPT_ON_UPDATE = Object.freeze(['id', 'name', 'baseResidual', 'opponents', 'runs', 'searched', 'drop', 'dropCheck', 'crafting']);
 
 /** Preset fields the game owns: everything but the id and the sheet. */
 const GAME_PRESET_FIELDS = ['name', 'equipmentSet', 'talentSet', 'petId', 'mountId', 'relicIds', 'sigilSpecies', 'utilitySigilSpecies', 'ancientSigilSpecies', 'transcendencePresetId'];

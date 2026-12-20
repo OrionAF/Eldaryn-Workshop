@@ -195,12 +195,12 @@ export function setupFromRun(run, character, defaultEffort = 'standard', charact
 }
 
 /**
- * The character the search sees: the saved run history is not an input and must not move the characterKey. Nor is
+ * The character the search sees: the saved run history (`runs`, `searched`) is not an input and must not move the characterKey. Nor is
  * the realm the character stands in: a request and its run carry their own `realm`, so switching realm does not
  * make a run stale (realmMismatch says when a run used the other realm's gear).
  */
 export function searchCharacter(character) {
-  const c = { ...JSON.parse(JSON.stringify(character)), runs: [] };
+  const { searched: _, ...c } = { ...JSON.parse(JSON.stringify(character)), runs: [] };
   if (c.oblivion?.activeRealm) c.oblivion.activeRealm = 'base';
   return c;
 }
