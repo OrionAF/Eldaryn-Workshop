@@ -6,6 +6,8 @@ it('adds Progress and the raid steps that still drop materials', () => {
   // 144 ten-minute units at 13 %, and 6 of the 8 steps at 1-2 ore each
   expect(items.iron_ore).toBeCloseTo(144 * 0.13 + 6 * 1.5);
   expect(items.cobalt_ore).toBeCloseTo(144 * 0.062 + 6 * 0.45);
+  // Arcane Dust from Progress: a 60 % chance for a second piece
+  expect(items.arcane_dust).toBeCloseTo(144 * 0.114 * 1.6 + 6 * 0.55);
   expect(items.binding_essence).toBe(0);
   // Gold has no daily limit on steps: 240 + 10 a step
   expect(gold).toBe(120 * 24 + 8 * 240 + 10 * 28);

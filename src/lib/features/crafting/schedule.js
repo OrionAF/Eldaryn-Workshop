@@ -1,9 +1,11 @@
 /**
  * schedule.js - when each step of a route can be finished, and what is bought and sold for it. The hearths run one step
- * after another, and a step waits until its materials have dropped or, on the Market, can be paid for.
+ * after another, and a step waits until its materials have dropped or, on the Market, can be paid for, and until the
+ * game's daily limit allows the skill it ends at.
  * Method: docs/Reference/crafting-planner.md.
  */
 import { isMaterial } from '../../game/crafting.js';
+import { craftXp } from '../../engine/crafting/xp.js';
 import { DAY } from './program.js';
 
 /**
@@ -19,7 +21,13 @@ export function totals(ctx, run, record = false) {
   return { need, minutes, gold: worth(ctx.goal === 'gold' ? need : plan.buys), ...plan };
 }
 
-/** Without the Market: materials that never drop are at hand. `waits` names the material a step waited for. */
+/**
+ * The first day the daily limit lets a step end where it does. XP past the limit is lost; as long as that is less than
+ * one craft's worth, the step need not wait for the skill point after it.
+ */
+const allowed = (ctx, s) => ctx.allowedIn(s.to + (s.gained > 0 && s.toXp >= Math.max(1, craftXp(s.to, s.recipe)) ? 1 : 0));
+
+/** Without the Market: materials that never drop are at hand. `waits` names the material a step waited for, or 'limit'. */
 function gathered(ctx, run, need) {
   const used = {};
   const perDay = (k) => ctx.income.items?.[k] ?? 0;
@@ -33,6 +41,7 @@ function gathered(ctx, run, need) {
       const ready = perDay(key) > 0 ? (used[key] - (ctx.stash[key] ?? 0)) / perDay(key) : 0;
       if (ready > t) { t = ready; waits = key; }
     }
+    if (allowed(ctx, s) > t) { t = allowed(ctx, s); waits = 'limit'; }
     return { day: t, waits };
   });
   const buys = Object.fromEntries(Object.entries(need).filter(([k, q]) => perDay(k) === 0 && q > (ctx.stash[k] ?? 0)).map(([k, q]) => [k, q - (ctx.stash[k] ?? 0)]));
@@ -52,7 +61,7 @@ function goodsOf(ctx, need) {
  * On the Market: a shortfall is bought with the Gold held, the Gold that drops and what surplus materials sell for after
  * the fee. A material may be sold although a later step takes it, as long as enough more of it will have dropped by
  * then: the hearths cannot get to that step sooner than its crafts take. Nothing bought is taken back, only sold on.
- * `waits` names a material without a price, or 'gold'.
+ * `waits` names a material without a price, 'gold' or 'limit' (the daily skill limit).
  */
 function traded(ctx, run, need, record) {
   const goods = goodsOf(ctx, need);
@@ -80,9 +89,11 @@ function traded(ctx, run, need, record) {
 
   let t = 0;
   const at = used.map((_, i) => {
-    const from = t + work[i];
+    const limit = allowed(ctx, run.steps[i]);
+    const from = Math.max(t + work[i], limit);
+    const held = from > t + work[i];
     t = firstTime((x) => ready(i, x), from);
-    const waits = t <= from + 1e-6 ? null : (goods.find((g, n) => !g.price && g.rate > 0 && (used[i][n] - g.held) / g.rate > t - 1e-3)?.k ?? 'gold');
+    const waits = t <= from + 1e-6 ? (held ? 'limit' : null) : (goods.find((g, n) => !g.price && g.rate > 0 && (used[i][n] - g.held) / g.rate > t - 1e-3)?.k ?? 'gold');
     let short = -purse(t);
     for (let n = 0; n < G; n++) {
       bought[n] = buysBy(n, i, t);

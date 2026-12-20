@@ -1,10 +1,12 @@
 // L1 catalogue: professions, recipes, materials and where they drop. Lookups only.
-// Source: Game/professions.md (client 3.0.4); data/crafting.json.
+// Source: Game/professions.md (client 3.0.7); data/crafting.json.
 import data from '../../data/game/crafting.json';
 
 export const CRAFT_UNLOCK_LEVEL = data.unlockLevel;
 export const SKILL_CAP = data.skillCap;
 export const XP_CURVE = data.xpCurve;
+/** What the daily skill limit is made of: when it starts, the XP it opens at and how much more each day allows. */
+export const SKILL_CEILING = data.skillCeiling;
 /** Highest `minDiff` first: the first row a recipe's lag reaches gives its XP percentage. */
 export const XP_FADE = data.xpFade;
 export const MAX_BATCH = data.maxBatch;
@@ -26,6 +28,8 @@ export const RAIDS = data.sources.raids;
 export const RAID_DAILY_STEPS = data.sources.raidDailySteps;
 export const RAID_STEPS_PER_RUN = data.sources.raidStepsPerRun;
 export const PROGRESS_UNIT_MINUTES = data.sources.progressUnitMinutes;
+/** Expected pieces per successful Progress roll (Arcane Dust has a chance for a second one). */
+export const progressYield = (itemId) => 1 + (data.sources.progressSecondChance[itemId] ?? 0);
 
 /** Every way to take up a profession: `[{id, profession, specialization, name}]`. Only Blacksmithing splits. */
 export const CRAFT_PATHS = PROFESSIONS.flatMap((p) => (RECIPES.some((r) => r.profession === p.id && r.requiresSpecialization)

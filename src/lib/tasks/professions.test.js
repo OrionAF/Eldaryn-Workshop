@@ -4,7 +4,8 @@ import { cleanCrafting } from '../model/crafting.js';
 import { planRoute } from '../features/crafting/route.js';
 import { routeInput } from '../features/crafting/whatIf.js';
 
-const setup = (o = {}) => ({ ...cleanCrafting({ profession: 'JEWELCRAFTING', band: 'D', raid: 'raid_3', raidSteps: 3 }), target: 100, goal: 'days', market: false, prices: {}, ...o });
+const now = Date.parse('2027-03-01'); // past the daily skill limit
+const setup = (o = {}) => ({ ...cleanCrafting({ profession: 'JEWELCRAFTING', band: 'D', raid: 'raid_3', raidSteps: 3 }), target: 100, goal: 'days', market: false, prices: {}, now, ...o });
 const stopped = () => { const c = new AbortController(); c.abort(); return { signal: c.signal }; };
 
 describe('professionTimes', () => {

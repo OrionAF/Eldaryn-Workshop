@@ -32,3 +32,9 @@ it('has no Done on somebody else\'s path, and no days when days are not the goal
   expect(view.q('.act button')).toBeNull();
   expect(view.q('.day')).toBeNull();
 });
+
+it('says what a step waits for: a material, Gold or the daily skill limit', () => {
+  const waiting = (waits) => { open({ stages: [{ ...list[0], waits }] }); const t = view.q('.wait').textContent; view.done(); return t; };
+  expect(['iron_ore', 'gold', 'limit'].map(waiting)).toEqual(['waits for Iron Ore', 'waits for Gold', 'waits for the daily skill limit']);
+  open();
+});

@@ -1,5 +1,5 @@
-// The client's profession skill rules (Game/professions.md §2.3, §5.2). Pure.
-import { MAX_BATCH, MAX_BATCH_MINUTES, SKILL_CAP, XP_CURVE, XP_FADE } from '../../game/crafting.js';
+// The client's profession skill rules (Game/professions.md §2.3, §2.5, §5.2). Pure.
+import { MAX_BATCH, MAX_BATCH_MINUTES, SKILL_CAP, SKILL_CEILING, XP_CURVE, XP_FADE } from '../../game/crafting.js';
 
 const clampSkill = (skill) => Math.min(SKILL_CAP, Math.max(1, Math.floor(skill)));
 
@@ -16,6 +16,29 @@ const TOTAL = [0, 0];
 for (let s = 1; s < SKILL_CAP; s++) TOTAL.push(TOTAL[s] + xpForSkill(s));
 /** XP earned since skill 1. */
 export const totalXpAt = (skill, xp = 0) => TOTAL[clampSkill(skill)] + xp;
+
+const DAY_MS = 86400000;
+const dayStart = (ms) => Math.floor(ms / DAY_MS) * DAY_MS; // the game's day turns at 00:00 UTC
+const OPENS_AT = Date.parse(SKILL_CEILING.opensAt);
+
+// port of skillFor and the table in module 7050, 3.0.7 L2153872-2154091
+/** The highest skill of each day since Professions opened. */
+const CEILING = [];
+for (let xp = SKILL_CEILING.firstDayXp; CEILING.at(-1) !== SKILL_CAP;) {
+  CEILING.push(TOTAL.findLastIndex((total) => total <= xp));
+  xp += xp < totalXpAt(SKILL_CEILING.slowFromSkill) ? SKILL_CEILING.xpPerDay : SKILL_CEILING.xpPerDaySlow;
+}
+
+// port of skillCeiling 3.0.7 L2153917
+/** The highest skill crafting still gives XP to at `now` (ms), on a server that was open when Professions started. */
+export function skillCeiling(now) {
+  if (now < OPENS_AT) return SKILL_CAP;
+  return CEILING[Math.min(CEILING.length - 1, (dayStart(now) - dayStart(OPENS_AT)) / DAY_MS)];
+}
+
+/** Days from `now` until the daily limit allows this skill; 0 once it does. */
+export const daysUntilSkill = (skill, now) =>
+  Math.max(0, (dayStart(OPENS_AT) + CEILING.findIndex((s) => s >= skill) * DAY_MS - now) / DAY_MS);
 
 // port of clampSkillXp 3.0.4 L2114692
 export const clampSkillXp = (skill, xp) =>
