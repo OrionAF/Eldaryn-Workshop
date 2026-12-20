@@ -70,6 +70,12 @@ export const DUNGEON_SHIELD_MITIGATION = 0.5;
 /** simulateDungeonStep's wait before every mob, the first included (L1671080-1671084). */
 export const INTER_MOB_GAP_MS = 500;
 
+/**
+ * Where raid mob `index` (from 0) of `count` starts in its swing, in ms: (index + 1) / (count + 1) of the
+ * interval, the same in every fight (combat-pve.md §21.1).
+ */
+export const raidSwingStart = (intervalMs, index, count) => Math.round((intervalMs * (index + 1)) / (count + 1));
+
 // ---------------------------------------------------------------------------------------------
 // Fight modes
 // ---------------------------------------------------------------------------------------------
@@ -79,7 +85,7 @@ const note = (key, text) => Object.freeze({ key, text });
 export const PVE_ASSUMPTIONS = Object.freeze({
   serverFight: note('server-fight', "Server-run fight: simulated with the client's shared engine; whether the server runs it is unresolved."),
   campaignCap: note('campaign-cap', 'The campaign loop has no time limit; a fight past 20 minutes is reported as timed out.'),
-  raidGroup: note('raid-group', 'Read from three server logs: every living raid mob swings at once, each from a random point in its swing; the shield takes hits in full; when a mob dies the next one is fought at once, with no wait, and every clock (swings, spells, minion, regen) runs on. Assumed: thorns and reflects reach only the mob being fought.'),
+  raidGroup: note('raid-group', 'Read from server logs: every living raid mob swings at once, each from a fixed point in its swing set by its place in the line-up; the shield takes hits in full; when a mob dies the next one is fought at once, with no wait, and every clock (swings, spells, minion, regen) runs on. Assumed: thorns and reflects reach only the mob being fought.'),
   oblivionConstants: note('oblivion-constants', `Oblivion floors assume the dungeon tick (${DUNGEON_TICK_MS} ms), shield mitigation (${DUNGEON_SHIELD_MITIGATION}) and ${INTER_MOB_GAP_MS} ms start gap: the floor config carries none.`),
   oblivionRift: note('oblivion-rift', 'Read from two server logs (floors 8 and 9): instability cuts your Attack, and with it your spells and the heals from your damage; the mob hits for 4% of your Max Health, at most 4 times its Attack; your Damage Reduction counts as at least 35%. Assumed from the same config: your Block, Dodge and Blind count as at most 15%, 10% and 8%.'),
   worldBossModel: note('world-boss-model', 'World Boss hit-back, ramp and rebound are modelled from the affinity record; the fight itself is server-run.'),
@@ -97,7 +103,7 @@ const pveMode = (o) => Object.freeze({
  * Chrono Flux, so an Ancient transform cannot fire (raids; sigils.md §9 content list). `dtMs` the tick; `shieldMitigation` what the
  * mode's caller stamps on the player (World Boss: the affinity record's value, read at run time);
  * `interMobGapMs` the wait before each mob, the minion respawn aged by the same amount; `allMobsSwing`
- * every living mob swings from a random point in its swing, the later ones as bystanders, and the wait
+ * every living mob swings from a fixed point in its swing (`raidSwingStart`), the later ones as bystanders, and the wait
  * comes only before the first mob: the next target is fought at once (combat-pve.md §21.3); `perFightCapMs`
  * each mob's own cap when the caller gives no `maxMs` window; `liveLoop` the campaign loop's own rules
  * (opening 'half', mob-only spell resist, next-tick transform); `retribution` the 2.9.7 thorns ramp runs
@@ -1474,19 +1480,18 @@ export function simulatePve(o) {
   const logOut = log ? [] : undefined;
   let lost = false;
   let timedOut = false;
-  // raid: each mob's swing clock starts at a random point of its swing; when a target dies the next one is
+  // raid: each mob's swing clock starts at its fixed point (raidSwingStart); when a target dies the next one is
   // fought at once, every clock running on: the mobs', the player's swing, the spells, the minion and the
   // regen pulse (combat-pve.md §21.1, §21.3)
   const raidClock = mode.allMobsSwing ? { regenTimer: 0, attackerTimer: 0, resume: null, carryDealt: 0 } : null;
   // one Retribution clock for the whole level or dungeon step, carried across its mobs (§23)
   const retKind = prepared.inputs?.retributionKind ?? null;
   const retribution = retKind && (o.retribution ?? mode.retribution) ? createRetributionState(retKind) : null;
-  const phase = mode.allMobsSwing ? lane(rng, 'raid-phase') : null;
-  const group = phase
-    ? enemies.map((entity, index) => {
-      const at = phase();
-      return { index, entity, hp: entity.hp, timer: entity.attackSpeed > 0 ? Math.floor(at * Math.round(1000 / entity.attackSpeed)) : 0 };
-    })
+  const group = mode.allMobsSwing
+    ? enemies.map((entity, index) => ({
+      index, entity, hp: entity.hp,
+      timer: entity.attackSpeed > 0 ? raidSwingStart(Math.round(1000 / entity.attackSpeed), index, enemies.length) : 0,
+    }))
     : null;
 
   for (let i = 0; i < mobs.length; i++) {
