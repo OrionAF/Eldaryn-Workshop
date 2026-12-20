@@ -145,7 +145,7 @@ describe('the guide', () => {
     expect(view.q('.path .time').textContent).toBe(before); // until the new time is in
     await settle();
     expect(view.q('.path .time').textContent).not.toBe(before);
-  });
+  }, 20_000); // about 2 s alone, past the default 5 s when the full suite loads every core
 });
 
 describe('with a character', () => {
