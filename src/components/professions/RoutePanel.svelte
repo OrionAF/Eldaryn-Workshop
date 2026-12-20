@@ -15,6 +15,7 @@
   import NeedTable from './NeedTable.svelte';
   import MadeOnTheWay from './MadeOnTheWay.svelte';
   import { MATERIALS, SKILL_CAP, itemName, normalChapters } from '../../lib/game/crafting.js';
+  import { skillCeiling } from '../../lib/engine/crafting/xp.js';
   import { dailyIncome, firstSources } from '../../lib/features/crafting/income.js';
   import { routeMaterials } from '../../lib/features/crafting/program.js';
   import { formatCount, formatDays, formatMinutes, namesOf } from '../../lib/ui/craftingFormat.js';
@@ -37,6 +38,12 @@
   const to = $derived(s.route?.skill);
   const trading = $derived(goal === 'gold' || (goal === 'days' && s.setup.market));
   const income = $derived(dailyIncome(s.params).items);
+  // the game's daily skill limit, as far as this route meets it
+  const limit = $derived.by(() => {
+    const now = Date.now();
+    const today = skillCeiling(now);
+    return to > today ? { today, next: skillCeiling(now + 86400000) } : null;
+  });
   const crafts = $derived(s.route?.steps.reduce((n, x) => n + x.count, 0) ?? 0);
 
   const rows = $derived(t ? MATERIALS.filter((m) => t.need[m.id]).map((m) => {
@@ -145,13 +152,17 @@
         {#if goal === 'days' && t.gold > 0}<div><dt class="micro-label">Spent on the Market</dt><dd>{formatFlat(t.gold)} Gold</dd></div>{/if}
       </dl>
 
+      {#if limit}
+        <p class="note" data-testid="skill-limit">The game limits your skill to <span class="num">{limit.today}</span> today and <span class="num">{limit.next}</span> after the daily reset (00:00 UTC). At the limit, crafting gives no XP.{goal === 'days' ? ' The days below wait for it.' : ' This plan does not count that wait.'}</p>
+      {/if}
+
       <details class="reading" open={s.start.skill === 1}>
         <summary>Reading the steps</summary>
         <dl class="key">
         <div><dt>Hearth</dt><dd>A crafting slot in the Forge. One batch at a time: up to 100 crafts, or 24 hours.</dd></div>
         {#if goal === 'days'}
           <div><dt>Day</dt><dd>When the step is finished, counted from today.</dd></div>
-          <div><dt>Waits for</dt><dd>The material that holds the step up. Craft as it drops.</dd></div>
+          <div><dt>Waits for</dt><dd>What holds the step up: a material, Gold, or the game's daily skill limit. Craft as materials drop.</dd></div>
         {/if}
         {#if s.mine}<div><dt>Done</dt><dd>Saves the skill you reach and the parts you made. The plan then starts from there.</dd></div>{/if}
         </dl>

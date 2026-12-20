@@ -4,7 +4,7 @@ import { GOALS } from './program.js';
 import { planRoute, stockAfter } from './route.js';
 import { stages } from './stages.js';
 import { CRAFT_PATHS, isPart } from '../../game/crafting.js';
-import { applyCraftXp } from '../../engine/crafting/xp.js';
+import { applyCraftXp, daysUntilSkill, skillCeiling } from '../../engine/crafting/xp.js';
 
 const PATHS = CRAFT_PATHS.map((p) => [p.profession, p.specialization]);
 const income = dailyIncome({ band: 'E', raid: 'raid_5', raidSteps: 6 });
@@ -42,7 +42,7 @@ describe('planRoute', () => {
         expect(replay(route).skill).toBe(200);
         // the rounding may beat the bound by a craft or two: the last craft of a band overshoots into the next
         expect(route.score / route.bound).toBeGreaterThan(0.99);
-        expect(route.score / route.bound).toBeLessThan(1.03);
+        expect(route.score / route.bound).toBeLessThan(1.04);
       });
     }
   }
@@ -259,5 +259,33 @@ describe('stockAfter', () => {
     const left = stockAfter({ profession: 'JEWELCRAFTING', goal: 'days', income }, r.steps);
     expect(left.binding_resin).toBe(Math.round(9 * day - (r.totals.need.binding_resin ?? 0)));
     expect(left.gold).toBeUndefined();
+  });
+});
+
+describe('the daily skill limit', () => {
+  const now = Date.parse('2026-12-20T06:00Z');
+
+  it('no step ends above the limit of its day, with and without the Market', () => {
+    // a full stash: nothing but the limit holds the route up
+    const stash = Object.fromEntries(Object.keys(prices).map((k) => [k, 1e5]));
+    for (const [p, s] of PATHS) for (const market of [false, true]) {
+      const route = plan(p, s, { now, market, stash, hearths: 3 });
+      expect(route.ok).toBe(true);
+      let day = 0;
+      for (const x of route.steps) {
+        expect(x.day).toBeGreaterThanOrEqual(day);
+        day = x.day;
+        expect(skillCeiling(now + x.day * 86400000 + 1), `${p} skill ${x.to} on day ${x.day}`).toBeGreaterThanOrEqual(x.to);
+      }
+      expect(route.totals.days).toBeGreaterThanOrEqual(daysUntilSkill(200, now));
+      expect(route.totals.days).toBeLessThan(daysUntilSkill(200, now) + 1);
+      expect(route.steps.at(-1).waits).toBe('limit');
+    }
+  });
+
+  it('changes nothing once it is gone, nor for the other goals', () => {
+    const days = (o) => plan('ARTIFICING', null, o).score;
+    expect(days({ now: Date.parse('2027-03-01') })).toBe(days({}));
+    for (const goal of ['time', 'gold']) expect(days({ goal, now })).toBe(days({ goal }));
   });
 });

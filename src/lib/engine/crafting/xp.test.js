@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { applyCraftXp, clampSkillXp, craftMinutes, craftXp, maxBatch, totalXpAt, xpFadePct, xpForSkill } from './xp.js';
+import { applyCraftXp, clampSkillXp, craftMinutes, craftXp, daysUntilSkill, maxBatch, skillCeiling, totalXpAt, xpFadePct, xpForSkill } from './xp.js';
 import { recipeDef } from '../../game/crafting.js';
 
 // the curve's corners and the total: Game/professions.md §2.3
@@ -33,4 +33,18 @@ it('keeps XP inside its skill', () => {
 it('times crafts and batches: Bellows, 100 crafts, 24 hours', () => {
   expect(craftMinutes(recipeDef('bs_rift_chisel'), 30)).toBe(336);
   expect([maxBatch(recipeDef('bs_iron_ingot')), maxBatch(recipeDef('bs_seal_war_temp_c')), maxBatch(recipeDef('bs_rift_chisel')), maxBatch(recipeDef('bs_rift_chisel'), 30)]).toEqual([100, 36, 3, 4]);
+});
+
+it('raises the daily skill limit at 00:00 UTC: Game/professions.md §2.5', () => {
+  const at = (t) => skillCeiling(Date.parse(t));
+  // the 3.0.7 patch note: 65 on December 19
+  expect(['2026-12-16T15:00Z', '2026-12-18T23:59Z', '2026-12-19T00:00Z', '2026-12-19T23:59Z', '2026-12-20T00:00Z'].map(at)).toEqual([51, 61, 65, 65, 68]);
+  expect([at('2027-02-07T12:00Z'), at('2027-02-08T00:00Z'), at('2030-01-01T00:00Z')]).toEqual([199, 200, 200]);
+  expect(at('2026-12-01T00:00Z')).toBe(200); // the client has no limit before the opening
+});
+
+it('counts the days until the limit allows a skill', () => {
+  const now = Date.parse('2026-12-20T06:00Z');
+  expect([daysUntilSkill(68, now), daysUntilSkill(69, now), daysUntilSkill(72, now), daysUntilSkill(73, now)]).toEqual([0, 0.75, 0.75, 1.75]);
+  expect(daysUntilSkill(200, now)).toBe(49.75);
 });

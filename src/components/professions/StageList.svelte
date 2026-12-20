@@ -38,6 +38,7 @@
     }
     return out.filter((x) => x.length);
   }
+  const WAITS = { gold: 'waits for Gold', limit: 'waits for the daily skill limit' };
   const dayOf = (x) => formatFlat(Math.max(1, Math.round(x.day)));
   const opens = (stage) => recipes.filter((r) => r.skill > stage.from && r.skill <= stage.to);
   const batches = (step) => batchText(step.count, maxBatch(step.recipe, s.craftOptions.bellowsPct));
@@ -74,7 +75,7 @@
       <div class="when">
         {#if days}
           <span class="day">Day {dayOf(g)}</span>
-          {#if g.waits}<span class="wait">{g.waits === 'gold' ? 'waits for Gold' : `waits for ${itemName(g.waits)}`}</span>{/if}
+          {#if g.waits}<span class="wait">{WAITS[g.waits] ?? `waits for ${itemName(g.waits)}`}</span>{/if}
         {/if}
       </div>
       {#if s.mine}

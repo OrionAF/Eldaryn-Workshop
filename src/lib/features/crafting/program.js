@@ -3,7 +3,7 @@
  * each band of skill. Method: docs/Reference/crafting-planner.md. `route.js` turns the fractions into whole crafts.
  */
 import { XP_FADE, isMaterial, isPart, recipesOf } from '../../game/crafting.js';
-import { craftMinutes, craftXp, totalXpAt } from '../../engine/crafting/xp.js';
+import { craftMinutes, craftXp, daysUntilSkill, totalXpAt } from '../../engine/crafting/xp.js';
 import { solveMin } from '../../search/simplex.js';
 
 export const DAY = 1440;
@@ -60,7 +60,7 @@ export function skillBands(recipes, from, xp, to, atLeast = 0) {
 
 /** The plan's fixed inputs, from a setup: see `planRoute`. */
 export function context(input) {
-  const { profession, specialization = null, goal = 'days', hearths = 1, bellowsPct = 0, smeltPct = 0, stash = {}, income = { items: {}, gold: 0 }, prices = {}, market = false, fee = 0.05 } = input;
+  const { profession, specialization = null, goal = 'days', hearths = 1, bellowsPct = 0, smeltPct = 0, stash = {}, income = { items: {}, gold: 0 }, prices = {}, market = false, fee = 0.05, now = null } = input;
   const classes = recipeClasses(profession, specialization);
   const own = new Set(classes.filter((c) => isPart(c.recipe.output.defId)).map((c) => c.recipe.output.defId));
   const price = (id) => (prices[id] > 0 ? prices[id] : null);
@@ -74,6 +74,8 @@ export function context(input) {
     capped: (key) => !own.has(key) && !canBuy(key) && !(drops(key) && !(goal === 'time' && PRECIOUS.has(key))),
     recipes: classes.filter((c) => usable(c.recipe)),
     minutes: (r) => craftMinutes(r, bellowsPct),
+    /** Days until the game's daily limit lets a skill be reached. */
+    allowedIn: (skill) => (now === null ? 0 : daysUntilSkill(skill, now)),
     // Efficient Smelting: each part craft may give one extra piece
     output: (r) => r.output.qty + (isPart(r.output.defId) ? smeltPct / 100 : 0),
   };
@@ -83,7 +85,8 @@ export function context(input) {
  * Build and solve the linear programme for one target.
  * Columns: crafts of each recipe in each band, then (goal 'days') the days spent in each band, then units bought
  * and sold. Cumulative rows per band keep the order honest: a part exists before it is used, a material has
- * dropped before it is spent, and each band's crafts fit the hearths in that band's days. `margin` holds back a share
+ * dropped before it is spent, each band's crafts fit the hearths in that band's days, and no band ends before the
+ * daily limit allows its skill. `margin` holds back a share
  * of what cannot be replaced (capped stock, the Gold held), so that rounding up has something to take from.
  */
 export function solve(ctx, from, xp, to, margin = 0) {
@@ -117,6 +120,7 @@ export function solve(ctx, from, xp, to, margin = 0) {
     const coef = vars.flatMap((v, j) => (v.b === b && v.xp > 0 ? [[j, v.xp]] : []));
     rows.push({ coef, rhs: band.xp }, { coef: coef.map(([j, x]) => [j, -x]), rhs: -band.xp });
     if (days) rows.push({ coef: [...vars.flatMap((v, j) => (v.b === b ? [[j, -ctx.minutes(v.r)]] : [])), [dayAt[b], DAY * ctx.hearths]], rhs: 0 });
+    if (days && ctx.allowedIn(band.hi) > 0) rows.push({ coef: upTo(b).map((j) => [j, 1]), rhs: ctx.allowedIn(band.hi) });
   });
   for (const part of usedParts) {
     for (let b = 0; b < bands.length; b++) {

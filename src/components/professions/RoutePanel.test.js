@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import RoutePanel from './RoutePanel.svelte';
 import { button, fakeState } from './testState.js';
 import { click, setup } from '../ui/testkit.js';
@@ -53,4 +53,15 @@ it('lists what would speed it up, and says so when nothing would', () => {
   view.done();
   open({ savings: undefined });
   expect(text()).toContain('This could not be worked out');
+});
+
+it('shows the daily skill limit while the route goes past it', () => {
+  vi.useFakeTimers({ now: Date.parse('2026-12-20T06:00Z'), toFake: ['Date'] });
+  open();
+  expect(view.q('[data-testid="skill-limit"]').textContent).toContain('limits your skill to 68 today and 72 after the daily reset');
+  view.done();
+  vi.setSystemTime(Date.parse('2027-03-01'));
+  open();
+  expect(view.q('[data-testid="skill-limit"]')).toBeNull();
+  vi.useRealTimers();
 });

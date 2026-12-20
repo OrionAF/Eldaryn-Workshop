@@ -30,7 +30,8 @@ const MARGINS = [0, 0.03, 0.1, 0.3];
  * @param {{profession: string, specialization?: string|null, skill: number, xp?: number, target?: number,
  *   goal?: 'days'|'time'|'gold', hearths?: number, bellowsPct?: number, smeltPct?: number,
  *   stash?: Record<string, number>, income?: {items: Record<string, number>, gold: number},
- *   prices?: Record<string, number>, market?: boolean, fee?: number}} input `stash.gold` is the Gold held
+ *   prices?: Record<string, number>, market?: boolean, fee?: number, now?: number|null}} input `stash.gold` is the Gold held;
+ *   `now` (ms) makes the goal 'days' keep to the game's daily skill limit, null ignores it
  * @returns {{ok: true, steps: Object[], totals: Object, stock: Object, bound: number, score: number, skill: number}
  *   | {ok: false, reason: 'done'|'blocked', reach?: number, missing?: string[], partial?: Object|null}} `partial` is the
  *   route to `reach`; `missing` the

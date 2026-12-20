@@ -4,6 +4,7 @@ import { improvements, routeInput, savingOf } from './whatIf.js';
 
 const setup = {
   profession: 'JEWELCRAFTING', specialization: null, skill: 1, xp: 0, target: 200, goal: 'days', market: false, stash: {}, prices: {}, band: 'D', raid: 'raid_3', raidSteps: 4,
+  now: Date.parse('2027-03-01'), // past the daily skill limit
   forge: { hearth: 1, bellows: 1, masterTouch: 1, smelting: 1, longWatch: 1, tradeLicense: 1 },
 };
 

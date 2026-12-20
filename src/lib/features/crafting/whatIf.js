@@ -6,10 +6,10 @@ import { FORGE_SKILLS, PROGRESS_BANDS, RAIDS, RAID_DAILY_STEPS, forgeNumbers, fo
 import { dailyIncome } from './income.js';
 import { planRoute } from './route.js';
 
-/** The planner's input for a setup: forge skill levels and drop sources turned into numbers. */
-export function routeInput({ profession, specialization, skill, xp, target, goal, market, forge, stash, band, raid, raidSteps, prices }) {
+/** The planner's input for a setup: forge skill levels and drop sources turned into numbers, planned from `now`. */
+export function routeInput({ profession, specialization, skill, xp, target, goal, market, forge, stash, band, raid, raidSteps, prices, now = Date.now() }) {
   return {
-    profession, specialization, skill, xp, target, goal, market, stash, prices,
+    profession, specialization, skill, xp, target, goal, market, stash, prices, now,
     ...forgeNumbers(forge),
     income: dailyIncome({ band, raid, raidSteps }),
   };
