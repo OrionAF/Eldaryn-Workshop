@@ -193,7 +193,10 @@ export function screenKeep(entries, scores, { top = SCREEN_TOP, tol = SCREEN_TOL
 }
 
 /** What resolveTarget needs of the character in the worker: the build, opponents and server, no run history. */
-export const goalCharacter = (character) => ({ ...JSON.parse(JSON.stringify(character)), runs: [] });
+export function goalCharacter(character) {
+  const { searched: _, ...c } = { ...JSON.parse(JSON.stringify(character)), runs: [] };
+  return c;
+}
 
 /**
  * The dropCheck task request for every entry against every preset, judged by the goals of its realm, plus the

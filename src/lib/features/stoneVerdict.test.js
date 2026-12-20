@@ -81,9 +81,9 @@ describe('stoneUsage', () => {
       run('dummy', undefined),
     ]);
     expect(u.results).toEqual({ base: { all: 2, pvp: 1, pve: 1 }, oblivion: { all: 1, pvp: 0, pve: 1 } });
-    expect(u.picked.get('a')).toEqual({ all: 2, pvp: 1, pve: 1 });
-    expect(u.picked.get('o')).toEqual({ all: 1, pvp: 0, pve: 1 });
-    expect(u.picked.has('zzz')).toBe(false);
+    expect(u.of('a', 'base').picked).toEqual({ all: 2, pvp: 1, pve: 1 });
+    expect(u.of('o', 'oblivion').picked).toEqual({ all: 1, pvp: 0, pve: 1 });
+    expect(u.of('zzz', 'base')).toBeNull();
     expect(stoneUsage(undefined).results.base.all).toBe(0);
   });
 });

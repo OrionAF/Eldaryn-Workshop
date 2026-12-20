@@ -8,6 +8,7 @@
 // Sealed glyphs (stat not rolled yet), minor glyphs without an entered stat and mythic-tier glyphs (no
 // ascend or reforge exists for them; which property is best is a question for the fights) get no verdict.
 import { MOUNT_GLYPH_SOCKETS, GLYPH_RARITY_LADDER, glyphSecondaryDef, glyphSecondaryValue, glyphTier } from '../model/glyphs.js';
+import { countUsage } from './resultUsage.js';
 
 /**
  * @param {Array<Object>} glyphs  model glyphs ({id, glyphType, rarity, sealed, secondary})
@@ -41,29 +42,14 @@ export function glyphVerdicts(glyphs, mounts = []) {
 }
 
 /**
- * How often saved Optimiser results picked each glyph (model/runs.js `glyphsUsed`): evidence, not proof, and
- * only as wide as the targets the user has run. A result counts for a tier when it searched that tier.
+ * How often saved Optimiser results picked each glyph (model/runs.js `glyphsUsed`). A result counts for a tier when
+ * it searched that tier, and for a glyph when its search had the glyph (resultUsage.js countUsage).
  * @param {Array<Object>} runs  the character's saved runs
- * @returns {{results: {minor: {all: number, pvp: number, pve: number}, major: {...}},
- *   picked: Map<string, {all: number, pvp: number, pve: number}>}}
+ * @param {Object<string, number>} [searched]  the character's `searched` record
+ * @returns {ReturnType<typeof countUsage>}  groups 'minor' and 'major'
  */
-export function glyphUsage(runs) {
-  const zero = () => ({ all: 0, pvp: 0, pve: 0 });
-  const results = { minor: zero(), major: zero() };
-  const picked = new Map();
-  for (const r of runs ?? []) {
-    const side = r?.target?.kind === 'pvp' ? 'pvp' : 'pve';
-    for (const tier of ['minor', 'major']) {
-      const ids = r?.glyphsUsed?.[tier];
-      if (!ids) continue;
-      results[tier].all++;
-      results[tier][side]++;
-      for (const id of ids) {
-        if (!picked.has(id)) picked.set(id, zero());
-        picked.get(id).all++;
-        picked.get(id)[side]++;
-      }
-    }
-  }
-  return { results, picked };
+export function glyphUsage(runs, searched) {
+  const tiers = ['minor', 'major'];
+  const entries = (runs ?? []).flatMap((run) => tiers.filter((t) => run?.glyphsUsed?.[t]).map((group) => ({ group, run, ids: run.glyphsUsed[group] })));
+  return countUsage(entries, tiers, searched);
 }

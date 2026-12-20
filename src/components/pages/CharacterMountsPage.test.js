@@ -300,6 +300,16 @@ it('says how often saved Optimiser results picked a glyph, and filters to the ne
   expect(usage(rare.id).textContent.replace(/\s+/g, ' ').trim()).toBe('Never picked in 2 results');
   pick(byLabel('Show'), 'unpicked');
   expect([...target.querySelectorAll('[data-glyph-id]')].map((e) => e.dataset.glyphId)).toEqual([rare.id]);
+  // a glyph unlocked after those results was in none of them: no line, and not a "never picked" one
+  const fresh = rosterStore.addGlyph({ glyphType: 'sg-warborn-cd', rarity: 'Legendary' });
+  flushSync();
+  expect([...target.querySelectorAll('[data-glyph-id]')].map((e) => e.dataset.glyphId)).toEqual([rare.id]);
+  pick(byLabel('Show'), 'all');
+  expect(usage(fresh)).toBeNull();
+  rosterStore.addRun({ ...run('r3', 'pvp'), at: '2026-12-20T10:00:00.000Z' });
+  flushSync();
+  expect(usage(fresh).textContent.replace(/\s+/g, ' ').trim()).toBe('Never picked in 1 result');
+  expect(usage(rare.id).textContent.replace(/\s+/g, ' ').trim()).toBe('Never picked in 3 results');
 });
 
 it('the Artificer\'s Glyph: add it with a property, change it on the card, socket it', () => {

@@ -12,6 +12,7 @@ import { socketSlots } from '../game/gear.js';
 import { STONE_TYPES } from '../game/stones.js';
 import { stonePoolOf } from '../model/stones.js';
 import { stoneStatValue, oblivionPowerForQuality, oblivionPowerGradeMult, normalizeOblivionLevel } from '../engine/sources/stones.js';
+import { countUsage } from './resultUsage.js';
 
 // stones.md §4: 9 sockets per base set, 12 in the rift
 const socketCount = (type) => socketSlots(stonePoolOf(type) === 'oblivion' ? 'oblivion' : 'set1').length;
@@ -63,26 +64,16 @@ export function stoneVerdicts(stones, sets = []) {
 }
 
 /**
- * How often saved Optimiser results socketed each stone (model/runs.js `stonesUsed`): evidence, not proof, and
- * only as wide as the targets the user has run. A result counts for the pool whose stones it searched.
+ * How often saved Optimiser results socketed each stone (model/runs.js `stonesUsed`). A result counts for the pool
+ * whose stones it searched, and for a stone when its search had the stone (resultUsage.js countUsage).
  * @param {Array<Object>} runs  the character's saved runs
- * @returns {{results: {base: {all, pvp, pve}, oblivion: {all, pvp, pve}}, picked: Map<string, {all, pvp, pve}>}}
+ * @param {Object<string, number>} [searched]  the character's `searched` record
+ * @returns {ReturnType<typeof countUsage>}  groups 'base' and 'oblivion'
  */
-export function stoneUsage(runs) {
-  const zero = () => ({ all: 0, pvp: 0, pve: 0 });
-  const results = { base: zero(), oblivion: zero() };
-  const picked = new Map();
-  for (const r of runs ?? []) {
-    const used = r?.stonesUsed;
-    if (!used || !results[used.pool] || !Array.isArray(used.ids)) continue;
-    const side = r?.target?.kind === 'pvp' ? 'pvp' : 'pve';
-    results[used.pool].all++;
-    results[used.pool][side]++;
-    for (const id of used.ids) {
-      if (!picked.has(id)) picked.set(id, zero());
-      picked.get(id).all++;
-      picked.get(id)[side]++;
-    }
-  }
-  return { results, picked };
+export function stoneUsage(runs, searched) {
+  const pools = ['base', 'oblivion'];
+  const entries = (runs ?? [])
+    .filter((run) => pools.includes(run?.stonesUsed?.pool) && Array.isArray(run.stonesUsed.ids))
+    .map((run) => ({ group: run.stonesUsed.pool, run, ids: run.stonesUsed.ids }));
+  return countUsage(entries, pools, searched);
 }
