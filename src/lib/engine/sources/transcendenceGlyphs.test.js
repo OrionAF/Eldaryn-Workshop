@@ -8,11 +8,17 @@ import { transcendenceBoardForSpec } from '../../game/transcendence.js';
 
 const warrior = transcendenceBoardForSpec('WARRIOR_TANK');
 const CENTRE = 'soc_0,-14';
+// No two sockets of the client's board share a node in reach, so the overlap rule needs a board with two more.
+const socket = (col, row) => ({ id: `soc_${col},${row}`, col, row, side: 'defense', kind: 'socket', tier: 3, name: 'Glyph Socket', stats: [] });
+const overlapping = { ...warrior, nodes: [...warrior.nodes, socket(-9, -13), socket(-9, -16)] };
 const nz = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== 0));
 
 describe('glyph sockets: reach and eligibility (transcendence.md §8)', () => {
-  it('every board has the 7 sockets', () => {
-    expect(socketIds(warrior)).toHaveLength(7);
+  it('every board has the 7 sockets of the client since 3.0.2 (transcendence.md §2)', () => {
+    const cells = ['soc_-2,-19', 'soc_-3,-9', 'soc_-5,-14', 'soc_0,-14', 'soc_2,-19', 'soc_3,-9', 'soc_5,-14'];
+    for (const spec of ['WARRIOR_TANK', 'SENTINEL_DISRUPTION', 'MYSTIC_MAGE', 'MYSTIC_DRUID', 'NECROMANCER_DEATHLORD']) {
+      expect(socketIds(transcendenceBoardForSpec(spec)).sort(), spec).toEqual(cells);
+    }
     expect(socketIds(null)).toEqual([]);
   });
   it('reach is every cell within 2 links, the socket itself left out', () => {
@@ -61,7 +67,7 @@ describe('glyph sockets: reach and eligibility (transcendence.md §8)', () => {
 
 describe('glyph boosts on the Transcendence sum', () => {
   const ids = ['n_0,-13', 'n_-1,-14', 'not_0,-15']; // hpRegen 0.6 | hp 1 | hp 2 + hpRegen 1.2
-  const sum = (glyphs, allocated = ids) => nz(calculateTranscendenceBonuses(allocated, warrior, glyphs));
+  const sum = (glyphs, allocated = ids, board = warrior) => nz(calculateTranscendenceBonuses(allocated, board, glyphs));
 
   it('no glyphs, null or an empty object leave the plain sum', () => {
     const plain = { hpPercent: 3, hpRegenFlat: 0.6 + 1.2 };
@@ -106,10 +112,10 @@ describe('glyph boosts on the Transcendence sum', () => {
       'soc_-9,-13': { family: 'nexus', rarity: 'COMMON', stats: [] },
       'soc_-9,-16': { family: 'nexus', rarity: 'EPIC', stats: [] },
     };
-    const winners = resolveGlyphWinners(new Set(both), glyphs, warrior);
+    const winners = resolveGlyphWinners(new Set(both), glyphs, overlapping);
     expect(winners.get('n_-9,-14|damageReductionFlat').socketId).toBe('soc_-9,-16');
-    expect(resolveGlyphEffects(new Set(both), glyphs, warrior).get('n_-9,-15|blockChanceFlat')).toBe(0.25);
-    const out = sum(glyphs, both);
+    expect(resolveGlyphEffects(new Set(both), glyphs, overlapping).get('n_-9,-15|blockChanceFlat')).toBe(0.25);
+    const out = sum(glyphs, both, overlapping);
     expect(out.damageReductionFlat).toBeCloseTo(0.5, 12);
     expect(out.blockChanceFlat).toBeCloseTo(0.5, 12);
   });

@@ -4,6 +4,9 @@ import { transcendenceBoardForSpec } from '../game/transcendence.js';
 
 const board = transcendenceBoardForSpec('WARRIOR_TANK');
 const CENTRE = 'soc_0,-14';
+// No two sockets of the client's board share a node in reach, so the overlap rule needs a board with two more.
+const socket = (col, row) => ({ id: `soc_${col},${row}`, col, row, side: 'defense', kind: 'socket', tier: 3, name: 'Glyph Socket', stats: [] });
+const overlapping = { ...board, nodes: [...board.nodes, socket(-9, -13), socket(-9, -16)] };
 const ids = ['n_0,-13', 'n_-1,-14', 'not_0,-15']; // hpRegen 0.6 | hp 1 | hp 2 + hpRegen 1.2
 
 describe('boardGlyphView', () => {
@@ -11,7 +14,7 @@ describe('boardGlyphView', () => {
     const view = boardGlyphView(board, [], {});
     expect(view.sockets).toHaveLength(7);
     expect(view.sockets.every((s) => s.state === 'locked' && s.glyph === null)).toBe(true);
-    expect(view.sockets.map((s) => s.socketId)).toEqual(['soc_-9,-13', 'soc_9,-13', 'soc_-5,-14', 'soc_0,-14', 'soc_5,-14', 'soc_-9,-16', 'soc_9,-16']);
+    expect(view.sockets.map((s) => s.socketId)).toEqual(['soc_-3,-9', 'soc_3,-9', 'soc_-5,-14', 'soc_0,-14', 'soc_5,-14', 'soc_-2,-19', 'soc_2,-19']);
     expect(boardGlyphView(board, ids, {}).bySocket.get(CENTRE)).toMatchObject({ state: 'empty', allocatedInReach: 3 });
     expect(boardGlyphView(null, ids, {}).sockets).toEqual([]);
   });
@@ -37,7 +40,7 @@ describe('boardGlyphView', () => {
 
   it('a weaker glyph on shared nodes reports them as covered', () => {
     const both = ['n_-9,-14', 'n_-9,-15'];
-    const view = boardGlyphView(board, both, {
+    const view = boardGlyphView(overlapping, both, {
       'soc_-9,-13': { family: 'nexus', rarity: 'COMMON', stats: [] },
       'soc_-9,-16': { family: 'nexus', rarity: 'EPIC', stats: [] },
     });
