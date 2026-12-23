@@ -10,6 +10,7 @@ import { fighterDuelArgs } from '../engine/pvp/resolver.js';
 import { fortressPlayerDuelArgs, fortressBossDuelArgs, FORTRESS_FIGHT_RULES } from '../engine/pve/fortressBoss.js';
 import { stableStringify } from '../engine/metrics.js';
 import { sigilBySpecies } from '../game/sigils.js';
+import { getEquippedStackDef, STACK_KINDS } from '../engine/core/stacks.js';
 import { enemyDealsDamage } from './objectives.js';
 
 /** Inputs compared for equality, never as "more is better" (Chrono Flux timing, Dominion, Oblivion power). */
@@ -152,6 +153,14 @@ const numericSplit = (obj) => {
   return { stats, rest };
 };
 
+const STACK_KIND_LIST = Object.values(STACK_KINDS);
+/**
+ * The equipped list as a fight reads it: the engines look in it only for a stack sigil (createStackCombat ->
+ * getEquippedStackDef, the first entry of each kind), so entries that carry none are dropped and the order kept.
+ * A sigil that only gives stats then leaves the rest of the view unchanged (simulation.md §Build space, Dominance).
+ */
+const stackEntries = (equipped, ctx) => (equipped ?? []).filter((e) => STACK_KIND_LIST.some((k) => getEquippedStackDef([e], k, ctx) !== null));
+
 /**
  * The engine's view of one Fighter, split into the stat vector (more is better) and the rest (must be equal),
  * plus the facts the damage-only and thorns rules check. Throws EngineInputError like the engine would.
@@ -162,7 +171,7 @@ export function engineView(fighter, mode) {
     const { player, minionStats, ...other } = inputs;
     const p = numericSplit(player);
     const stats = { ...p.stats, ...Object.fromEntries(Object.entries(minionStats).map(([k, v]) => [`minion.${k}`, v])) };
-    const rest = { ...other, player: p.rest, oblivionPower: fighter.realm === 'oblivion' ? Math.round(Number(fighter.stats?.totalOblivionPower) || 0) : null };
+    const rest = { ...other, stack: { ...other.stack, equipped: stackEntries(other.stack.equipped, other.stack.ctx) }, player: p.rest, oblivionPower: fighter.realm === 'oblivion' ? Math.round(Number(fighter.stats?.totalOblivionPower) || 0) : null };
     const procs = procTraits(player);
     const thorns = procs.thorns || (inputs.thornsPercent ?? 0) > 0 || inputs.spells.some((s) => (s.spell?.thornsPercent ?? 0) > 0)
       || (inputs.stack.equipped ?? []).some((e) => speciesHasThorns(typeof e === 'string' ? e : e?.species));
@@ -178,7 +187,7 @@ export function engineView(fighter, mode) {
   const thorns = procs.thorns || (args.glyphCombat?.ironBastionThornsPercent ?? 0) > 0 || (args.spells ?? []).some((x) => (x.spell?.thornsPercent ?? 0) > 0)
     || (mode !== 'fortress' && (args.equipped ?? []).some(speciesHasThorns));
   return {
-    stats: p.stats, rest: { ...other, stats: p.rest }, thorns, procs, spells: args.spells ?? [], summon: !!args.summon, hp: s.totalHp,
+    stats: p.stats, rest: { ...other, equipped: stackEntries(other.equipped, args.stackCtx), stats: p.rest }, thorns, procs, spells: args.spells ?? [], summon: !!args.summon, hp: s.totalHp,
     fluxFromHits: ((s.totalEarthenConduit ?? 0) + (s.totalDarkConduit ?? 0)) > 0, equippedKey: 'equipped',
   };
 }

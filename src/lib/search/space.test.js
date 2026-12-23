@@ -128,12 +128,20 @@ describe('block domains', () => {
 
   it('every subset up to the slot cap of the owned generic sigils, empty included', () => {
     const c = fixtureCharacter('WARRIOR');
-    const space = createBuildSpace(c, 'p1');
+    const space = createBuildSpace(c, 'p1', { pruneDominated: false });
     const arms = block(space, 'sigils').domain(space.start);
     const sizes = arms.map((a) => a.sigilSpecies.length);
     expect(Math.max(...sizes)).toBe(3);
     expect(sizes).toContain(0);
     expect(new Set(arms.map((a) => space.key(a))).size).toBe(arms.length);
+  });
+
+  it('dominance drops a sigil set when a larger one casts the same spells with better stats', () => {
+    const space = createBuildSpace(fixtureCharacter('WARRIOR'), 'p1');
+    const empty = space.pruned('sigils', space.start).find((p) => p.id.length === 0);
+    expect(empty).toMatchObject({ reason: 'dominated' });
+    expect(empty.by.length).toBeGreaterThan(0);
+    expect(block(space, 'sigils').domain(space.start).some((a) => a.sigilSpecies.length === 0)).toBe(false);
   });
 
   it('Mage to Druid: the spec arm carries no Mage SHIELD and no Mage-locked major (#47 #50)', () => {
