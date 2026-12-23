@@ -134,8 +134,8 @@ function fixture() {
       { id: 'default', name: 'DEFAULT', allocatedNodeIds: ['n_0,-1'] },
       { id: 'tp2', name: 'Second', allocatedNodeIds: ['n_0,-1', 'n_0,-2'], glyphs: {
         'soc_0,-14': { key: 'glyph_focus:RARE', stats: ['HP_PERCENT_PLACEHOLDER'] },
-        'soc_9,-13': { key: 'glyph_nexus:EPIC', stats: [] },
-        'soc_-9,-13': { key: 'gem_ruby:RARE', stats: [] },
+        'soc_3,-9': { key: 'glyph_nexus:EPIC', stats: [] },
+        'soc_-3,-9': { key: 'gem_ruby:RARE', stats: [] },
       } },
     ],
     activeTranscendencePresetId: 'tp2',
@@ -375,7 +375,7 @@ describe('gameProfileToCharacter', () => {
     expect(def.glyphs).toEqual({});
     expect(second.glyphs).toEqual({
       'soc_0,-14': { family: 'focus', rarity: 'RARE', stats: [] }, // a pick that is not a stat in reach is dropped
-      'soc_9,-13': { family: 'nexus', rarity: 'EPIC', stats: [] },
+      'soc_3,-9': { family: 'nexus', rarity: 'EPIC', stats: [] },
     });
   });
 

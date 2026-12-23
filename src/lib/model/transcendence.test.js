@@ -31,7 +31,7 @@ describe('transcendence preset glyphs (transcendence.md §8)', () => {
   it('keeps a glyph on a socket with a known family and rarity', () => {
     const glyphs = {
       'soc_0,-14': { family: 'focus', rarity: 'RARE', stats: ['hpPercent'] },
-      'soc_9,-13': { family: 'nexus', rarity: 'EPIC', stats: [] },
+      'soc_3,-9': { family: 'nexus', rarity: 'EPIC', stats: [] },
     };
     expect(norm(glyphs)).toEqual(glyphs);
   });
@@ -41,8 +41,8 @@ describe('transcendence preset glyphs (transcendence.md §8)', () => {
       'n_0,-13': { family: 'focus', rarity: 'RARE', stats: ['hpRegenFlat'] },
       'soc_1,1': { family: 'focus', rarity: 'RARE', stats: [] },
       'soc_0,-14': { family: 'chaos', rarity: 'RARE', stats: [] },
-      'soc_9,-13': { family: 'focus', rarity: 'MYTHIC', stats: [] },
-      'soc_-9,-13': null,
+      'soc_3,-9': { family: 'focus', rarity: 'MYTHIC', stats: [] },
+      'soc_-3,-9': null,
     })).toEqual({});
   });
 
@@ -62,7 +62,7 @@ describe('transcendence preset glyphs (transcendence.md §8)', () => {
   });
 
   it('is stable when run twice', () => {
-    const once = norm({ 'soc_9,-13': { family: 'nexus', rarity: 'EPIC', stats: [] }, 'soc_0,-14': { family: 'focus', rarity: 'RARE', stats: ['hpPercent'] } });
+    const once = norm({ 'soc_3,-9': { family: 'nexus', rarity: 'EPIC', stats: [] }, 'soc_0,-14': { family: 'focus', rarity: 'RARE', stats: ['hpPercent'] } });
     expect(norm(once)).toEqual(once);
   });
 });

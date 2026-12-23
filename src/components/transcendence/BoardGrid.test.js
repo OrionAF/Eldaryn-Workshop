@@ -49,7 +49,7 @@ it('sockets are inert without a glyph view and buttons with one; a glyph shows i
   mounted.done();
 
   const ids = ['n_0,-13', 'n_-1,-14'];
-  const glyphs = { 'soc_0,-14': { family: 'focus', rarity: 'RARE', stats: ['hpPercent'] }, 'soc_9,-13': { family: 'nexus', rarity: 'EPIC', stats: [] } };
+  const glyphs = { 'soc_0,-14': { family: 'focus', rarity: 'RARE', stats: ['hpPercent'] }, 'soc_3,-9': { family: 'nexus', rarity: 'EPIC', stats: [] } };
   const picked = [];
   const ui = mount({ allocatedIds: ids, glyphView: boardGlyphView(board, ids, glyphs), reachIds: new Set(['n_0,-13']), onSelect: (n) => picked.push(n.id) });
   expect(ui.qa('.tnode.socket:disabled')).toHaveLength(0);
