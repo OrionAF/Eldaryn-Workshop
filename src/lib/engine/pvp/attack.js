@@ -8,7 +8,7 @@ import { rollAttackDamage, rollPenetrationCritMult, rollDisruption, PARALYZE_DUR
 import { absorbWithShield, regenShieldRefillAmount } from '../core/shield.js';
 import { damageMinion, minionDeathMeta } from '../core/minions.js';
 import { lane } from '../rng.js';
-import { rampDamage } from './balance.js';
+import { rampDamage, minionPierceShare } from './balance.js';
 import { rollGodstoneMitigate, rollGodstoneStrikes } from '../core/godstones.js';
 import { mythicCcMs, rollMythicRiposte } from '../core/mythicGlyph.js';
 import { arenaBarrierSurge, shieldJustBroke, surgeExtra } from './procs.js';
@@ -126,9 +126,10 @@ function strike(def, dmg) {
  * @param {boolean} [log=true]
  * @param {number} [damageMult=1] the fight's damage ramp this tick (resolver; pvp/balance.js)
  * @param {SwingProcs|null} [procs=null] null when neither side has a Godstone or a mythic glyph
+ * @param {number} [pierceFactor=0] the config's minionPierce.attackFactor (3.0.9, combat-pvp.md §5)
  * @returns {Array<Object>} events in order ([] when log is false)
  */
-export function processAttack(atk, def, t, atkIsAttacker, maxHp, defMinion, rng, log = true, damageMult = 1, procs = null) {
+export function processAttack(atk, def, t, atkIsAttacker, maxHp, defMinion, rng, log = true, damageMult = 1, procs = null, pierceFactor = 0) {
   const events = [];
   const cap = maxHp == null ? atk.maxHp : maxHp;
   const S = atkIsAttacker ? 'attacker' : 'defender'; // swinger side
@@ -173,18 +174,26 @@ export function processAttack(atk, def, t, atkIsAttacker, maxHp, defMinion, rng,
       strikes.push({ damage: roll.doubleHitDamage, isCrit: dhc, doubleHit: true, tag: dhc ? 'twin_fang' : undefined });
     }
     let thorns = 0;
+    // 3.0.9 L1784577-1784660: part of each strike also hits the owner, whatever the minion blocked or had left
+    const pierceShare = minionPierceShare(atk.penetration, pierceFactor) * (1 - def.damageReduction / 100);
     for (const s of strikes) {
       if (!defMinion.alive) break;
-      const r = damageMinion(defMinion, rampDamage(pvpRatedDamage(s.damage, atk.pvpAttack, def.pvpDefense), damageMult), { swing: !s.doubleHit, followUp: s.doubleHit, penetration: atk.penetration }, lane(X, 'minion-block'));
+      const rated = rampDamage(pvpRatedDamage(s.damage, atk.pvpAttack, def.pvpDefense), damageMult);
+      const r = damageMinion(defMinion, rated, { swing: !s.doubleHit, followUp: s.doubleHit, penetration: atk.penetration }, lane(X, 'minion-block'));
       thorns += r.thorns ?? 0;
+      const pierce = pierceShare > 0 && def.hp > 0 ? Math.round(rated * pierceShare) : 0;
+      const shieldBefore = def.shieldHp;
+      if (pierce > 0) strike(def, pierce);
       applyLifesteal(atk, r.dealt, cap);
       const extra = {};
       if (s.isCrit) extra.isCrit = true;
       if (s.doubleHit) extra.doubleHit = true;
       if (r.blocked) extra.minionBlocked = true;
+      if (pierce > 0) extra.minionPierce = pierce;
       const tag = r.undying ? 'undying_servant' : s.tag;
       if (tag !== undefined) extra.mythicGlyph = tag;
       emit(`${T}_minion_damaged`, r.dealt, extra);
+      if (pierce > 0) surgeAfter(def, shieldBefore);
       if (r.died) emit(`${T}_minion_dead`, 0, minionDeathMeta(defMinion));
     }
     if (thorns > 0 && atk.hp > 0 && def.hp > 0) {

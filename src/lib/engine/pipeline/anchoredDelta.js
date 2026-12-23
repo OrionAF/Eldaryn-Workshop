@@ -24,7 +24,7 @@ function isInert(key, ctx) {
 
 // Uncapped additive totals: key -> decimals (null = Math.round).
 const UNCAPPED = {
-  totalSpellDamage: 1, totalMinionAttack: 1, totalMinionHealth: 1, totalMinionAttackSpeed: 2,
+  totalSpellDamage: 1, totalMinionAttack: 1, totalMinionAttackSpeed: 2,
   totalPvpAttack: null, totalPvpDefense: null, totalOblivionPower: null,
   totalFlameConduit: null, totalEarthenConduit: null, totalDarkConduit: null,
 };

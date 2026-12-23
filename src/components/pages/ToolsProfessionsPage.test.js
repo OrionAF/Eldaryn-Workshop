@@ -123,9 +123,9 @@ describe('the guide', () => {
   it('asks for prices before the cheapest route, then gives its cost', () => {
     click(button('Cheapest'));
     expect(view.target.textContent).toContain('No route yet');
-    expect(view.target.textContent).toContain('Still without a price: Iron Ore, Cobalt Ore, Runic Ore, Arcane Dust, Binding Resin and Runic Catalyst.');
-    expect(view.q('.prices').querySelectorAll('input').length).toBe(6);
-    for (const m of ['Iron Ore', 'Cobalt Ore', 'Runic Ore', 'Arcane Dust', 'Binding Resin', 'Runic Catalyst']) {
+    expect(view.target.textContent).toContain('Still without a price: Iron Ore, Cobalt Ore, Runic Ore, Arcane Dust and Binding Resin.');
+    expect(view.q('.prices').querySelectorAll('input').length).toBe(5);
+    for (const m of ['Iron Ore', 'Cobalt Ore', 'Runic Ore', 'Arcane Dust', 'Binding Resin']) {
       const input = field(m, view.q('.prices'));
       input.value = '100';
       input.dispatchEvent(new Event('input', { bubbles: true }));

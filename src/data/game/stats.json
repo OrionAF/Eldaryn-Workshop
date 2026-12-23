@@ -453,15 +453,16 @@
    "sheetLabel": "Minion Health",
    "bonusListLabel": "Minion Health",
    "unit": "percent points",
-   "softCap": null,
-   "hardCap": null,
+   "softCap": 400,
+   "hardCap": 800,
    "combatCeiling": null,
    "classesAvailable": [
     "NECROMANCER"
    ],
+   "rawKey": "rawMinionHealth",
    "roundDigits": 1,
-   "note": "uncapped",
-   "citation": "L1217412-1217418"
+   "note": "soft cap new in 3.0.9; uncapped before",
+   "citation": "3.0.9 L1174507-1174508, L1371234, L1371607-1371620"
   },
   {
    "enumName": "MINION_CRIT_CHANCE",

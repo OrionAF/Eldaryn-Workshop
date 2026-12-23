@@ -363,6 +363,38 @@ describe('processAttack: minion intercept (L1452906-1452912, L1453570-1453754)',
     expect(atk.hp).toBe(100 + 10 + 5);
     expect(rng.draws).toBe(2);
   });
+  describe('minion pierce (3.0.9 L1784577-1784860)', () => {
+    const FACTOR = 0.5;
+    const hit = (atk, def, m, rng = scripted([MISS]), factor = FACTOR) => processAttack(atk, def, 0, true, null, m, rng, true, 1, null, factor);
+    it('the owner takes penetration * factor of the rated hit, cut by its Damage Reduction', () => {
+      const def = ent({ hp: 500, damageReduction: 20 });
+      const m = minion({ hp: 500, maxHp: 500 });
+      const [row] = hit(ent({ attack: 100, penetration: 40 }), def, m);
+      expect(def.hp).toBe(500 - 16); // 100 * 0.4 * 0.5 * 0.8
+      expect(m.hp).toBe(400); // the minion still takes the whole hit
+      expect(row).toMatchObject({ type: 'defender_minion_damaged', damage: 100, minionPierce: 16, defenderHpAfter: 484 });
+    });
+    it('counts the whole hit when the minion had less HP left, and heals no Lifesteal from it', () => {
+      const atk = ent({ attack: 100, penetration: 100, lifesteal: 50, hp: 100 });
+      const def = ent({ hp: 500 });
+      hit(atk, def, minion({ hp: 10 }));
+      expect(def.hp).toBe(450);
+      expect(atk.hp).toBe(105); // half of the 10 the minion lost
+    });
+    it('goes through the shield first', () => {
+      const def = ent({ hp: 500, shieldHp: 30 });
+      hit(ent({ attack: 100, penetration: 100 }), def, minion({ hp: 500 }));
+      expect([def.shieldHp, def.hp]).toEqual([0, 480]);
+    });
+    it('is nothing without Penetration or without the factor, and leaves the row as it was', () => {
+      for (const [penetration, factor] of [[0, FACTOR], [100, 0]]) {
+        const def = ent({ hp: 500 });
+        const [row] = hit(ent({ attack: 100, penetration }), def, minion({ hp: 500 }), undefined, factor);
+        expect(def.hp).toBe(500);
+        expect(row).not.toHaveProperty('minionPierce');
+      }
+    });
+  });
   it('a dead minion is ignored (normal hit path)', () => {
     const def = ent({ hp: 500 });
     processAttack(ent({ attack: 100 }), def, 0, true, null, minion({ alive: false, hp: 0 }), scripted([MISS]));

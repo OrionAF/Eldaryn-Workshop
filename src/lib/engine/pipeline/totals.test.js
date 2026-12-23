@@ -225,6 +225,12 @@ describe('calculateTotalStats (L1215735-1217872)', () => {
       expect(out.totalMinionAttackSpeed).toBe(5);
       expect(out.rawMinionAttackSpeed).toBeUndefined();
     });
+    it('Minion Health takes the 400 / 800 curve (3.0.9 L1371234)', () => {
+      const at = (v) => calc({ RING: item(0, 0, sec('MINION_HEALTH', v)) }, { playerClass: 'NECROMANCER' });
+      expect([at(400).totalMinionHealth, at(400).rawMinionHealth]).toEqual([400, undefined]);
+      // over = 400, K = 400: 400 + 400 * (1 - (800 / 1200)^2)
+      expect([at(800).totalMinionHealth, at(800).rawMinionHealth]).toEqual([622.2, 800]);
+    });
     it('Minion Penetration sums gear, pet, stones, mounts and Awakening, then takes the 30 / 70 curve (3.0.2 L1327936)', () => {
       const g = { RING: item(0, 0, sec('MINION_PENETRATION', 5)) };
       const src = { pet: { minionPenetration: 4 }, stones: { minionPenetration: 3 }, mounts: { minionPenetration: 2 }, awakening: { minionPenetrationFlat: 9 } };
@@ -251,7 +257,7 @@ describe('calculateTotalStats (L1215735-1217872)', () => {
       ['SPELL_RESIST', 'rawSpellResist', 41], ['SPELL_VAMP', 'rawSpellVamp', 41],
       ['DISRUPTION_CHANCE', 'rawDisruptionChance', 11], ['MINION_CRIT_CHANCE', 'rawMinionCritChance', 51],
       ['MINION_LIFESTEAL', 'rawMinionLifesteal', 41], ['SOUL_LINK', 'rawSoulLink', 41],
-      ['MINION_PENETRATION', 'rawMinionPenetration', 31],
+      ['MINION_PENETRATION', 'rawMinionPenetration', 31], ['MINION_HEALTH', 'rawMinionHealth', 401],
     ];
     for (const [type, rawKey, v] of pairs) {
       const out = calc({ RING: item(0, 0, sec(type, v)) }, { playerClass: 'WARRIOR' });
