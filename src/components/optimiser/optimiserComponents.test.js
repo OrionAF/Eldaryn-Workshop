@@ -250,7 +250,7 @@ it('Allowed to change toggles by group, resets, and prints the relic cap', () =>
 
 it('counts the blocks that may change', () => {
   mounted = setup(SpaceGroups, { space: { ...SPACE_DEFAULTS, sigils: false, utility: false, ancient: false, conditions: false }, relicCap: 2 });
-  expect(mounted.q('.count').textContent).toMatch(/12 of 20 parts may change/);
+  expect(mounted.q('.count').textContent).toMatch(/12 of 21 parts may change/);
 });
 
 it('edits explicit Ichor capacity and explains saved capacity and unknown Awakening prices', () => {
@@ -523,4 +523,21 @@ it('a change the character already has is struck through, an enchant-stone chang
   expect(stones.dataset.done).toBeUndefined();
   expect([...stones.querySelectorAll('.stone-line')].map((l) => l.classList.contains('done'))).toEqual([false, false, true]);
   expect(stones.querySelector('.stone-line.done').textContent).toBe('Done: Helmet: Defence stone');
+});
+
+it('offers the other realm\'s gear as an opt-in part, says what it does, and locks it with the reason', () => {
+  const state = { space: { ...SPACE_DEFAULTS } };
+  mounted = setup(SpaceGroups, { get space() { return state.space; }, set space(v) { state.space = v; }, relicCap: 2 });
+  const chip = () => mounted.qa('[data-group="gear"] button').find((b) => b.textContent.trim().startsWith('Base or Oblivion gear'));
+  expect(mounted.q('[data-testid="realm-note"]')).toBeNull();
+  click(chip());
+  expect(state.space.realm).toBe(true);
+  mounted.done();
+  mounted = setup(SpaceGroups, { space: { ...SPACE_DEFAULTS, realm: true }, relicCap: 2 });
+  expect(mounted.q('[data-testid="realm-note"]').textContent).toMatch(/base gear and your Oblivion gear.*own stones re-slotted/);
+  mounted.done();
+  mounted = setup(SpaceGroups, { space: { ...SPACE_DEFAULTS, realm: true }, relicCap: 2, realmBlock: 'The Oblivion realm is not unlocked.' });
+  expect(mounted.q('[data-testid="realm-note"]')).toBeNull();
+  expect(chip().disabled || chip().getAttribute('aria-disabled') === 'true').toBe(true);
+  expect(mounted.q('.count').textContent).toMatch(/16 of 21/);
 });

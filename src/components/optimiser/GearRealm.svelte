@@ -11,8 +11,8 @@
   import Banner from '../ui/Banner.svelte';
   import Button from '../ui/Button.svelte';
 
-  /** `realm`: the realm the fight uses (ui/optimiserSetup.js fightRealm); `targetKind`: the fight's kind; `verb`: what the tool does with the gear. */
-  let { character, preset, realm, targetKind = null, verb = 'Optimises' } = $props();
+  /** `realm`: the realm the fight uses (ui/optimiserSetup.js fightRealm); `targetKind`: the fight's kind; `verb`: what the tool does with the gear; `both`: the run also tries the other realm's gear. */
+  let { character, preset, realm, targetKind = null, verb = 'Optimises', both = false } = $props();
 
   const rift = $derived(realm === 'oblivion');
   const standsIn = $derived(activeRealmOf(character));
@@ -29,7 +29,7 @@
 
 <p class="gear" class:rift data-testid="gear-realm" data-realm={realm}>
   {#if rift}<span aria-hidden="true">◆</span>{/if}
-  <span>{verb} your <b>{rift ? 'Oblivion gear' : `base gear (${setLabel})`}</b>. {why}</span>
+  <span>{verb} your <b>{rift ? 'Oblivion gear' : `base gear (${setLabel})`}</b>. {why}{both ? ` It also tries your ${rift ? 'base gear' : 'Oblivion gear'} and compares the two.` : ''}</span>
 </p>
 {#if rift && empty}
   <Banner variant="warn" lead="No Oblivion gear here.">

@@ -6,7 +6,7 @@ import { BLOCKS } from './space.js';
 import { normaliseForgeLimit } from './forgePieces.js';
 import { normaliseRelicBudget } from './relicProgression.js';
 import { normaliseIchorBudget } from './boardAllocation.js';
-import { prepare, enumerateJoint, EXHAUSTIVE_MAX, RANDOM_STARTS } from './search.js';
+import { prepare, enumerateJoint, realmIsLocal, EXHAUSTIVE_MAX, RANDOM_STARTS } from './search.js';
 import { PRIOR, EFFORT_STEP, familyOf, effortScale, choiceBlocks, priorReserve, SEARCH_SHARE } from './costModel.js';
 
 const fmtSeconds = (ms) => (ms >= 60_000 ? `${+(ms / 60_000).toFixed(1)} min` : `${Math.round(ms / 1000)} s`);
@@ -53,12 +53,12 @@ const geo = (xs) => Math.exp(xs.reduce((s, x) => s + Math.log(x), 0) / xs.length
 const sizesOf = (ids, sizes) => Object.fromEntries([...ids].map((id) => [id, sizes[id] ?? 1]));
 
 /**
- * The starts of a local search (§Strategy): the baseline, each other spec, each other gear set, the talent
+ * The starts of a local search (§Strategy): the baseline, each other spec, the other realm's gear, each other gear set, the talent
  * fill, the random starts. A saved run does not record its random starts; the app always uses the default.
  */
 export function nominalStarts(domains, randomStarts = RANDOM_STARTS) {
   const d = (id) => Math.max(0, (domains?.[id] ?? 1) - 1);
-  return 1 + d('spec') + d('equipmentSet') + (d('talents') > 0 || d('forge') > 0 ? 1 : 0) + randomStarts;
+  return 1 + d('spec') + d('realm') + d('equipmentSet') + (d('talents') > 0 || d('forge') > 0 ? 1 : 0) + randomStarts;
 }
 
 /** The builds a local search is expected to try per start (before the measured spread): SWEEP_MODEL. */
@@ -70,7 +70,7 @@ export function sweepBuilds(domains, family) {
 }
 
 
-const enabledIds = (space) => BLOCKS.filter((id) => ['stones', 'forge', 'relicUpgrades', 'relicPurchases', 'boardAllocation', 'boardGlyphs', 'awakening'].includes(id) ? space?.[id] === true : space?.[id] !== false).sort().join(',');
+const enabledIds = (space) => BLOCKS.filter((id) => ['realm', 'stones', 'forge', 'relicUpgrades', 'relicPurchases', 'boardAllocation', 'boardGlyphs', 'awakening'].includes(id) ? space?.[id] === true : space?.[id] !== false).sort().join(',');
 
 const isPushRun = (r) => r?.objective?.kind === 'push' || isObj(r?.headline?.push);
 
@@ -289,7 +289,7 @@ export function estimateRun(request, { calibration = null, history = [] } = {}) 
   for (const id of enabled) jointSize *= sizes[id] ?? 1;
   const talentsLocal = enabled.has('talents') && (sizes.talents ?? 1) > 1;
   const stonesLocal = enabled.has('stones') && (sizes.stones ?? 1) > 1;
-  const relicsLocal = enabled.has('relicUpgrades') || enabled.has('relicPurchases') || enabled.has('boardAllocation') || space.searchesGlyphs || (enabled.has('forge') && (sizes.forge ?? 1) > 1);
+  const relicsLocal = enabled.has('relicUpgrades') || enabled.has('relicPurchases') || enabled.has('boardAllocation') || space.searchesGlyphs || (enabled.has('forge') && (sizes.forge ?? 1) > 1) || realmIsLocal(enabled, sizes);
   // one sweep from one start: the current build plus every other value of each allowed block
   const sweep = 1 + [...enabled].reduce((s, id) => s + Math.max(0, (sizes[id] ?? 1) - 1), 0);
 

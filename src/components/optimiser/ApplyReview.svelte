@@ -25,6 +25,8 @@
   const flip = (i) => (off = on(i) ? [...off, i] : off.filter((x) => x !== i));
   const plan = $derived(row ? applyPlan(row, off) : null);
   const effects = $derived(row ? sideEffectsOf(row, off) : []);
+  // one preset can be touched by several groups: name it once
+  const others = $derived([...new Map(effects.map((e) => [e.presetId, e.name])).values()]);
   const title = $derived(row ? `Apply rank ${row.rank} to ${presetName}` : 'Apply');
 </script>
 
@@ -52,7 +54,7 @@
         {/each}
         {#if effects.length}
           <Banner variant="warn" lead="Other presets change too.">
-            {effects.map((e) => e.name).join(', ')} use{effects.length === 1 ? 's' : ''} what these groups change. Run the Optimiser again to check {effects.length === 1 ? 'it' : 'them'}.
+            {others.join(', ')} use{others.length === 1 ? 's' : ''} what these groups change. Run the Optimiser again to check {others.length === 1 ? 'it' : 'them'}.
           </Banner>
         {/if}
         {#if error}<Banner variant="error" lead="Not applied.">{error}</Banner>{/if}

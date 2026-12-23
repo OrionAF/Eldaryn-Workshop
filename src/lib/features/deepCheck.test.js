@@ -113,7 +113,7 @@ describe('reusableRun and winnerOf', () => {
   const pid = c.presets[0].id;
   const run = (o = {}) => ({
     schema: 2, id: 'r1', presetId: pid, headline: { aborted: false }, target: { kind: 'dummy', key: null }, objective: { kind: 'dps' },
-    space: only(...BLOCKS.filter((b) => !['forge', 'relicUpgrades', 'relicPurchases', 'awakening'].includes(b))),
+    space: only(...BLOCKS.filter((b) => !['realm', 'forge', 'relicUpgrades', 'relicPurchases', 'awakening'].includes(b))),
     characterKey: metricKey('character', searchCharacter(c)),
     detail: { baseline: { candidate: { b: 1 } }, rows: [{ rank: 1, isBaseline: false, candidate: { x: 1 }, vsBaseline: { verdict: 'better' } }] }, ...o,
   });

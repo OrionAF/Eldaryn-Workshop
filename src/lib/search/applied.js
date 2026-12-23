@@ -10,6 +10,7 @@ import { glyphsOf, sameLayout } from './boardGlyphs.js';
 import { awakeningOf } from './awakeningChoices.js';
 import { relicLevel } from './relicProgression.js';
 import { socketSlots, slotDisplayName } from '../game/gear.js';
+import { activeRealmOf } from '../model/oblivion.js';
 
 const sameSet = (a = [], b = []) => a.length === b.length && a.every((x) => b.includes(x));
 const FIELD = { equipmentSet: 'equipmentSet', spec: 'talentSet', pet: 'petId', mount: 'mountId', utility: 'utilitySigilSpecies', ancient: 'ancientSigilSpecies' };
@@ -19,6 +20,7 @@ const LIST = { relics: 'relicIds', sigils: 'sigilSpecies' };
 function samePart(character, L, X, id) {
   if (FIELD[id]) return (X[FIELD[id]] ?? null) === (L[FIELD[id]] ?? null);
   if (LIST[id]) return sameSet(X[LIST[id]], L[LIST[id]]);
+  if (id === 'realm') return X.realm === activeRealmOf(character);
   if (id === 'awakening') {
     const a = awakeningOf(character, L), b = awakeningOf(character, X);
     return a.path === b.path && a.level === b.level;

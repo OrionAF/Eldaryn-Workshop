@@ -36,7 +36,7 @@ import { canRemoveNode, canAllocateNode } from '../transcendence.js';
 
 /** Search blocks in their fixed order (A.3). */
 export const BLOCKS = Object.freeze([
-  'spec', 'equipmentSet', 'sigils', 'utility', 'ancient', 'conditions', 'relics', 'pet', 'mount',
+  'spec', 'realm', 'equipmentSet', 'sigils', 'utility', 'ancient', 'conditions', 'relics', 'pet', 'mount',
   'transcendence', 'minorGlyphs', 'majorGlyphs', 'talents', 'stones', 'forge', 'relicUpgrades', 'relicPurchases', 'boardAllocation', 'boardGlyphs', 'awakening',
 ]);
 
@@ -60,12 +60,12 @@ const BLOCK_VALUE = {
 /** No dominance assumption: every stat compared, no damage-only projection (search/dominance.js dominanceContextOf). */
 const NO_DOMINANCE_CONTEXT = Object.freeze({ harmless: false, fortressMaxDamage: null, otherThorns: null });
 
-/** Paid progression requires explicit opt-in; existing loadout blocks default on. */
-export const SPACE_DEFAULTS = Object.freeze(Object.fromEntries(BLOCKS.map((b) => [b, !['forge', 'relicUpgrades', 'relicPurchases', 'awakening'].includes(b)])));
+/** Paid progression and the other realm's gear require explicit opt-in; existing loadout blocks default on. */
+export const SPACE_DEFAULTS = Object.freeze(Object.fromEntries(BLOCKS.map((b) => [b, !['realm', 'forge', 'relicUpgrades', 'relicPurchases', 'awakening'].includes(b)])));
 
 /** What a block writes (data-model.md §2). */
 export const BLOCK_SCOPE = Object.freeze({
-  spec: 'preset', equipmentSet: 'preset', sigils: 'preset', utility: 'preset', ancient: 'preset',
+  spec: 'preset', realm: 'character', equipmentSet: 'preset', sigils: 'preset', utility: 'preset', ancient: 'preset',
   conditions: 'character', relics: 'preset', pet: 'preset', mount: 'preset', transcendence: 'preset',
   minorGlyphs: 'mount', majorGlyphs: 'mount', talents: 'character', stones: 'character', forge: 'character',
   relicUpgrades: 'character', relicPurchases: 'character',
@@ -253,6 +253,8 @@ export function canonical(character, presetOrId, cand) {
     transcendencePresetId: boardOf(character, cand)?.id ?? null,
     sigilConditions: {},
   };
+  // the realm is kept as named: only the space knows which one the run started in (createBuildSpace canon)
+  if (cand.realm === 'base' || cand.realm === 'oblivion') out.realm = cand.realm;
   const equipped = new Set(equippedOf(out));
   const boardAllocation = canonicalBoardAllocation(character, cand.boardAllocation);
   if (boardAllocation) out.boardAllocation = boardAllocation;
@@ -319,8 +321,10 @@ export function conditionOptionsFor(species, spec, mode) {
  * The search space of one preset.
  * @param {Object} character  a normalised v2 Character
  * @param {Object|string} presetOrId
- * @param {{realm?: 'base'|'oblivion', mode?: 'pve'|'pvp'|'fortress', residual?: Object, toggles?: Object, powerFloor?: number|null,
+ * @param {{realm?: 'base'|'oblivion', mode?: 'pve'|'pvp'|'fortress', residual?: Object, otherResidual?: Object, toggles?: Object, powerFloor?: number|null,
  *   dominance?: Object}} [o]
+ *   `realm` is the realm the run starts in; a candidate of the `realm` block names the other one (`cand.realm`) and
+ *   then fights in its gear with `otherResidual`, that realm's own sheet residual.
  *   `mode` follows the target (`target.kind === 'pvp'`); `residual` is the preset's sheet residual
  *   (build/residual.js), added to every candidate's computed stats; `powerFloor` is the Combat Power
  *   guard (simulation.md §Build space): a candidate below it is not admissible; `dominance` is the target's
@@ -328,7 +332,7 @@ export function conditionOptionsFor(species, spec, mode) {
  *   turns the stat-dominance filter off (measurements only, effort.dominance: false)
  */
 export function createBuildSpace(character, presetOrId, {
-  realm = 'base', mode = 'pve', residual = {}, toggles, powerFloor = null, relicBudget, boardIchorBudget, forgeLimit, dominance = NO_DOMINANCE_CONTEXT,
+  realm = 'base', mode = 'pve', residual = {}, otherResidual = {}, toggles, powerFloor = null, relicBudget, boardIchorBudget, forgeLimit, dominance = NO_DOMINANCE_CONTEXT,
   pruneDominated = true,
 } = {}) {
   const preset = presetOf(character, presetOrId);
@@ -341,7 +345,8 @@ export function createBuildSpace(character, presetOrId, {
     && boardAllocationAllowed(character, c, on.boardAllocation, ichor)
     && (!c.boardGlyphs || (on.boardGlyphs && !boardGlyphViolations(character, c).length))
     && forgePiecesAllowed(c, on.forge, forge)
-    && (!c.awakening || (on.awakening && !awakeningViolations(character, c).length));
+    && (!c.awakening || (on.awakening && !awakeningViolations(character, c).length))
+    && (realmOf(c) === realm || on.realm);
   for (const b of BLOCKS) if (toggles && b in toggles) on[b] = !!toggles[b];
   const cls = character.class;
   const L = LEVEL(character);
@@ -361,7 +366,14 @@ export function createBuildSpace(character, presetOrId, {
   const boardIds = (character.transcendence?.presets ?? []).map((p) => p.id);
   const classRelics = new Set(relicsForClass(cls).map((r) => r.id));
 
-  const canon = (c) => canonical(character, preset, c);
+  /** The realm whose gear and stones a candidate fights in: its own, else the one the run started in. */
+  const realmOf = (c) => c.realm ?? realm;
+  const wearsAnything = (setKey) => Object.values(character.equipment?.[setKey]?.items ?? {}).some(Boolean);
+  const canon = (c) => {
+    const out = canonical(character, preset, c);
+    if (out.realm === realm) delete out.realm;
+    return out;
+  };
   // candidates are never changed once made (legalise changes only its own canonical copy), so a key is
   // remembered per candidate object
   const keyMemo = new WeakMap();
@@ -378,7 +390,7 @@ export function createBuildSpace(character, presetOrId, {
   /** Combat Power of the candidate's build (build/power.js), memoised by canonical key. */
   const powerOf = (c) => {
     const k = key(c);
-    if (!powerMemo.has(k)) powerMemo.set(k, presetPower(materialise(character, preset, canon(c)), presetId, { realm }).power);
+    if (!powerMemo.has(k)) powerMemo.set(k, presetPower(materialise(character, preset, canon(c)), presetId, { realm: realmOf(c) }).power);
     return powerMemo.get(k);
   };
   const specOf = (c) => character.talentSets?.[c.talentSet === 1 ? 1 : 0]?.spec ?? null;
@@ -464,10 +476,13 @@ export function createBuildSpace(character, presetOrId, {
     const c = canon(c0);
     if (c.boardAllocation && c.boardAllocation.boardId !== runningBoardOf(character, { ...c, boardAllocation: undefined })?.id) delete c.boardAllocation;
     if (c.boardGlyphs && c.boardGlyphs.boardId !== runningBoardOf(character, c)?.id) delete c.boardGlyphs;
-    if (c.stoneAssignment && c.stoneAssignment.setKey !== stoneSetKey(c, realm)) delete c.stoneAssignment;
+    if (c.realm === 'oblivion' && character.oblivion?.unlocked !== true) delete c.realm;
+    // the rift has one loadout: the preset's base set is not worn there, so it stays as saved
+    if (realmOf(c) === 'oblivion') c.equipmentSet = preset.equipmentSet === 2 ? 2 : 1;
+    if (c.stoneAssignment && c.stoneAssignment.setKey !== stoneSetKey(c, realmOf(c))) delete c.stoneAssignment;
     if (c.forgePieces) {
       // pieces go with the set worn; reverting some of them can bring back a stat the others already stack
-      const pieces = c.forgePieces.setKey === stoneSetKey(c, realm) ? unstackForgePieces(character, c.forgePieces) : null;
+      const pieces = c.forgePieces.setKey === stoneSetKey(c, realmOf(c)) ? unstackForgePieces(character, c.forgePieces) : null;
       if (pieces) c.forgePieces = pieces;
       else delete c.forgePieces;
     }
@@ -618,17 +633,25 @@ export function createBuildSpace(character, presetOrId, {
       return relicProgressionNeighbours(character, c, { purchase: true, cap: relicCap, upgrades: on.relicUpgrades, budget: medals, legalise });
     },
     stones(c) {
-      return stoneAssignmentNeighbours(character, c, realm).map(legalise);
+      return stoneAssignmentNeighbours(character, c, realmOf(c)).map(legalise);
     },
-    forge(c) { return forgePieceNeighbours(character, c, realm, forge).map(legalise); },
+    forge(c) { return forgePieceNeighbours(character, c, realmOf(c), forge).map(legalise); },
     // Compound: the switch plus its legality bundle; the inner ascent over the spec's picks is the driver's.
     spec(c) {
       const other = c.talentSet === 1 ? 0 : 1;
       if (!dualTalentsUnlocked(L) || !character.talentSets?.[other]?.spec) return [];
       return [legalise({ ...c, talentSet: other, talentAllocation: null })];
     },
+    // Compound: the other realm's gear with its saved stones and Forge pieces, everything else unchanged
+    // (Game/pve-content.md §9); the inner ascent over those is the driver's. A set with no gear is not a choice.
+    realm(c) {
+      if (character.oblivion?.unlocked !== true) return [];
+      const to = realmOf(c) === 'oblivion' ? 'base' : 'oblivion';
+      const sets = to === 'base' && on.equipmentSet && dualEquipUnlocked(L) ? [1, 2] : [c.equipmentSet];
+      return sets.map((equipmentSet) => ({ ...c, realm: to, equipmentSet })).filter((v) => wearsAnything(stoneSetKey(v, to))).map(legalise);
+    },
     equipmentSet(c) {
-      if (realm === 'oblivion') return [];
+      if (realmOf(c) === 'oblivion') return [];
       return (dualEquipUnlocked(L) ? [1, 2] : [1]).map((equipmentSet) => legalise({ ...c, equipmentSet }));
     },
     sigils(c) {
@@ -832,8 +855,8 @@ export function createBuildSpace(character, presetOrId, {
     const k = key(c);
     let f = fighterMemo.get(k);
     if (f === undefined) {
-      f = buildFighter(overlay(c), presetId, { realm });
-      f.stats = applyResidual(f.stats, residual);
+      f = buildFighter(overlay(c), presetId, { realm: realmOf(c) });
+      f.stats = applyResidual(f.stats, realmOf(c) === realm ? residual : otherResidual);
       f.source = 'computed';
       deepFreeze(f);
       if (fighterMemo.size >= FIGHTER_MEMO_MAX) fighterMemo.delete(fighterMemo.keys().next().value);
@@ -843,7 +866,7 @@ export function createBuildSpace(character, presetOrId, {
   };
   const describeArgs = (c) => {
     const m = overlay(c);
-    return [m, m.presets.find((p) => p.id === presetId), { realm }];
+    return [m, m.presets.find((p) => p.id === presetId), { realm: realmOf(c) }];
   };
 
   return {
@@ -851,6 +874,7 @@ export function createBuildSpace(character, presetOrId, {
     preset,
     presetId,
     realm,
+    realmOf,
     mode,
     toggles: on,
     relicBudget: medals,
@@ -871,7 +895,7 @@ export function createBuildSpace(character, presetOrId, {
     powerFloor: floor,
     powerOf,
     /** Gem and seal sockets of the candidate's gear set that a piece could still go into. */
-    emptyForgeSockets: (c) => emptyForgeSockets(character, canon(c), realm, forge),
+    emptyForgeSockets: (c) => emptyForgeSockets(character, canon(c), realmOf(c), forge),
     /** False only when a Combat Power floor is set and the candidate's Power is below it. */
     admissible: (c) => progressionAllowed(c) && (floor == null || powerOf(c) >= floor),
     /** Owned mounts the mount block never tries because another owned mount dominates them: [{id, by}]. */

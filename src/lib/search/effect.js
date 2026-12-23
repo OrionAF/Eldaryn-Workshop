@@ -104,6 +104,7 @@ function movedTalents(from, to) {
 const boardLabel = (character, id) => (character.transcendence?.presets ?? []).find((p) => p.id === id)?.name ?? NONE;
 
 const setLabel = (setKey) => (setKey === 'oblivion' ? 'Oblivion' : `Set ${setKey.slice(3)}`);
+const realmLabel = (realm) => (realm === 'oblivion' ? 'Oblivion gear and stones' : 'Base gear and stones');
 const usesSet = (setKey) => (p) => setKey === 'oblivion' || `set${p.equipmentSet === 2 ? 2 : 1}` === setKey;
 const titleCase = (s) => s.charAt(0) + s.slice(1).toLowerCase();
 const BOUND = { item: 'temporary', slot: 'permanent' };
@@ -217,7 +218,12 @@ export function changesOf(space, B0, X0, { bundles = true } = {}) {
         { ...(to.length ? { toLines: to } : {}), ...(added.length ? { costNote: `${added.length} ${added.length === 1 ? 'piece' : 'pieces'} to craft or buy; the price is not known here.` } : {}) });
     }
   }
-  if (space.realm !== 'oblivion' && X.equipmentSet !== B.equipmentSet) {
+  const [fromRealm, toRealm] = [space.realmOf(B), space.realmOf(X)];
+  if (fromRealm !== toRealm) {
+    push('realm', 'realm', 'Gear realm', realmLabel(fromRealm), realmLabel(toRealm), 'character', {},
+      otherPresets(space, () => true, 'fights in the realm the character is in'));
+  }
+  if (toRealm !== 'oblivion' && X.equipmentSet !== B.equipmentSet) {
     push('equipmentSet', 'equipmentSet', 'Gear set', `Set ${B.equipmentSet}`, `Set ${X.equipmentSet}`, 'preset', presetOwner);
   }
   if (X.talentSet !== B.talentSet) {
@@ -282,6 +288,9 @@ export function changesOf(space, B0, X0, { bundles = true } = {}) {
   return out;
 }
 
+/** What wearing gear set `setKey` takes: its realm, and for a base set the preset's set choice. */
+const wearing = (t, setKey) => (setKey === 'oblivion' ? { realm: 'oblivion', equipmentSet: t.equipmentSet } : { realm: 'base', equipmentSet: Number(setKey.slice(3)) });
+
 /** `target` with the part named by change id `id` taken from `source` (both candidates of `space`). */
 function withPart(space, target0, source0, id, X) {
   const { character } = space;
@@ -323,9 +332,8 @@ function withPart(space, target0, source0, id, X) {
   if (id.startsWith('stones:')) {
     const setKey = id.slice(7);
     const assignment = { setKey, slots: { ...stoneSlots(character, s, setKey) } };
-    const equipmentSet = s.stoneAssignment?.setKey === setKey && setKey !== 'oblivion'
-      ? Number(setKey.slice(3)) : t.equipmentSet;
-    return { ...t, equipmentSet, stoneAssignment: assignment };
+    // stones only count on the set that is worn, so taking them over takes the set (and its realm) along
+    return { ...t, ...(s.stoneAssignment?.setKey === setKey ? wearing(t, setKey) : {}), stoneAssignment: assignment };
   }
   if (id.startsWith('forge:')) {
     // the group is named by the pieces of X, whichever of the two X is
@@ -335,10 +343,13 @@ function withPart(space, target0, source0, id, X) {
     const reverting = space.key(X) === space.key(target0);
     const g = forgeStatGroups(equip, reverting ? there : here, final).get(stat) ?? { removed: [], added: [] };
     const slots = reverting ? swapForgeUnits(equip, here, g.added, g.removed) : swapForgeUnits(equip, here, g.removed, g.added);
-    const wears = !reverting && s.forgePieces?.setKey === setKey && setKey !== 'oblivion';
-    return { ...t, ...(wears ? { equipmentSet: Number(setKey.slice(3)) } : {}), forgePieces: canonicalForgePieces(character, { setKey, slots }) };
+    const wears = !reverting && s.forgePieces?.setKey === setKey;
+    return { ...t, ...(wears ? wearing(t, setKey) : {}), forgePieces: canonicalForgePieces(character, { setKey, slots }) };
   }
-  const field = { equipmentSet: 'equipmentSet', pet: 'petId', relics: 'relicIds', sigils: 'sigilSpecies', utility: 'utilitySigilSpecies', ancient: 'ancientSigilSpecies', transcendence: 'transcendencePresetId' }[id];
+  if (id === 'realm') return { ...t, realm: space.realmOf(s) };
+  // a base set is only worn in the base realm: choosing one from the rift takes the switch along
+  if (id === 'equipmentSet') return { ...t, equipmentSet: s.equipmentSet, ...(space.realmOf(s) === 'base' ? { realm: 'base' } : {}) };
+  const field = { pet: 'petId', relics: 'relicIds', sigils: 'sigilSpecies', utility: 'utilitySigilSpecies', ancient: 'ancientSigilSpecies', transcendence: 'transcendencePresetId' }[id];
   if (field) return { ...t, [field]: s[field] };
   if (id === 'spec') return { ...t, talentSet: s.talentSet, talentAllocation: s.talentAllocation };
   if (id === 'mount') return { ...t, mountId: s.mountId, mountGlyphs: s.mountGlyphs };
@@ -460,7 +471,7 @@ export function mergeByEngine(space, arms, { mode = space.mode, base = space.sta
 export function writesOf(space, B, X, changes = changesOf(space, B, X, { bundles: false })) {
   const groups = new Map();
   for (const c of changes) {
-    const separate = c.id === 'awakening' || /^(talents|stones|relicLevel|board|boardGlyphs):/.test(c.id);
+    const separate = c.id === 'awakening' || c.id === 'realm' || /^(talents|stones|relicLevel|board|boardGlyphs):/.test(c.id);
     const k = c.scope === 'preset' ? 'preset' : c.scope === 'mount' ? `mount:${c.owner.mountId}` : separate ? c.id : c.dimension === 'forge' ? `forge:${c.owner.setKey}` : 'conditions';
     if (!groups.has(k)) {
       const title = c.scope === 'preset' ? `Preset ${space.preset.name}`

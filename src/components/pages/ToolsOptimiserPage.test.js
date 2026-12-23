@@ -68,7 +68,7 @@ it('shows the five setup steps with the effort budgets printed and no time cap',
   expect(view.q('[data-testid="effort-plan"]').textContent).toMatch(/Spots differences of 0\.5% or more/);
   expect(view.q('[data-testid="effort-plan"]').textContent).toMatch(/starts with 16 fights.*up to 32.768/);
   expect(view.q('[data-testid="effort-cost"]').textContent).toMatch(/no time limit.*about 4 minutes when it may change every part of your build/);
-  expect(view.q('[data-testid="plan-summary"]').textContent).toMatch(/16 of 20 parts of your build against Training dummy, 60 s/);
+  expect(view.q('[data-testid="plan-summary"]').textContent).toMatch(/16 of 21 parts of your build against Training dummy, 60 s/);
   expect(view.q('[data-testid="relic-cap"]')).not.toBeNull();
 });
 
@@ -650,4 +650,22 @@ it('Run again is off with a reason when the result\'s preset was deleted, and st
   expect(view.target.innerHTML).toContain('The preset of this result was deleted.');
   click(again);
   expect(requests).toHaveLength(1);
+});
+
+it('says which realm\'s gear did better when the run tried both', async () => {
+  const side = (est) => ({ key: 'k', value: { est, lo: est, hi: est } });
+  const realms = { current: 'base', base: side(1000), oblivion: side(1100), contrast: { verdict: 'better', delta: 100, basis: null, n: 4096 } };
+  __resetJobs({ run: fakeRun({ ...richResult(), realms }) });
+  rosterStore.setOblivionUnlocked(true);
+  mountPage();
+  click([...view.qa('[data-group="gear"] button')].find((b) => b.textContent.trim() === 'Base or Oblivion gear'));
+  expect(view.q('[data-testid="gear-realm"]').textContent).toMatch(/It also tries your Oblivion gear/);
+  click(btn(/^Optimise Main/));
+  expect(requests[0].space.realm).toBe(true);
+  await settle();
+  expect(view.q('[data-testid="headline-realms"]').textContent).toMatch(/^Oblivion gear is better by 10\.0%/);
+  // in the other realm now: it does not ask for a run with gear it already tried
+  rosterStore.setActiveRealm('oblivion');
+  flushSync();
+  expect(view.q('[data-testid="other-realm"]').textContent).toMatch(/Started in your base gear.*does not list Gear realm/s);
 });

@@ -60,6 +60,8 @@ export const ALPHA = 0.05;
 // Blocks a compound value is re-optimised over before it is raced (plan A.3).
 export const SPEC_INNER = ['sigils', 'utility', 'ancient', 'conditions', 'majorGlyphs', 'talents'];
 export const MOUNT_INNER = ['minorGlyphs', 'majorGlyphs'];
+/** What the other realm brings of its own: its stones and Forge pieces (Game/pve-content.md §9). */
+export const REALM_INNER = ['stones', 'forge'];
 const PROGRESS_MS = 250;
 const YIELD_MS = 25;
 
@@ -125,6 +127,32 @@ function togglesOf(raw) {
   return Object.fromEntries(BLOCKS.filter((b) => b in t).map((b) => [b, !!t[b]]));
 }
 
+const REALM_GEAR = { base: 'base', oblivion: 'Oblivion' };
+
+/**
+ * The sheet residual the other realm's gear is measured with (simulation.md §Gear realm), and the warnings that go
+ * with it: no gear to try there, or a gap to the in-game stats known for one realm only.
+ */
+function otherRealmResidual(character, preset, realm, presetStats, warnings) {
+  const other = realm === 'oblivion' ? 'base' : 'oblivion';
+  const sets = other === 'oblivion' ? ['oblivion'] : ['set1', 'set2'];
+  if (character.oblivion?.unlocked !== true) {
+    warnings.push({ code: 'realm-locked', severity: 'info', message: 'The Oblivion realm is not unlocked, so only base gear was tried.' });
+    return {};
+  }
+  if (!sets.some((k) => Object.values(character.equipment?.[k]?.items ?? {}).some(Boolean))) {
+    warnings.push({ code: 'realm-empty', severity: 'warn', message: `No ${REALM_GEAR[other]} gear is saved here, so only your ${REALM_GEAR[realm]} gear was tried.` });
+    return {};
+  }
+  const stats = computePresetStats(character, preset.id, { realm: other });
+  const found = residualFor(stats).residual;
+  const here = Object.keys(residualFor(presetStats).residual).length > 0, there = Object.keys(found).length > 0;
+  if ((here && stats.sheetStatus !== 'fresh') || (there && presetStats.sheetStatus !== 'fresh')) {
+    warnings.push({ code: 'realm-residual', severity: 'warn', message: `The gap between your in-game stats and the app's numbers is known for your ${REALM_GEAR[here ? realm : other]} gear only. The other realm's gear is measured on the app's numbers alone, so a small difference between the two may not hold in the game.` });
+  }
+  return found;
+}
+
 /** Validate a request and build everything a run needs. Throws on a request that cannot run. */
 export function prepare(request) {
   const { character } = request ?? {};
@@ -147,7 +175,8 @@ export function prepare(request) {
   // `residual` override: Drop Check's deep check runs the drop on a copy whose sheet no longer matches its gear,
   // so it carries the original preset's residual to both sides (simulation.md §Drop Check, deep check)
   const override = request.residual && typeof request.residual === 'object' && !Array.isArray(request.residual);
-  const { residual, warnings } = override ? { residual: { ...request.residual }, warnings: [] } : residualFor(computePresetStats(character, preset.id, { realm }));
+  const presetStats = override ? null : computePresetStats(character, preset.id, { realm });
+  const { residual, warnings } = override ? { residual: { ...request.residual }, warnings: [] } : residualFor(presetStats);
   if (target.opponents) {
     for (const o of target.opponents) {
       if (o.fighter.defaulted?.length) {
@@ -156,8 +185,17 @@ export function prepare(request) {
     }
   }
   const powerFloor = normalisePowerFloor(request.powerFloor);
+  const toggles = togglesOf(request.space);
+  let otherResidual = {};
+  if (toggles?.realm) {
+    if (target.realm || override) {
+      // the game ties this fight to one realm (or the caller's residual fits only this one): nothing to compare
+      toggles.realm = false;
+      if (target.realm) warnings.push({ code: 'realm-fixed', severity: 'info', message: `This fight always uses your ${REALM_GEAR[realm]} gear, so the other realm's gear was not tried.` });
+    } else otherResidual = otherRealmResidual(character, preset, realm, presetStats, warnings);
+  }
   const space = createBuildSpace(character, preset, {
-    realm, mode, residual, toggles: togglesOf(request.space), powerFloor, relicBudget: request.relicBudget, boardIchorBudget: request.boardIchorBudget, forgeLimit: request.forgeLimit, dominance: dominanceContextOf(target, mode),
+    realm, mode, residual, otherResidual, toggles, powerFloor, relicBudget: request.relicBudget, boardIchorBudget: request.boardIchorBudget, forgeLimit: request.forgeLimit, dominance: dominanceContextOf(target, mode),
     // effort.dominance: false turns the stat-dominance filter off (benchmarks only, like batchDrop)
     pruneDominated: request.effort?.dominance !== false,
   });
@@ -597,12 +635,16 @@ function createRun(prep, hooks) {
 // ---------------------------------------------------------------------------------------------
 // search (A.7)
 
+/** Whether the realm choice needs the local strategy: the other realm's stones or Forge pieces are searched one move at a time. */
+export const realmIsLocal = (enabled, sizes) => enabled.has('realm') && (sizes.realm ?? 1) > 1 && REALM_INNER.some((id) => enabled.has(id));
+
 /**
  * Every build of the joint space of the enabled blocks around `base` (the baseline first), deduplicated
  * by canonical key; null once it holds more than EXHAUSTIVE_MAX (the local strategy runs instead).
  * The exhaustive race's arms before the race's own filters; search/estimate.js counts the same list.
  */
 export function enumerateJoint(space, base, enabled) {
+  if (enabled.has('realm') && realmIsLocal(enabled, space.domainSizes(base))) return null;
   if (enabled.has('stones') && (space.domainSizes(base).stones ?? 1) > 1) return null;
   if (enabled.has('relicUpgrades') || enabled.has('relicPurchases')) return null;
   if (enabled.has('boardAllocation') || (enabled.has('boardGlyphs') && space.searchesGlyphs)) return null;
@@ -764,6 +806,10 @@ async function searchPhase(prep, run) {
   const relicsLocal = enabled.has('relicUpgrades') || enabled.has('relicPurchases') || enabled.has('boardAllocation') || space.searchesGlyphs;
   const forgeLocal = enabled.has('forge') && (sizes.forge ?? 1) > 1;
 
+  const realmLocal = realmIsLocal(enabled, sizes);
+  // builds the realm comparison picks from (simulation.md §Gear realm)
+  const realmPool = [B];
+
   /** Canonical (inert changes reverted, A.5) arm of a candidate. */
   const canonArm = (a) => {
     const r = canonicalise(space, B.cand, a.cand);
@@ -818,6 +864,13 @@ async function searchPhase(prep, run) {
       for (const c of changesOf(space, arms[r.winner].cand, arms[u.i].cand, { bundles: false })) status.set(c.dimension, 'unresolved');
       unresolvedOut.push({ fromKey: arms[r.winner].key, toKey: arms[u.i].key, change: labelOf(arms[r.winner], arms[u.i]), contrast: contrastOut(u.contrast) });
     }
+    if (enabled.has('realm')) {
+      // of each realm only the builds the race kept longest: a build it dropped early can look good by luck
+      const held = [];
+      for (const a of arms) held.push({ a, realm: space.realmOf(a.cand), n: (await run.heldSet(a, S1))?.n ?? 0 });
+      const most = (realm) => Math.max(...held.filter((h) => h.realm === realm).map((h) => h.n));
+      realmPool.push(arms[r.winner], ...held.filter((h) => h.realm !== space.realmOf(arms[r.winner].cand) && h.n === most(h.realm)).map((h) => h.a));
+    }
     const contenders = [...r.ties, ...open.map((u) => u.i)].map((i) => arms[i]);
     return { strategy: 'exhaustive', starts: 1, optima: [arms[r.winner]], contenders };
   }
@@ -840,6 +893,23 @@ async function searchPhase(prep, run) {
     return innerMemo.get(k);
   }
 
+  /**
+   * The other realm's gear around `cand`, each with its own stones and Forge pieces at their best first: gear is
+   * compared as it would be played, not with whatever sits in the sockets now. With Forge pieces allowed a second
+   * version starts with every socket filled, since one piece alone is often too small a gain to be accepted.
+   */
+  async function realmArms(cand) {
+    const out = [];
+    for (const v of blockById.get('realm').domain(cand)) {
+      out.push(await innerBest(v, REALM_INNER));
+      if (!enabled.has('forge')) continue;
+      const filled = forgeFill(v, bestScreened);
+      if (space.key(filled) !== space.key(v)) out.push(await innerBest(filled, REALM_INNER));
+    }
+    realmPool.push(...out);
+    return out;
+  }
+
   async function blockArms(id, x) {
     let vals = blockById.get(id).domain(x.cand).map(armOf);
     if (id === 'spec') {
@@ -850,6 +920,8 @@ async function searchPhase(prep, run) {
       const out = [];
       for (const v of vals) out.push(v.cand.mountId ? await innerBest(v.cand, MOUNT_INNER) : v);
       vals = out;
+    } else if (id === 'realm') {
+      vals = await realmArms(x.cand);
     } else if (id === 'boardAllocation') {
       // whole boards from the solver instead of the one-node neighbours (simulation.md §Board reallocation)
       const p = await boardProposals(x);
@@ -1076,6 +1148,7 @@ async function searchPhase(prep, run) {
     st.block = null;
     const starts = [B];
     if (enabled.has('spec')) for (const v of blockById.get('spec').domain(B.cand)) starts.push(await innerBest(v, SPEC_INNER));
+    if (enabled.has('realm')) starts.push(...await realmArms(B.cand));
     if (enabled.has('equipmentSet')) for (const v of blockById.get('equipmentSet').domain(B.cand)) starts.push(armOf(v));
     if (talentsLocal || forgeLocal) starts.push(armOf(greedyStart()));
     for (const c of prep.warmStarts ?? []) starts.push(armOf(c));
@@ -1094,6 +1167,7 @@ async function searchPhase(prep, run) {
       if (optima.length && over()) break;
       const r = await ascent(s, BLOCKS);
       optima.push(r.x);
+      realmPool.push(r.x);
       const score = simulable(r.x) ? objective.score(await run.getSet(r.x, S1, effort.n0)) : -Infinity;
       if (!top || score > top.score) top = { score, tiers: r.tiers };
       await run.noteBest(r.x);
@@ -1112,7 +1186,7 @@ async function searchPhase(prep, run) {
   }
 
   let out = null;
-  if (!talentsLocal && !stonesLocal && !relicsLocal && !forgeLocal && jointSize <= EXHAUSTIVE_MAX) {
+  if (!talentsLocal && !stonesLocal && !relicsLocal && !forgeLocal && !realmLocal && jointSize <= EXHAUSTIVE_MAX) {
     const cands = enumerate();
     if (cands) out = await exhaustive(cands);
   }
@@ -1131,6 +1205,22 @@ async function searchPhase(prep, run) {
     // a block the search was cut in is not known to have converged
     status: !enabled.has(id) ? 'disabled' : cutBy && status.get(id) === 'converged' ? cutReason : status.get(id) ?? 'not-reached',
   }));
+  // fights the realm's builds are picked on: more than a first look, so luck does not choose
+  const realmN = Math.min(effort.maxN, 8 * effort.n0);
+  /** The build that did best on the same search fights in each realm, when both were tried. */
+  async function bestPerRealm() {
+    if (!enabled.has('realm')) return null;
+    const best = {};
+    const pool = [...new Map(realmPool.map((a) => [a.key, a])).values()].filter(simulable);
+    if (new Set(pool.map((a) => space.realmOf(a.cand))).size < 2) return null;
+    for (const a of pool) {
+      const score = objective.score(await run.getSet(a, S1, realmN));
+      const realm = space.realmOf(a.cand);
+      if (!best[realm] || score > best[realm].score) best[realm] = { a, score };
+    }
+    return { base: best.base.a, oblivion: best.oblivion.a };
+  }
+  const realms = await bestPerRealm();
   const optimaKeys = new Set(out.optima.map((a) => a.key));
   return {
     ...out,
@@ -1138,6 +1228,7 @@ async function searchPhase(prep, run) {
     capped: capped ? { key: capped.key, n: cappedN } : null,
     jointSize: out.strategy === 'exhaustive' || jointSize <= Number.MAX_SAFE_INTEGER ? jointSize : null,
     blocks,
+    realms,
     optimaCount: optimaKeys.size,
     unresolved: [...new Map(unresolvedOut.map((u) => [`${u.fromKey}|${u.toKey}`, u])).values()],
     canonArm,
@@ -1186,6 +1277,16 @@ function nextLook(n, need) {
   let t = Math.max(2 * n, 1);
   while (need && t < need) t *= 2;
   return t;
+}
+
+/**
+ * The gear realm verdict (simulation.md §Gear realm): the best build found with Oblivion gear against the best with
+ * base gear, on fresh fights. Its own comparison at the run's alpha, outside the rows' family.
+ */
+async function compareRealms(prep, run, { base, oblivion }, stage) {
+  const c = await run.compare(oblivion, base, stage, prep.effort.alpha);
+  const side = async (a) => ({ key: a.key, value: estimateOut({ ...prep.objective.estimate(await run.getSet(a, stage, c.n), { alpha: ALPHA }).value, seed: stage.seed }) });
+  return { current: prep.realm, base: await side(base), oblivion: await side(oblivion), contrast: contrastOut(c) };
 }
 
 /** A provisional row: what a cancelled run (or live progress) can show without more fights. */
@@ -1364,6 +1465,7 @@ export async function optimize(request, hooks = {}) {
     await run.prefetch([B, ...rowsDraft.map((r) => r.arm)], S3, effort.n0);
     const vs = await holmSequential(rowsDraft, effort.alpha, (r, a) => run.compare(r.arm, B, S3, a));
     rowsDraft.forEach((r, i) => { r.vs = vs[i]; });
+    const realms = searchOut.realms ? await compareRealms(prep, run, searchOut.realms, S3) : null;
 
     // attribute (S3, at each row's own n)
     run.setPhase('attribute');
@@ -1430,6 +1532,7 @@ export async function optimize(request, hooks = {}) {
       ...echo,
       headline,
       ...(goalOut ? { goal: goalOut } : {}),
+      ...(realms ? { realms } : {}),
       baseline,
       rows: rowsOut,
       search: searchSummary(searchOut, st),
