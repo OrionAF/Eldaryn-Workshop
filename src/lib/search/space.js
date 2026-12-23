@@ -398,6 +398,43 @@ export function createBuildSpace(character, presetOrId, {
   }
 
   /**
+   * Sigil nodes of the candidate's board that must stay allocated: the node of its own Ancient and of every
+   * Ancient another preset on that board equips (the same rule releaseIdleSigilNodes frees the others by).
+   */
+  function heldSigilNodes(c) {
+    const board = runningBoardOf(character, c);
+    if (!board) return [];
+    const used = new Set([sigilBySpecies(c.ancientSigilSpecies)?.transcendenceNode]);
+    for (const p of character.presets) {
+      if (p.id !== presetId && effectiveTranscendencePreset(character, p)?.id === board.id) used.add(sigilBySpecies(p.ancientSigilSpecies)?.transcendenceNode);
+    }
+    return [...used].filter(Boolean);
+  }
+
+  /**
+   * The other Ancient choices the board step weighs against the candidate's own (boardProposals.js): one entry per
+   * usable Ancient it does not equip, and one for none. `candidates` carry the slot change that goes with the
+   * choice (an Ancient into full slots gives up one generic sigil; none frees a slot for one more), not legalised
+   * and without the board. Empty when the Ancient block is off.
+   * @returns {Array<{species: string|null, node: string|null, candidates: Object[]}>}
+   */
+  function ancientScenarios(c) {
+    if (!on.ancient || slots === 0) return [];
+    const spec = specOf(c);
+    const out = ancientSigils(cls)
+      .filter((s) => s.species !== c.ancientSigilSpecies && s.transcendenceNode && isSigilSpeciesActiveForSpec(s.species, cls, spec))
+      .map((s) => ({ species: s.species, node: s.transcendenceNode, candidates: withAncient(c, s.species) }));
+    if (c.ancientSigilSpecies) {
+      const bare = { ...c, ancientSigilSpecies: null };
+      const spare = c.sigilSpecies.length < slots
+        ? genericSigils(cls, spec).map((s) => s.species).filter((sp) => owned[sp] && !c.sigilSpecies.includes(sp))
+        : [];
+      out.push({ species: null, node: null, candidates: [bare, ...spare.map((sp) => ({ ...bare, sigilSpecies: [...c.sigilSpecies, sp] }))] });
+    }
+    return out;
+  }
+
+  /**
    * The saved build, with any idle Ancient node already given back when the board may change: the node
    * has no stats, so the score is the same, and every result then carries the freeing (sigils.md §9).
    */
@@ -805,6 +842,8 @@ export function createBuildSpace(character, presetOrId, {
     canonical: canon,
     legalise,
     specOf,
+    heldSigilNodes,
+    ancientScenarios,
     fighterOf,
     describeArgs,
     powerFloor: floor,

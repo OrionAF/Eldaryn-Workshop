@@ -20,7 +20,9 @@ import { DROP_PRECISION } from '../features/swap.js';
 import { formatFlat } from '../format.js';
 import { BLOCKS, DOMINANCE_BLOCKS, createBuildSpace, normalisePowerFloor } from './space.js';
 import { dominanceContextOf } from './dominance.js';
-import { candidateEngineKey, changesOf, canonicalise, mergeByEngine, writesOf } from './effect.js';
+import { candidateEngineKey, changesOf, canonicalise, mergeByEngine, writesOf, changeSize } from './effect.js';
+import { proposeBoards, BOARD_TIERS } from './boardProposals.js';
+import { savedBoard } from './boardAllocation.js';
 import { legalityOf } from './legality.js';
 import { resolveTarget, makeObjective, residualFor, meetsTarget, isWinRateKind } from './objectives.js';
 import { pickCelestialHold } from './celestialObjective.js';
@@ -32,7 +34,7 @@ import { minimise, attribute, holmSequential, holmFixed } from './minimise.js';
 import { EFFORT_LEVELS, familyOf, choiceBlocks, priorReserve, searchCutoffMs } from './costModel.js';
 import {
   RESULT_SCHEMA, CHECKPOINT_SCHEMA, PHASES, MULTIPLICITY, estimateOut, contrastOut, targetOut, objectiveOut,
-  headlineOf, rankRows, failedResult, rowViolations, nearestOfEqual, groupTies, paidChanges,
+  headlineOf, rankRows, failedResult, rowViolations, nearestOfEqual, collapseBoardRows, groupTies, paidChanges,
 } from './result.js';
 
 /** The joint space is raced exhaustively at or below this many builds (a strategy switch, not a cap). */
@@ -198,9 +200,21 @@ export function distanceOf(space, B, X) {
       let moved = 0;
       for (const id of new Set([...Object.keys(a), ...Object.keys(b)])) moved += Math.abs((a[id] ?? 0) - (b[id] ?? 0));
       d += Math.max(1, Math.ceil(moved / 2));
-    } else d += 1;
+    } else d += changeSize(space, B, X, c); // a board change: every node added or taken off
   }
   return d;
+}
+
+/**
+ * The board tier of a candidate: the smallest BOARD_TIERS limit its board stays within, counted in saved nodes
+ * taken off. Null when it leaves the board as saved.
+ */
+export function boardTierOf(space, cand) {
+  const alloc = space.canonical(cand).boardAllocation;
+  if (!alloc) return null;
+  const saved = savedBoard(space.character, alloc.boardId)?.allocatedNodeIds ?? [];
+  const off = saved.filter((id) => !alloc.allocatedNodeIds.includes(id)).length;
+  return BOARD_TIERS.find((limit) => off <= limit);
 }
 
 /** What a pool worker needs to rebuild this run's target and objective (KERNELS.objective). */
@@ -835,8 +849,29 @@ async function searchPhase(prep, run) {
       const out = [];
       for (const v of vals) out.push(v.cand.mountId ? await innerBest(v.cand, MOUNT_INNER) : v);
       vals = out;
+    } else if (id === 'boardAllocation') {
+      // whole boards from the solver instead of the one-node neighbours (simulation.md §Board reallocation)
+      const p = await boardProposals(x);
+      vals = p.candidates.map(armOf);
+      boardTiers = p.tiers.map((group) => group.map(armOf));
     }
     return prepareArms([x, ...vals]);
+  }
+
+  // --- board proposals (boardProposals.js) ------------------------------------------------------------
+  // fights per probe: enough for a stat's weight to stand clear of the noise, never more than a comparison may use
+  const boardProbeN = Math.min(effort.maxN, Math.max(256, 8 * effort.n0));
+  const boardMemo = new Map();
+  let boardTiers = [];
+  /** The solver's boards for incumbent `x`, once per build (a revisit costs nothing). */
+  async function boardProposals(x) {
+    if (!boardMemo.has(x.key)) {
+      const base = () => run.getSet(x, S1, boardProbeN);
+      // a probe that cannot fight says nothing about its stat: it reads as the incumbent
+      const measure = (c) => { const a = armOf(c); return ekOf(a) == null ? base() : run.getSet(a, S1, boardProbeN); };
+      boardMemo.set(x.key, await proposeBoards({ space, objective, cand: x.cand, measure }));
+    }
+    return boardMemo.get(x.key);
   }
 
   const twoPointArms = (x) => twoPointMoves(space, x.cand).map(armOf);
@@ -865,10 +900,11 @@ async function searchPhase(prep, run) {
     let x = x0;
     const visited = new Set([x.key]);
     // a start that is already at the ceiling needs no pass around it
-    if (!capped && (await atCeiling(x))) return { x, contenders: [], unresolved: [] };
+    if (!capped && (await atCeiling(x))) return { x, contenders: [], unresolved: [], tiers: [] };
     for (;;) {
       let accepted = false;
       const contenders = [];
+      let tiers = []; // the smaller board changes around this pass's incumbent (local() keeps the best build's)
       const unresolved = [];
       const racedHere = [];
       for (const id of ids) {
@@ -891,9 +927,26 @@ async function searchPhase(prep, run) {
             st.eliminated += r.eliminated;
             const open = r.cut ? [] : r.unresolved; // a cut race's open arms are unexplored (see exhaustive)
             racedHere.push({ id, unresolved: open.length > 0 });
-            contenders.push(...r.ties.map((i) => arms[i]), ...open.map((u) => arms[u.i]));
+            // boards that tie the leader are near-copies of it (one or two nodes apart), not other ideas: they
+            // would only fill the result, so the board step keeps its tiers instead (below)
+            if (id !== 'boardAllocation') contenders.push(...r.ties.map((i) => arms[i]), ...open.map((u) => arms[u.i]));
             for (const u of open) unresolved.push({ fromKey: arms[0].key, toKey: arms[u.i].key, change: labelOf(arms[0], arms[u.i]), contrast: contrastOut(u.contrast) });
             const W = await acceptable(arms, r, visited);
+            // the smaller board changes stay candidates for rows of their own, next to the full one: per tier the
+            // board that scored best on the fights the race already drew
+            if (id === 'boardAllocation') {
+              const picks = [];
+              for (const group of boardTiers) {
+                let best = null;
+                for (const a of group) {
+                  if (!simulable(a)) continue;
+                  const s = objective.score(await run.getSet(a, S1, effort.n0));
+                  if (!best || s > best.s) best = { a, s };
+                }
+                if (best && best.a.key !== W?.key) picks.push(best.a);
+              }
+              tiers = picks;
+            }
             if (W) {
               x = W;
               visited.add(x.key);
@@ -930,10 +983,10 @@ async function searchPhase(prep, run) {
         });
       }
       // at the ceiling the pass's ties and open arms no longer matter: only the incumbent goes on
-      if (capped) return { x, contenders: [], unresolved: [] };
+      if (capped) return { x, contenders: [], unresolved: [], tiers: [] };
       if (!accepted || timedOut) {
         for (const r of racedHere) if (r.unresolved) status.set(r.id, 'unresolved');
-        return { x, contenders, unresolved };
+        return { x, contenders, unresolved, tiers };
       }
     }
   }
@@ -1004,6 +1057,8 @@ async function searchPhase(prep, run) {
         c = talentFill(c, (plus) => plus[Math.floor(rng() * plus.length)]);
         continue;
       }
+      // the board is solved, not walked: a random one-node change would only be a worse place to solve from
+      if (id === 'boardAllocation') continue;
       if (id === 'forge') {
         c = forgeFill(c, (plus) => plus[Math.floor(rng() * plus.length)]);
         continue;
@@ -1030,16 +1085,22 @@ async function searchPhase(prep, run) {
     }
     const optima = [];
     const contenders = [];
+    // the smaller board changes become rows only around the start that ended best on the search fights:
+    // kept for every start they would fill the result with near-copies of one idea
+    let top = null;
     for (const s of distinct) {
       if (optima.length && over()) break;
       const r = await ascent(s, BLOCKS);
       optima.push(r.x);
+      const score = simulable(r.x) ? objective.score(await run.getSet(r.x, S1, effort.n0)) : -Infinity;
+      if (!top || score > top.score) top = { score, tiers: r.tiers };
       await run.noteBest(r.x);
       contenders.push(...r.contenders);
       unresolvedOut.push(...r.unresolved);
       st.provisional = optima.map((a) => ({ key: a.key, candidate: a.cand, provisional: true }));
       run.progress();
     }
+    if (top && !capped) contenders.push(...top.tiers);
     // an inner ascent (a spec or mount value) can reach the ceiling without the outer one accepting it
     if (capped && !optima.some((a) => a.key === capped.key)) {
       optima.push(capped);
@@ -1341,7 +1402,10 @@ export async function optimize(request, hooks = {}) {
     // builds equal in effect on this target (bit-identical outcomes, A.5 b): the nearest one stays
     const equal = nearestOfEqual(rows);
     st.merged.sampleIdentical += equal.merged;
-    const kept = withholdViolations(space, B, equal.rows, { strict, warnings, decided: (r) => r._decided });
+    // one row per board tier and kind of change (simulation.md §Board reallocation, Rows)
+    const ideas = collapseBoardRows(equal.rows, (r) => boardTierOf(space, r.candidate));
+    if (ideas.merged) warnings.push({ code: 'board-rows-collapsed', severity: 'info', message: `${formatFlat(ideas.merged)} more ${ideas.merged === 1 ? 'build was' : 'builds were'} left out: the same changes with a board a few nodes different. The best of each is shown.` });
+    const kept = withholdViolations(space, B, ideas.rows, { strict, warnings, decided: (r) => r._decided });
     const ranked = await groupTies(rankRows(kept, (r) => r._score, { primaryOf: objective.primary ? (r) => r._primary : null }), apartOn(prep, run, (a, b) => ({ stage: S3, n: Math.min(a.vsBaseline.n, b.vsBaseline.n) })));
 
     const baseEst = objective.estimate(baseSet, { alpha: ALPHA });
