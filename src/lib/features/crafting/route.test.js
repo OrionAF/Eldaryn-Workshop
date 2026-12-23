@@ -8,7 +8,7 @@ import { applyCraftXp, daysUntilSkill, skillCeiling } from '../../engine/craftin
 
 const PATHS = CRAFT_PATHS.map((p) => [p.profession, p.specialization]);
 const income = dailyIncome({ band: 'E', raid: 'raid_5', raidSteps: 6 });
-const prices = { iron_ore: 400, cobalt_ore: 900, runic_ore: 3000, uncut_crystal: 500, arcane_dust: 300, binding_resin: 600, ancient_fragment: 350, runic_catalyst: 4000 };
+const prices = { iron_ore: 400, cobalt_ore: 900, runic_ore: 3000, uncut_crystal: 500, arcane_dust: 300, binding_resin: 600, ancient_fragment: 350, moonstone: 900, spirit_wisp: 700, runic_catalyst: 4000, sunstone: 4000 };
 const base = { skill: 1, income, hearths: 1, prices };
 const plan = (profession, specialization, o = {}) => planRoute({ ...base, profession, specialization, ...o });
 
@@ -226,7 +226,7 @@ describe('Cheapest with a stash', () => {
 });
 
 describe('stockAfter', () => {
-  const income = { items: { uncut_crystal: 20, arcane_dust: 20, binding_resin: 9, runic_catalyst: 1.4 }, gold: 4000 };
+  const income = { items: { uncut_crystal: 20, arcane_dust: 20, binding_resin: 9, moonstone: 5, runic_catalyst: 1.4, sunstone: 1 }, gold: 4000 };
   const follow = (input) => {
     let now = input;
     let days = 0;
@@ -245,7 +245,7 @@ describe('stockAfter', () => {
 
   it('keeps the plan on course when the route is followed a stage at a time', () => {
     const input = { profession: 'JEWELCRAFTING', specialization: null, skill: 1, xp: 0, target: 200, goal: 'days', income, stash: {} };
-    const market = { ...input, market: true, prices: { uncut_crystal: 30, arcane_dust: 80, binding_resin: 60, runic_catalyst: 400 } };
+    const market = { ...input, market: true, prices: { uncut_crystal: 30, arcane_dust: 80, binding_resin: 60, moonstone: 90, runic_catalyst: 400, sunstone: 400 } };
     for (const i of [input, { ...input, smeltPct: 10 }, market]) {
       const { days, skill } = follow(i);
       expect(skill).toBe(200);

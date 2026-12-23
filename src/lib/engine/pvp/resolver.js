@@ -13,8 +13,9 @@ import { processAttack, applyRegen, pvpRatingToFraction, pvpRatedDamage, REGEN_P
 import { applyPvpHpBuff, applyPvpHpBuffPair, getPvpHpMultiplier } from './hpBuff.js';
 import {
   LEGACY_PVP_BALANCE, DEFAULT_PVP_BALANCE, pvpDamageRampMult, pvpLateFightDamageMult, rampDebuffTick,
+  minionPierceShare,
 } from './balance.js';
-import { processArenaSpells, arenaSpellsTickIsQuiet } from './arenaSpells.js';
+import { processArenaSpells, arenaSpellsTickIsQuiet, tauntDamageEvents } from './arenaSpells.js';
 import { createDuelState, createReactions } from './reactions.js';
 import { duelEvent, hpAfter } from './events.js';
 import {
@@ -28,7 +29,7 @@ import {
 import { applyBuffsToEntity, hasActiveBuffs, getBuffedMaxHp } from '../core/buffs.js';
 import { absorbWithShield } from '../core/shield.js';
 import {
-  advanceMinionRespawn, expireMinionDeathWard, minionSummonMeta, minionTieBreakHp, openingSummonWindowMs, openingSwingTimerStart, summonMinion,
+  advanceMinionRespawn, expireMinionDeathWard, minionSummonMeta, minionTieBreakHp, openingSummonWindowMs, openingSwingTimerStart, summonMinion, minionDeathMeta,
 } from '../core/minions.js';
 import {
   buildCombatSpells, getEquippedShieldConfig, getEquippedSummonConfig, classifyShieldVariant,
@@ -91,6 +92,9 @@ export function completeDuelStats(stats, playerClass, form = null) {
   if (out.disruptionEffect == null) out.disruptionEffect = disruptionEffectFor(playerClass, form);
   return { stats: out, defaulted };
 }
+
+// port of isDebuffDamageTick (3.0.9 L1792711)
+const isDebuffDamageTick = (ev) => ev.type === 'debuff_tick';
 
 const STATUS_FIELDS = ['blinded', 'paralyzedMs', 'silencedMs', 'staggerStacks', 'fearedMs', 'dazedMs'];
 
@@ -195,6 +199,9 @@ export function simulateArenaPvP(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a1
   // cc diminishing (gateCc) is not ported: it is null in both shipped configs (combat-pvp.md §3)
   if (balance.ccDiminishing != null) throw new Error('simulateArenaPvP: balance.ccDiminishing is not ported');
   const symmetric = balance.symmetricControl === true;
+  // 3.0.9: how much of the striker's Penetration carries a hit on a minion through to its owner (combat-pvp.md §5)
+  const pierceAttack = balance.minionPierce?.attackFactor ?? 0;
+  const pierceSpell = balance.minionPierce?.spellFactor ?? 0;
   const ccBefore = symmetric ? newCc() : null;
   const ccHeld = symmetric ? newCc() : null;
 
@@ -297,12 +304,12 @@ export function simulateArenaPvP(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a1
   const aSpellIn = {
     caster: A, target: D, dtMs: dt, timestamp: 0, side: 'attacker', targetDebuffs: dDebuffs, casterDebuffs: aDebuffs,
     damageMult: 1, targetSpellResistBonus: 0, casterHpPercentBonus: 0, targetMinion: dMin, casterMinion: aMin,
-    log: keepRows, spellsOut, procs: castProcs(aP, dP),
+    pierceFactor: pierceSpell, log: keepRows, spellsOut, procs: castProcs(aP, dP),
   };
   const dSpellIn = {
     caster: D, target: A, dtMs: dt, timestamp: 0, side: 'defender', targetDebuffs: aDebuffs, casterDebuffs: dDebuffs,
     damageMult: 1, targetSpellResistBonus: 0, casterHpPercentBonus: 0, targetMinion: aMin, casterMinion: dMin,
-    log: keepRows, spellsOut, procs: castProcs(dP, aP),
+    pierceFactor: pierceSpell, log: keepRows, spellsOut, procs: castProcs(dP, aP),
   };
   // the casters' rng lanes, looked up once (a lane is created once per name and never changes)
   const aLane = lane(rng, 'attacker');
@@ -313,25 +320,35 @@ export function simulateArenaPvP(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a1
   const varianceLane = dVariance > 0 ? lane(rng, 'defender-variance') : null;
 
   // L1456488-1456788: one side's debuffs tick; the damage is ramped (rampDebuffTick, 2.8.2 L1609135),
-  // then goes through the victim's PVP Defense once, then its shield. Rows are named after the CASTER's side.
+  // the victim's living minion takes the ticks it can (3.0.9 L1790876-1791120), the rest goes through the
+  // victim's PVP Defense once, then its shield. Rows are named after the CASTER's side, a minion's after its own.
   const tickDebuffs = (list, victim, casterSide, t) => {
     const { myth } = casterSide === 'attacker' ? aP : dP;
     const mod = myth === null ? undefined : mythicDebuffTickMod(myth, entityTargetState(victim));
     const shieldBefore = victim.shieldHp;
     const r = rampDebuffTick(processDebuffsTick(list, dt, t, lane(rng, casterSide), mod), s.damageMult);
-    if (r.targetHpDelta < 0) {
-      let dmg = Math.abs(r.targetHpDelta);
-      if (victim.pvpDefense > 0) dmg = Math.max(1, Math.round(dmg * (1 - pvpRatingToFraction(victim.pvpDefense))));
+    const frac = victim.pvpDefense > 0 ? pvpRatingToFraction(victim.pvpDefense) : 0;
+    const [caster, minion] = casterSide === 'attacker' ? [A, dMin] : [D, aMin];
+    const taunt = tauntDamageEvents(
+      r.events, isDebuffDamageTick, minion, r.targetHpDelta, frac, minionPierceShare(caster.penetration, pierceSpell));
+    if (taunt.hpDelta < 0 || taunt.pierced > 0) {
+      let dmg = Math.max(0, -taunt.hpDelta);
+      if (dmg > 0 && frac > 0) dmg = Math.max(1, Math.round(dmg * (1 - frac)));
+      dmg += taunt.pierced;
       const ab = absorbWithShield(victim.shieldHp, dmg);
       victim.shieldHp = ab.shieldHp;
       victim.hp -= ab.hpDamage;
     }
-    if (keepRows) logDebuffTick(r, victim, casterSide);
+    if (keepRows) logDebuffTick(r, frac, casterSide, taunt, minion);
     R.surgeOn(casterSide === 'attacker' ? 'defender' : 'attacker', shieldBefore);
   };
-  const logDebuffTick = (r, victim, casterSide) => {
-    const frac = victim.pvpDefense > 0 ? pvpRatingToFraction(victim.pvpDefense) : 0;
+  const logDebuffTick = (r, frac, casterSide, taunt, minion) => {
     for (const ev of r.events) {
+      const hit = taunt.hits?.get(ev);
+      if (hit !== undefined) {
+        pushDebuffTickOnMinion(casterSide === 'attacker' ? 'defender' : 'attacker', minion, ev, hit, taunt.pierce?.get(ev));
+        continue;
+      }
       const isTick = ev.type === 'debuff_tick';
       const row = {
         timestamp: ev.timestamp,
@@ -349,6 +366,18 @@ export function simulateArenaPvP(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a1
       if (ev.mythicGlyph !== undefined) row.mythicGlyph = ev.mythicGlyph;
       events.push(row);
     }
+  };
+
+  // port of pushDebuffTickOnMinion 3.0.9 L1788114-1788228
+  const pushDebuffTickOnMinion = (side, minion, ev, hit, pierce) => {
+    const row = { timestamp: ev.timestamp, type: `${side}_minion_damaged`, damage: hit.dealt, ...hpAfter(A, D), spell: ev.source };
+    if (ev.isCrit) row.isCrit = true;
+    if (pierce !== undefined) row.minionPierce = pierce;
+    if (ev.godstone !== undefined) row.godstone = ev.godstone;
+    const glyph = hit.undying ? 'undying_servant' : ev.mythicGlyph;
+    if (glyph !== undefined) row.mythicGlyph = glyph;
+    events.push(row);
+    if (hit.died) events.push({ timestamp: ev.timestamp, type: `${side}_minion_dead`, damage: 0, ...hpAfter(A, D), ...minionDeathMeta(minion) });
   };
 
   // Death row (L1457310-1457455): one side down -> `<loser>_dead` with clamped HP; both down -> the
@@ -370,7 +399,7 @@ export function simulateArenaPvP(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a1
     const undoCrit = R.applyCritDownToSwinger(atkE, atkDebuffs);
     const undoWound = R.applyWoundToSwinger(atkE, atkDebuffs); // 3.0.1 (3.0.0 L1731592-1731606)
     const procs = isAttacker ? aSwingProcs : dSwingProcs;
-    const evs = processAttack(atkE, defE, t, isAttacker, maxHp, defMinion, rng, swingRows, s.damageMult, procs);
+    const evs = processAttack(atkE, defE, t, isAttacker, maxHp, defMinion, rng, swingRows, s.damageMult, procs, pierceAttack);
     takeBreaks(procs, isAttacker ? aP : dP, isAttacker ? dP : aP);
     undoWound();
     undoCrit();

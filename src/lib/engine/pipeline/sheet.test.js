@@ -5,8 +5,8 @@ import {
 } from './sheet.js';
 
 describe('sheet key list', () => {
-  it('has the 20 raw keys of stats.md §3.4 (none for Minion Attack Speed) and 35 totals', () => {
-    expect(RAW_KEYS.length).toBe(20);
+  it('has the 21 raw keys of stats.md §3.4 (none for Minion Attack Speed) and 35 totals', () => {
+    expect(RAW_KEYS.length).toBe(21);
     expect(RAW_KEYS).not.toContain('rawMinionAttackSpeed');
     expect(TOTAL_KEYS.length).toBe(35); // 2 primaries + 29 stat rows (Fear folds into Disruption) + dominion + 3 conduits
     expect(SHEET_KEYS.length).toBe(TOTAL_KEYS.length + RAW_KEYS.length);

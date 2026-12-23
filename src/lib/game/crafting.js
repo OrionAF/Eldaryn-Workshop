@@ -1,5 +1,5 @@
 // L1 catalogue: professions, recipes, materials and where they drop. Lookups only.
-// Source: Game/professions.md (client 3.0.7); data/crafting.json.
+// Source: Game/professions.md (client 3.0.9); data/crafting.json.
 import data from '../../data/game/crafting.json';
 
 export const CRAFT_UNLOCK_LEVEL = data.unlockLevel;

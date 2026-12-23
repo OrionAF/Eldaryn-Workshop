@@ -57,6 +57,12 @@ export function pvpLateFightDamageMult(late, elapsedMs) {
   return 1 + (late.multiplier - 1) * ((elapsedMs - late.startMs) / late.rampMs);
 }
 
+// port of minionPierceShare 3.0.9 L970790-970811
+/** The share of a hit on a minion that also hits its owner: `penetration / 100 * factor`, 0 when either is not positive. */
+export function minionPierceShare(penetration, factor) {
+  return penetration > 0 && factor > 0 ? (penetration / 100) * factor : 0;
+}
+
 // port of rampDamage L1603749-1603773 (also processSpellsTick's rampSpellDmg L1101448-1101475)
 /** `max(1, round(damage * mult))` for positive damage when mult is not 1; otherwise `damage`. */
 export function rampDamage(damage, mult) {

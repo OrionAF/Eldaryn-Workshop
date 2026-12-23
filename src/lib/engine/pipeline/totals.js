@@ -169,6 +169,7 @@ const CAPPED_C = [
   ['totalDisruptionChance', 'disruptionChance', 'rawDisruptionChance', 1],
 ];
 const CAPPED_D = [
+  ['totalMinionHealth', 'minionHealth', 'rawMinionHealth', 1], // capped since 3.0.9 (L1371234, L1371607)
   ['totalMinionCritChance', 'minionCritChance', 'rawMinionCritChance', 1],
   ['totalMinionLifesteal', 'minionLifesteal', 'rawMinionLifesteal', 1],
   ['totalSoulLink', 'soulLink', 'rawSoulLink', 1],
@@ -316,7 +317,6 @@ export function calculateTotalStatsExact(
   CAPPED_C.forEach(capped);
   if (disruptionEffect !== 'SILENCE') out.disruptionEffect = disruptionEffect;
   out.totalMinionAttack = fix(acc.minionAttack, 1);
-  out.totalMinionHealth = fix(acc.minionHealth, 1);
   CAPPED_D.forEach(capped);
   // Minion Attack Speed: toFixed(2) only. The client applies no soft cap and emits no raw key.
   out.totalMinionAttackSpeed = fix(acc.minionAttackSpeed, 2);

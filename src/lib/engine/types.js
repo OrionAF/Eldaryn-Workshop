@@ -292,6 +292,7 @@
  * @property {number} [rawSpellCritChance]
  * @property {number} [rawSpellVamp]
  * @property {number} [rawDisruptionChance]
+ * @property {number} [rawMinionHealth]
  * @property {number} [rawMinionCritChance]
  * @property {number} [rawMinionLifesteal]
  * @property {number} [rawSoulLink]

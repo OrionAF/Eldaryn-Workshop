@@ -6,13 +6,18 @@ describe('crafting catalogue', () => {
     expect(RECIPES).toHaveLength(70);
     expect(new Set(RECIPES.map((r) => r.id)).size).toBe(70);
     for (const r of RECIPES) for (const id of [...r.inputs.map((i) => i.key), r.output.defId]) expect(craftItem(id), `${r.id} ${id}`).not.toBeNull();
-    expect(MATERIALS).toHaveLength(10);
+    expect(MATERIALS).toHaveLength(13);
   });
 
-  it('carries the 3.0.4 values the changed recipes have', () => {
+  it('carries the values 3.0.4 and 3.0.9 changed', () => {
     expect(recipeDef('art_etching_powder')).toMatchObject({ inputs: [{ key: 'ancient_fragment', qty: 1 }], output: { qty: 2 } });
     expect(recipeDef('art_runic_ink')).toMatchObject({ inputs: [{ key: 'arcane_dust', qty: 6 }], output: { qty: 2 } });
-    expect(recipeDef('art_awakened_glyph_blank').inputs).toContainEqual({ key: 'cobalt_ore', qty: 2 });
+    expect(recipeDef('art_awakened_glyph_blank')).toMatchObject({ inputs: [{ key: 'glyph_blank', qty: 1 }, { key: 'spirit_wisp', qty: 3 }], baseXp: 50 });
+    expect(recipeDef('art_godstone_sealed_c')).toMatchObject({ baseXp: 120, minutes: 80 });
+    expect(recipeDef('art_glyph_harmony_c')).toMatchObject({ baseXp: 90, minutes: 40 });
+    expect(recipeDef('bs_cobalt_ingot').baseXp).toBe(30);
+    // an XP the client does not pass stays at the basic 60
+    expect(['bs_fading_runic_chisel_c', 'jc_gem_ruby_precision', 'bs_rift_chisel'].map((id) => recipeDef(id).baseXp)).toEqual([60, 60, 60]);
   });
 
   it('makes every part by exactly one recipe', () => {

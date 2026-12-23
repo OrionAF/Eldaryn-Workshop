@@ -17,6 +17,39 @@ import {
 } from '../core/minions.js';
 import { entityTargetState, mythicAttack, mythicCcMs, mythicDefiance, mythicSpellMods } from '../core/mythicGlyph.js';
 import { arenaBarrierSurge, shieldJustBroke, surgeExtra } from './procs.js';
+import { minionPierceShare } from './balance.js';
+
+// port of tauntDamageEvents 3.0.9 L1785019-1785173 (interception since at least 2.9.8, L1690714; combat-pvp.md §8)
+/**
+ * A living minion takes its owner's damage events: each one `isDamage` accepts leaves `hpDelta` whole and hits
+ * the minion through the owner's PVP Defense (no PVP Attack). `pierceShare` (3.0.9) of that hit is kept in
+ * `pierce` per event and `pierced` in total: the owner takes it as well, with no second PVP Defense.
+ * @param {Array<Object>} events
+ * @param {(ev: Object) => boolean} isDamage
+ * @param {Object|null} minion  mutated
+ * @param {number} hpDelta  the tick's targetHpDelta (negative: damage)
+ * @param {number} defFraction  the owner's PVP Defense as a fraction
+ * @param {number} pierceShare
+ * @returns {{hits: Map<Object, Object>|null, hpDelta: number, pierce: Map<Object, number>|null, pierced: number}}
+ */
+export function tauntDamageEvents(events, isDamage, minion, hpDelta, defFraction, pierceShare) {
+  const out = { hits: null, hpDelta, pierce: null, pierced: 0 };
+  if (!minion || !minion.alive || !(hpDelta < 0)) return out;
+  for (const ev of events) {
+    if (!isDamage(ev) || !(ev.value > 0) || !minion.alive) continue;
+    out.hpDelta += ev.value; // the whole hit, whatever the minion's remaining HP
+    const hit = defFraction > 0 ? Math.max(1, Math.round(ev.value * (1 - defFraction))) : ev.value;
+    (out.hits ??= new Map()).set(ev, damageMinion(minion, hit));
+    const pierce = pierceShare > 0 ? Math.round(hit * pierceShare) : 0;
+    if (pierce > 0) {
+      (out.pierce ??= new Map()).set(ev, pierce);
+      out.pierced += pierce;
+    }
+  }
+  return out;
+}
+
+const isSpellDamage = (ev) => ev.type === 'spell_damage' || ev.type === 'spell_dot_tick';
 
 // port of mapSpellEventType L1453845-1453856: the log type is `<caster side>_<spell event type>`
 export const mapSpellEventType = (type, side) => `${side}_${type}`;
@@ -112,7 +145,8 @@ export function routeSpellHealToMinion(minion, result, ownerMaxHp) {
  *   target.spellResist is the tick's targetSpellResist. target.damageReduction is NOT added (PVE does).
  * @property {number} [casterHpPercentBonus=0]  hpPercent from the caster's other self-modifiers
  *   (`selfModifiers().hpPercent` of the Chrono Flux object, L1456262-1456289), added to the tick's own
- * @property {Object|null} [targetMinion=null]  the target's minion: absorbs spell_damage hits while alive
+ * @property {Object|null} [targetMinion=null]  the target's minion: takes spell hits and DoT ticks while alive
+ * @property {number} [pierceFactor=0]  the config's minionPierce.spellFactor (3.0.9)
  * @property {Object|null} [casterMinion=null]  the caster's minion: receives minion heals and buffs
  * @property {boolean} [log=true]  false returns [] and skips building the log (state is identical)
  * @property {{buffModifiers?: Object}|null} [spellsOut=null]  receives the tick's `buffModifiers`
@@ -193,7 +227,7 @@ export function processArenaSpells(runtimes, input, rng) {
   const {
     caster, target, dtMs, timestamp, side, targetDebuffs, casterDebuffs,
     targetSpellResistBonus = 0, casterHpPercentBonus = 0, targetMinion = null, casterMinion = null, log = true,
-    spellsOut = null, damageMult = 1, procs = null,
+    spellsOut = null, damageMult = 1, procs = null, pierceFactor = 0,
   } = input;
   const attacker = side === 'attacker' ? caster : target;
   const defender = side === 'attacker' ? target : caster;
@@ -248,26 +282,18 @@ export function processArenaSpells(runtimes, input, rng) {
   }
   if (hpPercent <= 0 && caster.hp > caster.maxHp) caster.hp = caster.maxHp;
 
-  // --- the target's minion intercepts spell_damage hits while alive (L1454054-1454112) ---
-  let targetHpDelta = result.targetHpDelta;
-  let minionHits = null; // spell event -> {dealt, died}; made on the first intercepted hit
-  if (targetMinion && targetMinion.alive && targetHpDelta < 0) {
-    for (const ev of result.events) {
-      if (ev.type === 'spell_damage' && ev.value > 0 && targetMinion.alive) {
-        targetHpDelta += ev.value; // the whole hit, whatever the minion's remaining HP
-        // 2.9.3: the minion's owner's PVP Defense, no PVP Attack (L1651777; combat-pvp.md §5, 2.9.3 addendum)
-        const hit = target.pvpDefense > 0 ? Math.max(1, Math.round(ev.value * (1 - defFraction))) : ev.value;
-        (minionHits ??= new Map()).set(ev, damageMinion(targetMinion, hit));
-      }
-    }
-  }
+  // --- the target's minion takes spell hits and DoT ticks while alive (3.0.9 L1785476-1785535) ---
+  const taunt = tauntDamageEvents(
+    result.events, isSpellDamage, targetMinion, result.targetHpDelta, defFraction, minionPierceShare(caster.penetration, pierceFactor));
+  const minionHits = taunt.hits;
 
   // --- what is left hits the target: PVP Defense once, then the shield (L1454113-1454146) ---
   let surge = 0;
-  if (targetHpDelta < 0) {
+  if (taunt.hpDelta < 0 || taunt.pierced > 0) {
     const before = target.shieldHp ?? 0;
-    let damage = Math.abs(targetHpDelta);
-    if (target.pvpDefense > 0) damage = Math.max(1, Math.round(damage * (1 - defFraction)));
+    let damage = Math.max(0, -taunt.hpDelta);
+    if (damage > 0 && target.pvpDefense > 0) damage = Math.max(1, Math.round(damage * (1 - defFraction)));
+    damage += taunt.pierced;
     const absorbed = absorbWithShield(before, damage);
     target.shieldHp = absorbed.shieldHp;
     target.hp -= absorbed.hpDamage;
@@ -354,6 +380,8 @@ export function processArenaSpells(runtimes, input, rng) {
       });
       continue;
     }
+    const pierce = taunt.pierce?.get(ev);
+    if (pierce !== undefined) tags.minionPierce = pierce;
     events.push({
       timestamp: ev.timestamp,
       type: `${targetSide}_minion_damaged`,

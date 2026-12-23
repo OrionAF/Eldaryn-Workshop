@@ -21,7 +21,7 @@
   "note": "REQUIRED_PLAYER_LEVEL = UNLOCK_LEVELS.CLASH (decompiled.js L668649, CLASH: 18). SESSION_ANCHOR_MS assigned at L667971-667979."
  },
  "pvpBalance": {
-  "lines": "2.10.1 decompiled.js module 4036 (configs L1081818-1081860; symmetricControl true in DEFAULT since 2.9.10, minionHpMultiplierCap 12 in DEFAULT since 2.10.1)",
+  "lines": "2.10.1 decompiled.js module 4036 (configs L1081818-1081860; symmetricControl true in DEFAULT since 2.9.10, minionHpMultiplierCap 12 in DEFAULT since 2.10.1); minionPierce: 3.0.9 module 4049 L971176-971224",
   "values": {
    "LEGACY": {
     "hpMultiplier": {
@@ -36,7 +36,8 @@
     "minionHpMultiplierCap": null,
     "lateFightHealDecay": null,
     "lateFightDamage": null,
-    "minionTieBreakCredit": null
+    "minionTieBreakCredit": null,
+    "minionPierce": null
    },
    "DEFAULT": {
     "hpMultiplier": {
@@ -75,6 +76,10 @@
     "minionTieBreakCredit": {
      "OVERLORDS_PACT": 0.4,
      "DREADGUARDS_PACT": 0.4
+    },
+    "minionPierce": {
+     "attackFactor": 0.5,
+     "spellFactor": 0.25
     }
    }
   },
