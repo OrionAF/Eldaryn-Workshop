@@ -288,15 +288,25 @@ describe('processArenaSpells: minions (L1454054-1454112, L1454408-1454664)', () 
     expect(r.events[1].type).toBe('attacker_minion_damaged');
   });
 
-  it('DoT ticks do not go to the minion', () => {
-    const targetMinion = minionOf();
+  it('DoT ticks go to the living minion too (3.0.9 L1785476; the same in 2.9.8)', () => {
+    const targetMinion = minionOf({ hp: 5000, maxHp: 5000 });
     const rts = ready([cfg('DOT', blade({ isDoT: true, attackPercent: 0, damagePerTick: 100, durationMs: 3000, tickIntervalMs: 1000 }))]);
     const target = duelist();
     run(rts, { dtMs: 1000, target, targetMinion });
     const tick = run(rts, { dtMs: 1000, target, targetMinion });
-    expect(targetMinion.hp).toBe(targetMinion.maxHp);
-    expect(target.hp).toBe(7900);
-    expect(tick.events[0].type).toBe('attacker_spell_dot_tick');
+    expect(targetMinion.hp).toBe(4900);
+    expect(target.hp).toBe(8000);
+    expect(tick.events[0]).toMatchObject({ type: 'defender_minion_damaged', damage: 100, spell: ref('DOT') });
+  });
+
+  it('3.0.9: part of a spell hit pierces to the owner by the caster Penetration, with no Damage Reduction', () => {
+    const targetMinion = minionOf({ hp: 5000, maxHp: 5000 });
+    const target = duelist({ pvpDefense: 200, damageReduction: 50, shieldHp: 10, shieldMax: 10 });
+    const r = run(ready([cfg('BLADE', blade())]), { targetMinion, target, caster: duelist({ penetration: 40 }), pierceFactor: 0.25 });
+    // 550 through 200 PVP Defense is 275 on the minion; 275 * 0.4 * 0.25 = 27.5 -> 28 on the owner, shield first
+    expect(targetMinion.hp).toBe(4725);
+    expect([target.shieldHp, target.hp]).toEqual([0, 8000 - 18]);
+    expect(r.events.find((e) => e.type === 'defender_minion_damaged')).toMatchObject({ damage: 275, minionPierce: 28 });
   });
 
   it('a dead target minion takes no hits', () => {

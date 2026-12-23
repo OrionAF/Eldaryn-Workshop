@@ -237,6 +237,21 @@ describe('runDuel: event-free mode equals log mode for the same seed', () => {
   });
 });
 
+describe('a living minion in front of its owner (3.0.9)', () => {
+  const rows = (o) => [1, 2, 3].flatMap((seed) => runDuel({ attacker: warrior, defender: necro, rng: mulberry32(seed), log: true, ...o }).log);
+  it('takes debuff ticks, and swings, spells and ticks all pierce to the owner', () => {
+    const hits = rows().filter((e) => e.type === 'defender_minion_damaged' && e.minionPierce > 0);
+    expect(hits.some((e) => !e.spell)).toBe(true);
+    expect(hits.some((e) => e.spell?.species === 'BLADE_OF_JUDGMENT')).toBe(true);
+    const ticks = [1, 2, 3].flatMap((seed) => runDuel({ attacker: sentinel, defender: necro, rng: mulberry32(seed), log: true }).log)
+      .filter((e) => e.type === 'defender_minion_damaged' && e.spell?.species === 'VENOM_WOUND');
+    expect(ticks.some((e) => e.minionPierce > 0)).toBe(true);
+  });
+  it('the LEGACY config has no pierce', () => {
+    expect(rows({ balance: LEGACY_PVP_BALANCE }).some((e) => e.minionPierce !== undefined)).toBe(false);
+  });
+});
+
 describe('events.js', () => {
   it('parseEventType splits the side prefix', () => {
     expect(parseEventType('defender_spell_damage')).toEqual({ side: 'defender', kind: 'spell_damage' });

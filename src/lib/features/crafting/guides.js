@@ -50,6 +50,7 @@ const TEXT = {
     pick: ['Jewels are not tied to a slot group, so everything you make fits any socket.', 'Parts to sell from skill 90 (Focusing Lens), long before the top recipes.'],
     tips: [
       'A gear set takes at most three jewels or seals with the same stat, so spread the jewels you make over several stats.',
+      'Moonstones and Sunstones drop from Progress only, from chapter 7 on. A higher raid gives none, so past skill 90 it is the chapter that sets your pace.',
       'Crystal Powder comes four at a time and one craft covers four Polished Crystals. Do not over-make it.',
       'The two jewels that open at the same skill cost the same, so make the one you can use or sell.',
     ],
@@ -63,10 +64,10 @@ const TEXT = {
       { recipes: ['art_mount_glyph_mythic'], text: 'The Mythic Mount Glyph (skill 200) gives a mount one of 14 properties.' },
       { recipes: ['art_runic_binding', 'art_rift_matrix'], text: 'Runic Binding goes into the best recipes of both other professions, and the Rift Matrix into the Rift Chisel.' },
     ],
-    pick: ['The only profession that makes Godstones, Transcendence glyphs and Runic Binding.', 'Usually the slowest to level from drops: its recipes ask for a lot of Arcane Dust and Ancient Fragments.'],
+    pick: ['The only profession that makes Godstones, Transcendence glyphs and Runic Binding.', 'Slow to level from drops: early recipes ask for a lot of Ancient Fragments and Arcane Dust, later ones for Spirit Wisps, which only Progress gives.'],
     tips: [
-      'Arcane Dust is usually what you wait for. If you buy on the Market, look at it first.',
-      'The products from skill 100 to 130 take Resonant Cores and Glyph Blanks. Make those in the gaps while dust drops.',
+      'Spirit Wisps drop from Progress only, from chapter 7 on, and almost every recipe from skill 75 takes them. If you buy on the Market, look at them first.',
+      'Every Transcendence glyph starts from a Glyph Blank. Make those ahead, in the gaps while Spirit Wisps drop.',
       'Runic Binding needs a Runic Catalyst each. Once you can make it, weigh using it yourself against selling it.',
     ],
     after: ['art_mount_glyph_mythic', 'art_rift_matrix', 'art_astral_core', 'art_glyph_nexus_r'],

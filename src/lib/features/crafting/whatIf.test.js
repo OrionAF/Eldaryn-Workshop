@@ -22,11 +22,11 @@ describe('whatIf', () => {
 
   it('counts the days an improvement saves, and nothing for one that saves none', () => {
     const { totals } = planRoute(routeInput(setup));
-    const raid = improvements(setup).find((i) => i.id === 'raid');
-    const row = savingOf(raid, totals.days);
-    expect(row).toMatchObject({ id: 'raid', gems: null });
+    const band = improvements(setup).find((i) => i.id === 'band');
+    const row = savingOf(band, totals.days);
+    expect(row).toMatchObject({ id: 'band', gems: null });
     expect(row.saved).toBeCloseTo(totals.days - row.days);
     expect(row.saved).toBeGreaterThan(0.5);
-    expect(savingOf({ ...raid, setup }, totals.days)).toBeNull();
+    expect(savingOf({ ...band, setup }, totals.days)).toBeNull();
   });
 });

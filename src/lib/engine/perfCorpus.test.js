@@ -117,6 +117,8 @@ function corpus(c, opponent) {
 // Same day, §16.6: ENRAGED entries re-recorded again, wrath leaves lifesteal whole and the rebound rounds as the server does.
 // Same day, §16.7: the Necromancer ENRAGED entries, ramp from the end of the summon window and minion lifesteal whole.
 // 2026-12-20: the raid outcomes, the mobs' swing clocks start at a fixed point (combat-pve.md §21.1).
+// 3.0.9: both Necromancer specs' PVP outcomes re-recorded: minions take DoT and debuff ticks (a missed rule, older than
+// 3.0.9) and hits on them pierce to the owner (combat-pvp.md §5, §8). No PVE hash and no other class moved.
 const EXPECTED = {
   'WARRIOR_DPS': {
     dummy: ['218b107f', 'f6cca40d'],
@@ -223,8 +225,8 @@ const EXPECTED = {
     oblivion: ['cf9be161', '1c22a7b2'],
     'oblivion-cut': ['277127f7', '616c6f21'],
     worldBoss: ['946ee929', '34bb0384'],
-    'pvp-attacker': ['b6e89f0c', '22373a79'],
-    'pvp-defender': ['8f299a3e', 'f8e890ad'],
+    'pvp-attacker': ['d13a7d1d', '44526628'],
+    'pvp-defender': ['0e5dc503', '4e52d1fe'],
   },
   'NECROMANCER_DOOMWEAVER': {
     dummy: ['d1206acf', '7f03a345'],
@@ -235,8 +237,8 @@ const EXPECTED = {
     oblivion: ['fc20ffc9', 'e7022287'],
     'oblivion-cut': ['42f971a8', '5d6ae738'],
     worldBoss: ['67792db9', '5ad9e922'],
-    'pvp-attacker': ['eb65f29c', 'd48e49c9'],
-    'pvp-defender': ['c169a0de', '9dc5fcd3'],
+    'pvp-attacker': ['a94609f4', 'e37a8cb0'],
+    'pvp-defender': ['419c662a', 'ac6d5446'],
   },
   'REAL_WARRIOR_L72': {
     dummy: ['754f8475', '3fafb564'],
