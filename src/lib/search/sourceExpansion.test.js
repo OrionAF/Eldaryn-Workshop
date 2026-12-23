@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { fixtureCharacter, equipAncient } from '../build/fixtures.js';
 import { normaliseCharacter } from '../model/index.js';
-import { boardKeyFor, boardGraph, canAllocateNode, setTotalCost, validateAllocation } from '../transcendence.js';
+import { boardKeyFor, boardGraph, canAllocateNode, canRemoveNode, setTotalCost, validateAllocation } from '../transcendence.js';
 import { sigilBySpecies } from '../game/sigils.js';
 import { AWAKENING_PATHS } from '../game/awakening.js';
 import { awakeningPointsForLevel, effectiveTranscendencePreset } from '../model/legality.js';
@@ -266,5 +266,27 @@ describe('board reallocation and Awakening search', () => {
     const more = await optimizeMore({ character: c, result, rowKeys: [result.rows[0].key], targetN: 32 });
     expect(more.request.boardIchorBudget).toBe(5);
     expect(more.rows[0].changes.some((c) => c.costNote)).toBe(true);
+  });
+  it('with Ichor to spare on a damage target no row adds a dead-end node that does nothing for it', async () => {
+    // the training dummy never hits back, so Max HP, HP Regen, Damage Reduction and Block change no fight
+    const idle = new Set(['hpPercent', 'hpRegenFlat', 'damageReductionFlat', 'blockChanceFlat']);
+    const c = fixture(), key = boardKeyFor(c.class), graph = boardGraph(key);
+    const saved = c.transcendence.presets[0].allocatedNodeIds;
+    const req = { character: c, presetId: 'p1', target: { kind: 'dummy', seconds: 10 },
+      space: only('boardAllocation'), boardIchorBudget: setTotalCost(key, saved) + 40, effort: { level: 'quick', n0: 8, maxN: 64, randomStarts: 0 }, seed: 1 };
+    const result = await optimize(req);
+    expect(result.status).toBe('done');
+    const rows = result.rows.filter((r) => r.candidate.boardAllocation);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      const ids = row.candidate.boardAllocation.allocatedNodeIds;
+      expect(setTotalCost(key, ids)).toBeLessThanOrEqual(req.boardIchorBudget);
+      for (const id of ids) {
+        if (saved.includes(id) || !graph.byId.get(id).stats.every((st) => idle.has(st.stat))) continue;
+        expect(canRemoveNode(key, ids, id), `${id} only adds a stat the dummy ignores, and nothing hangs off it`).toBe(false);
+      }
+    }
+    // the search spends the spare Ichor on the board: the best row adds nodes that pay
+    expect(result.rows[0].candidate.boardAllocation.allocatedNodeIds.length).toBeGreaterThan(saved.length);
   });
 });

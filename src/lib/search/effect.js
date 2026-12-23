@@ -343,7 +343,20 @@ export function canonicalise(space, B, X0, { mode = space.mode, keyOf } = {}) {
 }
 
 /**
- * One arm per engineKey: of engine-identical arms the one with the fewest changes from `base` is kept
+ * How much one change moves: a board change counts every node added or taken off, any other change one. Of two
+ * builds that fight the same, the one that changes fewer nodes is the nearer (search.js distanceOf).
+ */
+export function changeSize(space, B, X, c) {
+  const id = c.id ?? c;
+  if (!id.startsWith('board:')) return 1;
+  const from = allocationOf(space.character, space.canonical(B), id.slice(6));
+  const to = allocationOf(space.character, space.canonical(X), id.slice(6));
+  return Math.max(1, from.filter((n) => !to.includes(n)).length + to.filter((n) => !from.includes(n)).length);
+}
+
+/**
+ * One arm per engineKey: of engine-identical arms the one with the fewest changes from `base` is kept (a board
+ * change counted by its nodes, changeSize)
  * (ties: the first). Arms whose fighter cannot fight (EngineInputError) are kept apart, never merged.
  * @returns {{arms: Object[], merged: number}}
  */
@@ -358,7 +371,7 @@ export function mergeByEngine(space, arms, { mode = space.mode, base = space.sta
       if (!(e instanceof EngineInputError)) throw e;
       k = `unfightable:${order.length}`; // nothing to compare it with: its own arm
     }
-    const n = changesOf(space, base, a, { bundles: false }).length;
+    const n = changesOf(space, base, a, { bundles: false }).reduce((sum, c) => sum + changeSize(space, base, a, c), 0);
     const spend = relicSpend(space.character, a);
     const prev = best.get(k);
     if (!prev) {
