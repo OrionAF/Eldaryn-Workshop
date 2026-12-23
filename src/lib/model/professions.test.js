@@ -98,8 +98,8 @@ describe('effect texts', () => {
   });
   it('a gate is named only for the class it binds', () => {
     expect(propertyText('momentum', 'Epic', 'WARRIOR')).not.toContain('Only in');
-    expect(propertyText('momentum', 'Epic', 'MYSTIC')).toContain('Only in the Druid spec.');
-    expect(propertyText('momentum', 'Epic')).toContain('Only in the Druid spec as a Mystic.');
-    expect(propertyText('shatter', 'Rare')).toContain('Only in the Mage spec.');
+    expect(propertyText('momentum', 'Epic', 'MYSTIC')).toContain('Only in the Wildshape spec.');
+    expect(propertyText('momentum', 'Epic')).toContain('Only in the Wildshape spec as a Mystic.');
+    expect(propertyText('shatter', 'Rare')).toContain('Only in the Arcanum spec.');
   });
 });

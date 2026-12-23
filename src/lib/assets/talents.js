@@ -1,5 +1,5 @@
 // Talent art lookup. Files are talents_<class>_<tree>_<talent_name>.png; the tree name in the file is not the
-// spec's display name (Protection and Arms are the Warrior trees, Mage and Druid the Mystic ones), so it is mapped.
+// spec's display name (the Mystic trees are "mage" and "druid" there), so it is mapped.
 import { assetUrl } from './base.js';
 
 const TREE_PREFIX = {

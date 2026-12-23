@@ -94,7 +94,7 @@ describe('opening on the character', () => {
   it('opens on the class spec and level bracket, without saving', async () => {
     withChar('MYSTIC', 62);
     await reopen();
-    expect(view.q('[aria-pressed="true"].spec').textContent).toContain('Mage');
+    expect(view.q('[aria-pressed="true"].spec').textContent).toContain('Arcanum');
     expect(view.q('[data-testid="opened-hint"]').textContent).toContain('Mystic, level 62');
     expect(view.q('[data-testid="block-text"]').textContent.split('\n')[0]).toBe(presetBrackets(data, 'MYSTIC_MAGE').find((b) => b.key === '60-69').priorityLine);
     expect(loadUi().statPriority).toEqual({ spec: null, range: null });

@@ -44,7 +44,7 @@
     {/if}
     {#if variants.length}
       <p class="note">
-        Mixes {variants.map((v) => v.specName.split(' · ').pop()).join(' and ')} builds, which want different stats. Pick a form above
+        Mixes {variants.map((v) => v.specName.replace(/^Wildshape /, '')).join(' and ')} builds, which want different stats. Pick a form above
         where it has enough players.
       </p>
     {/if}

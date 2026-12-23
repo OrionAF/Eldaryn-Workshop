@@ -209,7 +209,7 @@
         </p>
         <p>
           <b>Typical</b> is the median sheet total of the priority stats from every source. <b>Awakening</b> counts the path among players
-          who picked one. <b>Druid</b> is also split into Bear and Wolf by the utility sigil, since the forms want opposite stats.
+          who picked one. <b>Wildshape</b> is also split into Bear and Wolf by the utility sigil, since the forms want opposite stats.
         </p>
         <p>
           <b>Level ranges.</b> The data holds each spec's counts per level, and a bracket is their sum, so a level or range you type is

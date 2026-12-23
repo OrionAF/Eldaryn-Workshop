@@ -35,7 +35,7 @@ const PROPERTY_TEXT = {
   lingering_shock: ({ v }) => `A paralyze, stun, Fear or Silence you apply lasts ${v}% longer (not Blind or Daze).`,
   predators_feast: ({ v }) => `Lifesteal and Spell Vamp heal ${v}% more while the target is paralyzed, stunned, feared or silenced.`,
   festering_mark: ({ v }) => `Damage over time, bleed and poison ticks deal ${v}% more.`,
-  defiance: ({ v, p }) => `Below ${p.param}% HP: +${v}% Attack Speed (Warrior, Sentinel, Druid) or +${v}% Spell Damage (Mage, Necromancer).`,
+  defiance: ({ v, p }) => `Below ${p.param}% HP: +${v}% Attack Speed (Warrior, Sentinel, Wildshape) or +${v}% Spell Damage (Arcanum, Necromancer).`,
   twin_fang: ({ v }) => `A Double Hit can crit, with ${v}% of your Crit Chance.`,
   riposte: ({ v }) => `After you block or dodge, ${v}% chance that your next landed hit is a sure crit.`,
   momentum: ({ v, p }) => `Each crit in a row adds +${v}% Crit Damage to the next one, up to ${p.param} times. A hit that does not crit resets it.`,
@@ -47,10 +47,10 @@ const PROPERTY_TEXT = {
   death_pact: ({ v, cap }) => `A killed minion hits the target for ${v}% of the minion's Health, up to ${cap}% of the target's.`,
   dread_harvest: ({ v }) => `Spells and damage over time deal ${v}% more to a feared target.`,
 };
-// A gate binds its own class only: Momentum needs the Druid spec on a Mystic and nothing on the others.
+// A gate binds its own class only: Momentum needs the Wildshape spec on a Mystic and nothing on the others.
 const GATE_TEXT = {
-  MYSTIC_MAGE: ['MYSTIC', 'the Mage spec'],
-  MYSTIC_DRUID: ['MYSTIC', 'the Druid spec'],
+  MYSTIC_MAGE: ['MYSTIC', 'the Arcanum spec'],
+  MYSTIC_DRUID: ['MYSTIC', 'the Wildshape spec'],
   URSINE: ['MYSTIC', 'the bear form'],
   LUPINE: ['MYSTIC', 'the wolf form'],
   NECROMANCER_DEATHLORD: ['NECROMANCER', 'the Deathlord spec'],

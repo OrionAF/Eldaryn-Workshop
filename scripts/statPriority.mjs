@@ -36,13 +36,13 @@ const BRACKETS = [[15, 29], [30, 39], [40, 49], [50, 59], [60, 69], [70, 79], [8
 const CLASSES = {
   WARRIOR: { name: 'Warrior', specs: { WARRIOR_DPS: 'Arms', WARRIOR_TANK: 'Protection' } },
   SENTINEL: { name: 'Sentinel', specs: { SENTINEL_MARKSMANSHIP: 'Marksmanship', SENTINEL_DISRUPTION: 'Disruption' } },
-  MYSTIC: { name: 'Mystic', specs: { MYSTIC_MAGE: 'Mage', MYSTIC_DRUID: 'Druid · All forms' } },
+  MYSTIC: { name: 'Mystic', specs: { MYSTIC_MAGE: 'Arcanum', MYSTIC_DRUID: 'Wildshape · All forms' } },
   NECROMANCER: { name: 'Necromancer', specs: { NECROMANCER_DEATHLORD: 'Deathlord', NECROMANCER_DOOMWEAVER: 'Doomweaver' } },
 };
-// Druid plays as Bear or Wolf, picked by the utility sigil (sigils.md); shown beside the whole spec.
+// Wildshape plays as Bear or Wolf, picked by the utility sigil (sigils.md); shown beside the whole spec.
 const VARIANTS = [
-  { key: 'MYSTIC_DRUID_BEAR', spec: 'MYSTIC_DRUID', name: 'Druid · Bear', match: (p) => /URSINE/.test(p.utilitySigil?.species ?? '') },
-  { key: 'MYSTIC_DRUID_WOLF', spec: 'MYSTIC_DRUID', name: 'Druid · Wolf', match: (p) => /LUPINE/.test(p.utilitySigil?.species ?? '') },
+  { key: 'MYSTIC_DRUID_BEAR', spec: 'MYSTIC_DRUID', name: 'Wildshape Bear', match: (p) => /URSINE/.test(p.utilitySigil?.species ?? '') },
+  { key: 'MYSTIC_DRUID_WOLF', spec: 'MYSTIC_DRUID', name: 'Wildshape Wolf', match: (p) => /LUPINE/.test(p.utilitySigil?.species ?? '') },
 ];
 
 // Every stat comes from the game's stat catalogue (src/data/game/stats.json, from
