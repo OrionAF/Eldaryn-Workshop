@@ -4,7 +4,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createBuildSpace, BLOCKS } from './space.js';
 import { optimize } from './search.js';
 import { dpsVsDummy } from '../engine/metrics.js';
-import { dominanceContextOf, damageOnly, paretoFilter, isDefensiveSpell, fighterHasThorns } from './dominance.js';
+import { dominanceContextOf, damageOnly, paretoFilter, isDefensiveSpell, fighterHasThorns, engineView } from './dominance.js';
 import { resolveTarget } from './objectives.js';
 import { fixtureCharacter } from '../build/fixtures.js';
 import { normaliseCharacter } from '../model/index.js';
@@ -156,6 +156,34 @@ describe('thorns', () => {
     expect(fighterHasThorns(thornsFighter)).toBe(true);
     expect(dominanceContextOf({ kind: 'celestial', partner: { fighter: thornsFighter } }, 'pve').otherThorns).toBe('ally');
     expect(dominanceContextOf({ kind: 'pvp', opponents: [{ fighter: thornsFighter }] }, 'pvp').otherThorns).toBe('enemy');
+  });
+});
+
+describe('the equipped list in the view (simulation.md §Build space, Dominance)', () => {
+  const speciesIn = (list) => (list ?? []).map((e) => (typeof e === 'string' ? e : e.species));
+  const tank = (sigilSpecies) => {
+    const base = warrior({}, {}, 'WARRIOR_TANK');
+    const owned = { ...base.sigils.owned, BULWARK_OF_THORNS: { level: 1 }, HEMORRHAGE: { level: 1 } };
+    return createBuildSpace(warrior({ sigils: { ...base.sigils, owned } }, { sigilSpecies }, 'WARRIOR_TANK'), 'p1');
+  };
+
+  it('keeps a stack sigil and drops a sigil the fight never looks up there, in PVE and in a duel', () => {
+    const space = tank(['HEMORRHAGE', 'BULWARK_OF_THORNS']);
+    expect([...space.start.sigilSpecies].sort()).toEqual(['BULWARK_OF_THORNS', 'HEMORRHAGE']);
+    const f = space.fighterOf(space.start);
+    expect(speciesIn(engineView(f, 'pve').rest.stack.equipped)).toEqual(['BULWARK_OF_THORNS']);
+    expect(speciesIn(engineView(f, 'pvp').rest.equipped)).toEqual(['BULWARK_OF_THORNS']);
+    // the thorns fact still reads the whole list
+    expect(engineView(f, 'pve').thorns).toBe(true);
+  });
+
+  it('a sigil with a spell still differs through its spell; the list alone no longer tells two builds apart', () => {
+    const one = tank(['HEMORRHAGE']);
+    const none = tank([]);
+    const a = engineView(one.fighterOf(one.start), 'pve');
+    const b = engineView(none.fighterOf(none.start), 'pve');
+    expect(a.rest.stack.equipped).toEqual(b.rest.stack.equipped);
+    expect(a.rest.spells.length).toBe(b.rest.spells.length + 1);
   });
 });
 
