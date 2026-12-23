@@ -73,7 +73,7 @@
     if (def.granted) return 'Granted free at level 25; stays level 1 and survives Altar evolution.';
     if (def.rarity === 'Ancient') return 'Unlocked from the Transcendence board; unique, stays level 1.';
     if (!isSigilSpeciesActiveForSpec(def.species, character.class, spec)) {
-      return spec === 'MYSTIC_DRUID' ? 'Not usable as a Druid.' : 'Druid only.';
+      return spec === 'MYSTIC_DRUID' ? 'Not usable with Wildshape.' : 'Wildshape only.';
     }
     if (def.rarity === 'Legendary' && tier < 2) return 'Forges from Altar Tier 2.';
     return '';

@@ -59,7 +59,7 @@ it('the editor edits spec and sigils and keeps the store normalised', () => {
   const chip = (label) => view.qa('.chip').find((b) => b.textContent.trim() === label);
   click(chip('Berserk Aura'));
   expect(opp()[0].sigils).toEqual([{ species: 'BERSERK_STANCE', level: 1 }]);
-  click(chip('Mystic · Mage'));
+  click(chip('Mystic · Arcanum'));
   expect(opp()[0]).toMatchObject({ class: 'MYSTIC', spec: 'MYSTIC_MAGE', sigils: [] });
 });
 
@@ -154,7 +154,7 @@ describe('order, filter and remembered selection', () => {
     f.dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();
     expect(names()).toEqual(['Zed']);
-    f.value = 'mage';
+    f.value = 'arcanum';
     f.dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();
     expect(names()).toEqual(['Zed']);

@@ -35,7 +35,7 @@ describe('game/classes', () => {
     expect(CLASSES).toHaveLength(4);
     expect(SPECS).toHaveLength(8);
     for (const c of CLASSES) expect(specsForClass(c)).toHaveLength(2);
-    expect(specsForClass('MYSTIC').map((s) => s.name)).toEqual(['Mage', 'Druid']);
+    expect(specsForClass('MYSTIC').map((s) => s.name)).toEqual(['Arcanum', 'Wildshape']);
   });
   it('available() gating', () => {
     expect(available('DOUBLE_HIT', 'WARRIOR')).toBe(true);

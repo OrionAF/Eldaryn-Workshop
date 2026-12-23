@@ -11,14 +11,15 @@ export function classLabel(cls) {
 }
 export const MAX_PLAYER_LEVEL = 100; // classes.md §3, L670527
 
-// classes.md §1 (spec -> class mapping, L2039513-2040151)
+// classes.md §1 (spec -> class mapping, L2039513-2040151). The Mystic specs carry the game's display names: it writes
+// "Arcanum (Mage)" and "Wildshape (Druid)".
 export const SPECS = [
   { key: 'WARRIOR_TANK', class: 'WARRIOR', name: 'Protection', role: 'TANK' },
   { key: 'WARRIOR_DPS', class: 'WARRIOR', name: 'Arms', role: 'DAMAGE' },
   { key: 'SENTINEL_MARKSMANSHIP', class: 'SENTINEL', name: 'Marksmanship', role: 'DAMAGE' },
   { key: 'SENTINEL_DISRUPTION', class: 'SENTINEL', name: 'Disruption', role: 'CONTROL' },
-  { key: 'MYSTIC_MAGE', class: 'MYSTIC', name: 'Mage', role: 'ARCANE' },
-  { key: 'MYSTIC_DRUID', class: 'MYSTIC', name: 'Druid', role: 'WILD' },
+  { key: 'MYSTIC_MAGE', class: 'MYSTIC', name: 'Arcanum', role: 'ARCANE' },
+  { key: 'MYSTIC_DRUID', class: 'MYSTIC', name: 'Wildshape', role: 'WILD' },
   { key: 'NECROMANCER_DEATHLORD', class: 'NECROMANCER', name: 'Deathlord', role: 'SUMMONER' },
   { key: 'NECROMANCER_DOOMWEAVER', class: 'NECROMANCER', name: 'Doomweaver', role: 'CURSE' },
 ];
