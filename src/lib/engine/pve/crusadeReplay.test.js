@@ -44,6 +44,9 @@ describe('reading a Crusade response', () => {
     expect(crusadeRows(r).length).toBe(r.bossResults.reduce((n, b) => n + b.ticks.length, 0));
     expect(crusadeRows(r).at(-1).bossIndex).toBe(r.bossResults.length - 1);
     expect(crusadeSeats(r)).toEqual([0]);
+    // a party's result has no playerMaxHps: the seats come from the first row's HP tuple
+    expect(crusadeSeats({ bossResults: [{ ticks: [{ playerHpsAfter: [5, 9, 0] }] }] })).toEqual([0, 1]);
+    expect(crusadeSeats({ bossResults: [] })).toEqual([]);
     expect(crusadeDifficultyOf(r)).toBe('NORMAL');
     expect(crusadeDifficultyOf(crusadeResultOf(responseOf([warrior({ totalAttack: 200_000, totalHp: 4e8 })], { difficulty: 'HARD' })))).toBe('HARD');
     expect(crusadeDifficultyOf({ bossResults: [{ ticks: [{ bossHpAfter: 12345 }] }] })).toBeNull();

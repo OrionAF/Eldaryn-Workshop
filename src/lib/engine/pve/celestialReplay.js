@@ -208,7 +208,7 @@ export function compareCelestialLogs(logRows, engineRows, { maxMismatches = 40, 
 // ---------------------------------------------------------------------------------------------
 
 /** A stand-in for a member whose build is unknown: it cannot die and does nothing that is compared. */
-const standIn = (level) => ({
+export const standIn = (level) => ({
   stats: {
     totalHp: 1e15, totalAttack: 1, totalAttackSpeed: 0.1, totalDoubleHit: 0, totalCritChance: 0, totalCritDamage: 1.5,
     totalLifesteal: 0, totalHpRegen: 0, totalDamageReduction: 0, totalBlockChance: 50, totalMissChance: 0,

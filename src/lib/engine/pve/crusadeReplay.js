@@ -4,6 +4,7 @@
 // solo Crusade (`POST /crusade/solo`); its rules are the client's own, ported in crusade.js
 // (Game/combat-pve.md §15-§16). Pure; no rng of its own (a roll the log does not show resolves to "no").
 import { simulateCrusade, crusadeBossEntity } from './crusade.js';
+import { standIn } from './celestialReplay.js';
 import { CRUSADE_DIFFICULTIES, CRUSADE_HELL_BOSSES } from '../../game/pveContent.js';
 
 const NO = 0.999999;
@@ -17,8 +18,12 @@ export const crusadeResultOf = (x) => {
 /** Every logged row of the run, boss by boss, each stamped with its `bossIndex`. */
 export const crusadeRows = (result) => result.bossResults.flatMap((b, k) => (b.ticks ?? []).map((t) => ({ ...t, bossIndex: b.bossIndex ?? k })));
 
-/** The living members' seats: a slot the client pads has max HP 0. */
-export const crusadeSeats = (result) => (result.playerMaxHps ?? []).map((hp, i) => (hp > 0 ? i : -1)).filter((i) => i >= 0);
+/**
+ * The members' seats: a slot the client pads has max HP 0. A party's result (`GET /crusade/<id>`) has no
+ * `playerMaxHps` (server logs 2026-11-24): there the seats are read from the first row's HP tuple.
+ */
+export const crusadeSeats = (result) => (result.playerMaxHps ?? result.bossResults?.find((b) => b.ticks?.length)?.ticks[0].playerHpsAfter ?? [])
+  .map((hp, i) => (hp > 0 ? i : -1)).filter((i) => i >= 0);
 
 /** Rows whose `damage` came off the boss (a heal row's `damage` is the heal). */
 const BOSS_DAMAGE = new Set(['player_attack', 'player_crit', 'minion_hit', 'minion_crit', 'minion_thorns', 'thorns_reflect', 'spell_damage', 'spell_dot_tick', 'spell_debuff_tick']);
@@ -56,9 +61,10 @@ export function crusadeDifficultyOf(result, { playerCount = 1, mythicPlus = 0 } 
  * A lane rng that answers each draw from the log's rows at the engine's current tick, plus the `onTick`
  * that tells it the tick. Lanes are crusade.js's: `p<i>` (crit, double, blind, paralyze, daze),
  * `p<i>:minion` (its crit; `reap`), `boss` (avoid, minion-block, bash). The root stream (the spell pass and
- * the DoT tick) answers "crit" on a tick where the log has a spell crit.
+ * the DoT tick) answers "crit" on a tick where the log has a spell crit (`seat`: only that seat's spell
+ * crits and the DoT's, for a one-seat check).
  */
-export function crusadeLogRng(result) {
+export function crusadeLogRng(result, { seat = null } = {}) {
   const at = new Map();
   for (const t of crusadeRows(result)) {
     const l = at.get(t.timestamp);
@@ -88,7 +94,7 @@ export function crusadeLogRng(result) {
     bash: when((t) => t.type === 'boss_paralyzed' && t.stunSource === 'SHIELD_BASH'),
   })[name]);
   const lanes = new Map();
-  const rng = withLanes(when((t) => t.isCrit === true && /^spell_/.test(t.type)), (name) => {
+  const rng = withLanes(when((t) => t.isCrit === true && /^spell_/.test(t.type) && (seat == null || t.playerIndex === seat || t.playerIndex === -1)), (name) => {
     let l = lanes.get(name);
     if (l) return l;
     const m = /^p(\d+)(:minion)?$/.exec(name);
@@ -191,6 +197,155 @@ export function crusadeReplay(response, o) {
         if (used[x]) return;
         out.events.extra += 1;
         miss({ boss: b, timestamp: ts, kind: 'extra', type: e.type, playerIndex: e.playerIndex });
+      });
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// One member's rows of a party run (the Verify tab): the rest of the party is not known
+// ---------------------------------------------------------------------------------------------
+
+/** Rows a seat's own turn writes (spell pass, regen, swing, minion): their boss HP is the HP at that point of the tick. */
+const SEAT_TURN = new Set(['player_attack', 'player_crit', 'player_regen', 'minion_hit', 'minion_crit', 'boss_blinded', 'boss_silenced', 'boss_feared', 'boss_staggered', 'boss_dazed']);
+const isSeatTurn = (t) => SEAT_TURN.has(t.type) || (/^spell_/.test(t.type) && t.playerIndex >= 0)
+  || (t.type === 'boss_paralyzed' && t.stunSource !== 'SHIELD_BASH');
+/** The boss's swing as a row shows it: a hit (or its avoid, or the minion taking it) or a swing lost to a status. */
+const BOSS_HIT = new Set(['boss_attack', 'player_death', 'player_block', 'player_miss', 'minion_damaged']);
+const BOSS_LOST = new Set(['boss_paralyze', 'boss_fear', 'boss_blind']);
+/** Rows about a seat that the boss's statuses decide, and every member sets those: not compared. */
+const NOT_OWN = new Set(['boss_paralyzed', 'boss_blinded', 'boss_dazed', 'boss_silenced', 'boss_feared', 'boss_staggered', 'boss_paralyze', 'boss_fear', 'boss_blind']);
+
+/**
+ * @typedef {Object} CrusadeMemberReport
+ * @property {{logged: number, matched: number, missing: number, extra: number}} events  the member's rows
+ * @property {{checked: number, failed: number}} damage
+ * @property {{checked: number, failed: number}} hp  the member's HP after each of its rows
+ * @property {{checked: number, failed: number}} minionHp  its minion's HP after each of its rows
+ * @property {boolean} sharedDots  another member casts DoTs too: this member's DoT rows are left out
+ * @property {Array<Object>} mismatches  the first `maxMismatches`
+ */
+
+/**
+ * Check one member's rows of a logged party Hell Crusade: the engine runs that member's build beside
+ * stand-ins, with the rolls the log shows, and takes what the others decide from the log: the boss's HP
+ * before the member's turn and after each tick, whom the boss swings at and when, a swing it loses to a
+ * status, the others' deaths and each boss's opening summon window. Compared: that the member's rows come
+ * at the same ticks, their damage, the member's HP and its minion's HP.
+ * Rules: Game/combat-pve.md §24. Checked on one server log so far (simulation.md, Replay checks).
+ * @param {Object} response  the response or its `result`
+ * @param {{fighter: Object, index: number, difficulty: 'NORMAL'|'HARD'|'MYTHIC', mythicPlus?: number, maxMismatches?: number}} o
+ * @returns {CrusadeMemberReport}
+ */
+export function crusadeMemberCheck(response, o) {
+  const res = crusadeResultOf(response);
+  const me = o.index;
+  const size = Math.max(me + 1, crusadeSeats(res).length);
+  const all = crusadeRows(res);
+  // per boss: a boss's last tick and the next boss's opening rows share a timestamp
+  const byBoss = res.bossResults.map((b) => {
+    const m = new Map();
+    for (const t of b.ticks ?? []) {
+      const l = m.get(t.timestamp);
+      if (l) l.push(t); else m.set(t.timestamp, [t]);
+    }
+    return m;
+  });
+  let cur = 0;
+  const rowsOf = (ts) => byBoss[cur]?.get(ts);
+  // each boss's opening window: its summon rows name the moment the window ends
+  const windows = res.bossResults.map((b) => {
+    const first = b.ticks?.[0]?.timestamp;
+    return Math.max(0, ...(b.ticks ?? []).filter((t) => t.type === 'minion_summoned' && t.timestamp === first && typeof t.summonReadyMs === 'number').map((t) => t.summonReadyMs - first));
+  });
+  const { rng, onTick } = crusadeLogRng(res, { seat: me });
+  const party = Array.from({ length: size }, (_, i) => (i === me ? o.fighter : standIn(o.fighter.level)));
+  const sim = simulateCrusade({
+    party, difficulty: o.difficulty, mythicPlus: o.mythicPlus ?? 0, rng, onTick, log: true,
+    stackSigils: party.map((_, i) => i === me),
+    hooks: {
+      openingWindowMs: (b, own) => {
+        cur = b;
+        return res.bossResults[b]?.ticks?.length ? windows[b] : own;
+      },
+      beforeSeat: (ts, i, boss) => {
+        if (i !== me) return;
+        const before = (rowsOf(ts) ?? []).filter((t) => t.playerIndex >= 0 && t.playerIndex < me && isSeatTurn(t)).at(-1);
+        if (before && typeof before.bossHpAfter === 'number' && before.bossHpAfter < boss.hp) boss.hp = before.bossHpAfter;
+      },
+      bossSwing: (ts) => {
+        const rows = rowsOf(ts) ?? [];
+        const lost = rows.find((t) => BOSS_LOST.has(t.type));
+        if (lost) return { target: lost.playerIndex, status: lost.type };
+        const hit = rows.find((t) => BOSS_HIT.has(t.type));
+        return hit ? { target: hit.playerIndex, status: null } : null;
+      },
+      afterTick: (ts, boss, s) => {
+        const rows = rowsOf(ts);
+        if (!rows) return;
+        boss.hp = rows.at(-1).bossHpAfter;
+        for (const t of rows) {
+          if (t.type !== 'player_death' || !s.alive[t.playerIndex]) continue;
+          s.hps[t.playerIndex] = 0;
+          s.alive[t.playerIndex] = false;
+        }
+      },
+    },
+  });
+
+  // one DoT instance per type sits on the boss for the whole party: with another caster, this member's
+  // stacks and ticks are not its own
+  const sharedDots = all.some((t) => t.playerIndex !== me && t.playerIndex >= 0 && /^spell_debuff_(applied|stack)$/.test(t.type));
+  const own = (t) => t.playerIndex === me && !NOT_OWN.has(t.type) && !(sharedDots && /^spell_debuff_/.test(t.type));
+  const out = {
+    events: { logged: 0, matched: 0, missing: 0, extra: 0 }, damage: counter(), hp: counter(), minionHp: counter(), sharedDots, mismatches: [],
+  };
+  const max = o.maxMismatches ?? 40;
+  const miss = (m) => { if (out.mismatches.length < max) out.mismatches.push(m); };
+  const check = (rec, ok, m) => {
+    rec.checked += 1;
+    if (ok) return;
+    rec.failed += 1;
+    miss(m);
+  };
+  const count = Math.max(res.bossResults.length, sim.bossResults.length);
+  for (let b = 0; b < count; b++) {
+    const L = new Map();
+    const E = new Map();
+    for (const [m, rows] of [[L, res.bossResults[b]?.ticks ?? []], [E, sim.bossResults[b]?.ticks ?? []]]) for (const t of rows) {
+      if (!own(t)) continue;
+      const l = m.get(t.timestamp);
+      if (l) l.push(t); else m.set(t.timestamp, [t]);
+    }
+    for (const ts of [...new Set([...L.keys(), ...E.keys()])].sort((x, y) => x - y)) {
+      const lr = L.get(ts) ?? [];
+      const er = E.get(ts) ?? [];
+      const used = new Array(er.length).fill(false);
+      for (const t of lr) {
+        out.events.logged += 1;
+        const j = er.findIndex((e, x) => !used[x] && e.type === t.type);
+        if (j < 0) {
+          out.events.missing += 1;
+          miss({ boss: b, timestamp: ts, kind: 'missing', type: t.type });
+          continue;
+        }
+        used[j] = true;
+        out.events.matched += 1;
+        const e = er[j];
+        const at = { boss: b, timestamp: ts, type: t.type };
+        check(out.damage, t.damage === e.damage, { ...at, kind: 'damage', expected: t.damage, actual: e.damage });
+        if (Array.isArray(t.playerHpsAfter)) {
+          check(out.hp, sameNum(t.playerHpsAfter[me], e.playerHpsAfter?.[me]), { ...at, kind: 'hp', expected: t.playerHpsAfter[me], actual: e.playerHpsAfter?.[me] });
+        }
+        if (Array.isArray(t.playerMinionHps) && (res.playerMinionMaxes?.[me] ?? 1) > 0) {
+          check(out.minionHp, sameNum(t.playerMinionHps[me], e.playerMinionHps?.[me] ?? 0), { ...at, kind: 'minionHp', expected: t.playerMinionHps[me], actual: e.playerMinionHps?.[me] ?? 0 });
+        }
+      }
+      er.forEach((e, x) => {
+        if (used[x]) return;
+        out.events.extra += 1;
+        miss({ boss: b, timestamp: ts, kind: 'extra', type: e.type });
       });
     }
   }
