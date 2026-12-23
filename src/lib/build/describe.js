@@ -17,13 +17,16 @@ import { presetSpec, equipSetKey, resolvePreset, transcendencePreset } from './p
 import { boardKeyFor } from '../transcendence.js';
 import { transcendenceBoard } from '../game/transcendence.js';
 
+// a field-by-field copy: the character may be a reactive proxy, which structuredClone refuses
+const copyGlyphs = (glyphs) => Object.fromEntries(Object.entries(glyphs ?? {}).map(([id, g]) => [id, { ...g, stats: [...(g.stats ?? [])] }]));
+
 /** Capture the evaluated board, independently of later edits to the character. */
 export function describeBoard(character, presetOrId) {
   const preset = typeof presetOrId === 'string' || presetOrId == null ? resolvePreset(character, presetOrId) : presetOrId;
   const board = transcendencePreset(character, preset);
   const boardKey = boardKeyFor(character.class, presetSpec(character, preset));
   return board && transcendenceBoard(boardKey)
-    ? { boardKey, name: board.name, allocatedNodeIds: [...board.allocatedNodeIds] }
+    ? { boardKey, name: board.name, allocatedNodeIds: [...board.allocatedNodeIds], glyphs: copyGlyphs(board.glyphs) }
     : null;
 }
 

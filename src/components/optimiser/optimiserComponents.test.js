@@ -9,6 +9,7 @@ import { setup, click, type, key } from '../ui/testkit.js';
 import { viewResult, viewRun } from '../../lib/ui/optimiserView.js';
 import { runFromResult } from '../../lib/model/runs.js';
 import { SPACE_DEFAULTS } from '../../lib/search/space.js';
+import { boardGraph } from '../../lib/transcendence.js';
 import { transcendenceBoard } from '../../lib/game/transcendence.js';
 import { dpsResult, ttkResult, richResult, pvpResult, legacyRun } from '../../lib/__fixtures__/optimiser/index.js';
 
@@ -444,6 +445,31 @@ it('Show full build draws the row\'s Transcendence tree read only, with its chan
   expect(ui.q('dialog.modal.wide[open] [role="application"]')).not.toBeNull();
   expect(ui.q('dialog.modal.wide[open] [data-testid="tree-legend"]').textContent).toMatch(/Added\s*Removed/);
   expect(ui.qa('dialog.modal.wide[open] .tnode.removed')).toHaveLength(1);
+});
+
+it('Show full build draws the board\'s glyphs: awake, asleep, and the nodes they empower', () => {
+  const g = boardGraph('WARRIOR');
+  const near = g.byId.get(g.neighbors.get('soc_3,-9').find((id) => g.byId.get(id).kind === 'minor'));
+  const glyphs = {
+    'soc_3,-9': { family: 'focus', rarity: 'RARE', stats: [near.stats[0].stat] },
+    'soc_-3,-9': { family: 'nexus', rarity: 'EPIC', stats: [] },
+  };
+  const open = (board) => {
+    const result = dpsResult();
+    result.rows[0] = { ...result.rows[0], board: { boardKey: 'WARRIOR', name: 'Default', allocatedNodeIds: [near.id], ...board } };
+    const ui = mountResults(result);
+    toggle(ui, 0);
+    click([...ui.qa('button')].find((b) => b.textContent.trim() === 'Show full build'));
+    return ui.q('[data-testid="recommended-tree"]');
+  };
+  const tree = open({ glyphs });
+  expect(tree.querySelectorAll('.tnode.socket.filled')).toHaveLength(2);
+  expect(tree.querySelectorAll('.tnode.socket.sleeping')).toHaveLength(1);
+  expect(tree.querySelectorAll('.tnode .boost')).toHaveLength(1);
+  expect(tree.querySelector('[data-testid="tree-glyphs"]').textContent).toMatch(/^2 glyphs, 1 asleep in this tree\. /);
+  const old = open({});
+  expect(old.querySelectorAll('.tnode.socket.filled')).toHaveLength(0);
+  expect(old.querySelector('[data-testid="tree-glyphs"]').textContent).toBe('Glyphs were not recorded in this run');
 });
 
 it('Show full build omits the tree when the row kept none', () => {
