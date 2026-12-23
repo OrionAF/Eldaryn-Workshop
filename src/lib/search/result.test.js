@@ -89,3 +89,28 @@ describe('result shapes', () => {
     expect(f.phases.every((p) => p.state === 'not-run')).toBe(true);
   });
 });
+
+describe('collapseBoardRows', () => {
+  const row = (key, score, tier, dims, dist = 1) => ({ key, _score: score, _dist: dist, _tier: tier, changes: dims.map((dimension) => ({ dimension })) });
+  const tierOf = (r) => r._tier;
+  it('keeps the best row of each board tier and kind of change, in the input order', async () => {
+    const { collapseBoardRows } = await import('./result.js');
+    const rows = [
+      row('a', 10, 15, ['boardAllocation', 'talents']),
+      row('b', 12, 15, ['talents', 'boardAllocation']), // the same idea as a, and better
+      row('c', 11, Infinity, ['boardAllocation', 'talents']), // a looser tier: its own row
+      row('d', 9, 15, ['boardAllocation']), // no talent change: its own row
+      row('e', 3, 0, ['boardAllocation', 'talents']),
+      row('f', 20, null, ['talents']), // leaves the board alone: never collapsed
+      row('g', 19, null, ['talents']),
+    ];
+    const out = collapseBoardRows(rows, tierOf);
+    expect(out.rows.map((r) => r.key)).toEqual(['b', 'c', 'd', 'e', 'f', 'g']);
+    expect(out.merged).toBe(1);
+  });
+  it('of equal scores the nearer row stays, then the smaller key', async () => {
+    const { collapseBoardRows } = await import('./result.js');
+    expect(collapseBoardRows([row('z', 5, 5, ['boardAllocation'], 4), row('y', 5, 5, ['boardAllocation'], 2)], tierOf).rows.map((r) => r.key)).toEqual(['y']);
+    expect(collapseBoardRows([row('z', 5, 5, ['boardAllocation']), row('y', 5, 5, ['boardAllocation'])], tierOf).rows.map((r) => r.key)).toEqual(['y']);
+  });
+});

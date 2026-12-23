@@ -9,6 +9,7 @@ import { sigilConditionOptions, ownableSigils } from '../model/sigils.js';
 import { newOpponent, normaliseOpponent } from '../model/opponents.js';
 import { SHEET_KEY_META, sheetKeysForClass } from '../engine/pipeline/sheet.js';
 import { REQUIRED_STATS } from '../features/duel.js';
+import { GODSTONE_EFFECTS, GODSTONE_RARITIES, MYTHIC_GLYPH_RARITIES, mythicGlyphPoolForClass } from '../game/professions.js';
 import { HARNESS_SPECS } from './specs.js';
 
 /** Runs per property: as asked by default, ten times that under HARNESS_DEEP=1. */
@@ -213,10 +214,10 @@ const KINDS = new Map(SHEET_KEY_META.map((m) => [m.key, m.kind]));
 /**
  * An opponent of a random spec whose sheet is filled, then each row left blank with probability
  * `blankRate` (default 0.3). The required rows (HP, Attack, Attack Speed) stay filled unless
- * `blankRequired` is set.
+ * `blankRequired` is set. With `effects` it also has two Godstones and an Artificer's Glyph.
  * @returns {{opponent: Object, blank: string[], spec: import('./specs.js').HarnessSpec}}  `blank`: sheet keys left out
  */
-export function arbOpponent(rng, { blankRate = 0.3, spec = pick(rng, HARNESS_SPECS), blankRequired = false } = {}) {
+export function arbOpponent(rng, { blankRate = 0.3, spec = pick(rng, HARNESS_SPECS), blankRequired = false, effects = false } = {}) {
   const o = newOpponent(spec.key, 'Gen');
   const values = {};
   const blank = [];
@@ -231,6 +232,10 @@ export function arbOpponent(rng, { blankRate = 0.3, spec = pick(rng, HARNESS_SPE
   const generic = ownableSigils(spec.cls).filter((s) => s.rarity !== 'Ancient').map((s) => s.species);
   o.sigils = sample(rng, generic, int(rng, 0, 3)).map((species) => ({ species, level: int(rng, 1, 20) }));
   o.conditions = Object.fromEntries(o.sigils.map((s) => [s.species, pick(rng, sigilConditionOptions(s.species, spec.key))]));
+  if (effects) {
+    o.godstones = sample(rng, GODSTONE_EFFECTS, 2).map((e) => ({ effect: e.id, rarity: pick(rng, GODSTONE_RARITIES) }));
+    o.mythicGlyph = { property: pick(rng, mythicGlyphPoolForClass(spec.cls)).id, rarity: pick(rng, MYTHIC_GLYPH_RARITIES) };
+  }
   const opponent = normaliseOpponent(o);
   return { opponent, blank: blank.filter((k) => !(k in opponent.sheet.values)), spec };
 }

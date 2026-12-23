@@ -23,10 +23,13 @@ import { BASE_SLOTS, OBLIVION_ONLY_SLOTS } from '../game/gear.js';
 import { PET_ALTAR_XP_NEEDED_BY_TIER, petSpeciesById } from '../game/pets.js';
 import { coreAltarProgress, coreAltarXpTableVersion } from '../game/petCores.js';
 import { GLYPH_SECONDARY_POOL, mountBySpecies } from '../game/mountsGlyphs.js';
+import { TRANSCENDENCE_GLYPH_FAMILIES } from '../game/transcendence.js';
+import { GODSTONE_SLOTS, godstoneOfKey } from '../game/professions.js';
 import { SKILL_IDS } from '../game/skills.js';
 import { fortressById } from '../game/fortress.js';
 import { sigilBySpecies } from '../game/sigils.js';
 import { MAX_PRESETS } from './presets.js';
+import { forgeOfState } from './forge.js';
 
 const IMPORT_SUFFIX = ' (imported)';
 const DEFAULT_CONDITION = 'ON_COOLDOWN';
@@ -58,7 +61,7 @@ export function importedCharacterName(name, existingNames = []) {
 /** A server item (equipment slot, loot-bag `pendingItems` entry) -> raw v2 Item; normaliseItem validates it. */
 export function mapItem(raw) {
   if (!isObj(raw)) return null;
-  const item = {
+  return {
     rarity: str(raw.rarity),
     itemType: str(raw.itemType),
     itemLevel: num(raw.itemLevel),
@@ -66,14 +69,41 @@ export function mapItem(raw) {
     primaryStats: { attack: num(raw.primaryStats?.attack) ?? 0, hp: num(raw.primaryStats?.hp) ?? 0 },
     secondaryStats: arr(raw.secondaryStats).filter(isObj).map((s) => ({ type: s.type, value: s.value })),
     conduit: isObj(raw.conduit) ? { type: raw.conduit.type, value: raw.conduit.value } : null,
+    ...(isObj(raw.forge) ? { forge: forgeOfState(raw.forge) } : {}),
   };
-  return item;
 }
 
-function mapEquip(items, sockets, slots) {
+/**
+ * slotGodstoneKey (3.0.3 L1253035): the slot's own Godstone first, then one baked into the item (3.0.2 and before).
+ * `blocks` is this set's part of the profile's `forge`.
+ */
+function mapGodstones(items, blocks) {
+  const out = {};
+  for (const slot of GODSTONE_SLOTS) {
+    const key = [blocks?.[slot]?.godstone, items?.[slot]?.forge?.godstone].find((k) => str(k));
+    const godstone = godstoneOfKey(key);
+    if (godstone) out[slot] = godstone;
+  }
+  return out;
+}
+
+/** The permanent Forge pieces of a set's slots; a permanent socket, even an empty one, is used instead of the item's (forge.md §2). */
+function mapSlotForge(outItems, blocks) {
+  const out = {};
+  for (const [slot, block] of Object.entries(isObj(blocks) ? blocks : {})) {
+    if (!isObj(block)) continue;
+    out[slot] = forgeOfState(block);
+    if (isObj(block.socket) && outItems[slot]?.forge) delete outItems[slot].forge.gem;
+  }
+  return out;
+}
+
+function mapEquip(items, sockets, slots, blocks) {
   const out = { items: {}, enchantSlots: {} };
   for (const slot of slots) out.items[slot] = mapItem(items?.[slot]);
-  for (const slot of BASE_SLOTS) out.enchantSlots[slot] = str(sockets?.[slot]);
+  for (const slot of slots) out.enchantSlots[slot] = str(sockets?.[slot]);
+  out.godstones = mapGodstones(items, blocks);
+  out.forge = mapSlotForge(out.items, blocks);
   return out;
 }
 
@@ -182,6 +212,7 @@ function mapGlyph(g) {
     rarity: capWord(g.rarity),
     sealed: g.sealed === true,
     secondary: isObj(g.secondary) ? { stat: POOL_KEY_BY_ENUM.get(g.secondary.stat) ?? null, quality: g.secondary.quality } : null,
+    ...(str(g.mythicProperty) ? { property: g.mythicProperty } : {}),
   };
 }
 
@@ -380,14 +411,30 @@ function mapPresets(profile, sheet, report) {
   return { presets, activePresetId: activeId ?? null, liveId };
 }
 
+/**
+ * A board's socketed glyphs: the game keeps `{ socketId: { key, stats } }` with `key` a stash key
+ * '<defId>:<RARITY>' (transcendence.md §8); v2 keeps `{ family, rarity, stats }`. Normalise validates the rest.
+ */
+function mapBoardGlyphs(raw) {
+  const out = {};
+  for (const [socketId, g] of Object.entries(isObj(raw) ? raw : {})) {
+    if (!isObj(g) || typeof g.key !== 'string') continue;
+    const [defId, rarity] = g.key.split(':');
+    const family = TRANSCENDENCE_GLYPH_FAMILIES.find((f) => f.defId === defId)?.family;
+    if (family) out[socketId] = { family, rarity, stats: arr(g.stats).filter((x) => typeof x === 'string') };
+  }
+  return out;
+}
+
 function mapTranscendence(profile) {
   let presets = arr(profile.transcendencePresets)
     .filter((p) => isObj(p) && str(p.id))
-    .map((p) => ({ id: p.id, name: p.name, allocatedNodeIds: arr(p.allocatedNodeIds).filter((x) => typeof x === 'string') }));
+    .map((p) => ({ id: p.id, name: p.name, allocatedNodeIds: arr(p.allocatedNodeIds).filter((x) => typeof x === 'string'), glyphs: mapBoardGlyphs(p.glyphs) }));
   if (presets.length === 0 && Array.isArray(profile.transcendence?.allocatedNodeIds)) {
     presets = [{ id: 'default', name: 'Default', allocatedNodeIds: profile.transcendence.allocatedNodeIds.filter((x) => typeof x === 'string') }];
   }
-  return { presets, activePresetId: str(profile.activeTranscendencePresetId) };
+  // `mythicIchorEarned` is the capacity every board can spend (transcendence.md §1); a Rankings profile has none
+  return { presets, activePresetId: str(profile.activeTranscendencePresetId), ichorEarned: profile.mythicIchorEarned };
 }
 
 // --- skills, fortress ---
@@ -438,10 +485,10 @@ export function gameProfileToCharacter(profile, { now = new Date().toISOString()
     class: String(player.class).toUpperCase(),
     level: player.level,
     equipment: {
-      set1: mapEquip(profile.equipment, profile.enchantSlots, baseSlots),
+      set1: mapEquip(profile.equipment, profile.enchantSlots, baseSlots, profile.forge?.base1),
       // baseSlotsForSet (2.9.8 L1211537): Set 2 sockets fall back to Set 1's while enchantSlots2 is null
-      set2: mapEquip(profile.equipment2, profile.enchantSlots2 ?? profile.enchantSlots, baseSlots),
-      oblivion: mapEquip(hero?.equipment, hero?.enchantSlots, allSlots),
+      set2: mapEquip(profile.equipment2, profile.enchantSlots2 ?? profile.enchantSlots, baseSlots, profile.forge?.base2),
+      oblivion: mapEquip(hero?.equipment, hero?.enchantSlots, allSlots, profile.forge?.rift),
     },
     enchantStones: arr(profile.enchantStones).map(mapStone).filter(Boolean),
     oblivionEnchantStones: arr(hero?.enchantStones).map(mapStone).filter(Boolean),

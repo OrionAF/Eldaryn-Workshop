@@ -1,8 +1,8 @@
-// oblivionSetup.svelte.js - the Oblivion Floors scan setup (from, to, win chance, effort, output cut), kept per
+// oblivionSetup.svelte.js - the Oblivion Floors scan setup (from, to, win chance, effort), kept per
 // character for the session so leaving the page and coming back finds it as it was. View state: never persisted.
 const kept = $state({});
 
-/** @returns {{from: number, to: number, threshold: number, effort: string, applyOutputCut: boolean}|null} */
+/** @returns {{from: number, to: number, threshold: number, effort: string}|null} */
 export function getOblivionSetup(characterId) {
   return kept[characterId] ?? null;
 }

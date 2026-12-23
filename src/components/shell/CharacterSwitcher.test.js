@@ -130,3 +130,20 @@ it('two character deletes: Undo on the first toast does not bring back the secon
   target.remove();
   resetNotifications();
 });
+
+it('shows the Oblivion Level in the Oblivion realm and the base level otherwise', () => {
+  localStorage.clear();
+  rosterStore.addCharacter('Rift', 'MYSTIC');
+  rosterStore.setOblivionUnlocked(true);
+  rosterStore.setOblivionLevel(2);
+  const target = document.createElement('div');
+  document.body.appendChild(target);
+  const app = mount(CharacterSwitcher, { target });
+  flushSync();
+  expect(target.querySelector('button.current').textContent).toContain('· Lv 100');
+  rosterStore.setActiveRealm('oblivion');
+  flushSync();
+  expect(target.querySelector('button.current').textContent).toContain('Oblivion Lv 2');
+  unmount(app);
+  target.remove();
+});

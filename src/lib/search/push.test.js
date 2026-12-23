@@ -251,10 +251,10 @@ describe('ladders', () => {
     expect(d.rungs[5].short).toBe('step 6');
     expect(d.label).toMatch(/^Hard dungeon \S/);
     expect(ladderOf({ kind: 'raid', id: 'raid_1', step: 1 }).rungs).toHaveLength(8);
-    const o = ladderOf({ kind: 'oblivion', floor: 12, applyOutputCut: true });
+    const o = ladderOf({ kind: 'oblivion', floor: 12 });
     expect(o.rungs).toHaveLength(60);
     expect(o.start).toBe(11);
-    expect(o.rungs[0].spec).toEqual({ kind: 'oblivion', floor: 1, applyOutputCut: true });
+    expect(o.rungs[0].spec).toEqual({ kind: 'oblivion', floor: 1 });
     const c = ladderOf({ kind: 'chapter', chapter: 3, level: 7 });
     expect(c.rungs).toHaveLength(110);
     expect(c.rungs[c.start]).toMatchObject({ short: 'level 3-7', spec: { kind: 'chapter', chapter: 3, level: 7 } });

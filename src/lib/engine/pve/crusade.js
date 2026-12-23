@@ -27,11 +27,19 @@ import {
 import { rollStanceDaze, rollShieldBash, tickDazedMs, SHIELD_BASH_STUN_SOURCE } from '../core/stances.js';
 import {
   advanceMinionRespawn, openingSummonWindowMs, openingSwingTimerStart, minionSummonMeta, soulLinkHeal, killMinion,
-  isMinionAlive, createMinion, summonMinion, carryMinionIntoNewFight, minionSwing, mitigateMinionHit,
+  isMinionAlive, createMinion, summonMinion, carryMinionIntoNewFight, minionSwing, minionSwingDamage, minionSwingFlag, rollMinionSwingAvoidance,
   healMinionLifesteal, damageMinion, minionDeathMeta, expireMinionDeathWard, minionDeathWardLeft, rollMinionReap,
   REAP_STUN_SOURCE,
 } from '../core/minions.js';
-import { routeSpellHealToMinion, REGEN_INTERVAL_MS, REGEN_PULSES_PER_SEC } from './tick.js';
+import {
+  createGodstoneRuntime, godstoneBarrierSurge, godstoneGuardId, godstoneSecondWind, godstoneSpellsFor, hasGodstoneGuard,
+  rollGodstoneMitigate, rollGodstoneReflect, rollGodstoneStrikes,
+} from '../core/godstones.js';
+import {
+  attachMythicGlyphToMinion, combineMythicDebuffMods, createMythicRuntime, foldMythicIntoAttacker, mythicAttack, mythicCcMs, mythicDefiance, mythicPartyDebuffTickMod,
+  mythicSpellMods, mythicTargetState, rollMythicRiposte, rollMythicSpikedFury,
+} from '../core/mythicGlyph.js';
+import { shatterDamage, deathPactDamage, routeSpellHealToMinion, REGEN_INTERVAL_MS, REGEN_PULSES_PER_SEC } from './tick.js';
 import { preparePveFighter } from './fight.js';
 import { lane } from '../rng.js';
 import { EngineInputError } from '../validate.js';
@@ -269,6 +277,15 @@ export function resolvePartyStacks(members, { stackPlayerIndex = 0, stackSigils 
  * @property {Array<Object|null>} minions
  */
 
+const SHOCK = 'lingering_shock';
+const shocked = (ms, was) => (ms !== was ? { mythicGlyph: SHOCK } : null);
+const glyphTag = (id) => (id === undefined ? null : { mythicGlyph: id });
+const procTags = (ev) => (ev.godstone === undefined && ev.mythicGlyph === undefined ? null : {
+  ...(ev.godstone !== undefined ? { godstone: ev.godstone } : {}),
+  ...(ev.godstoneValue !== undefined ? { godstoneValue: ev.godstoneValue } : {}),
+  ...(ev.mythicGlyph !== undefined ? { mythicGlyph: ev.mythicGlyph } : {}),
+});
+
 // port of simulateBossFight L2231333-2237566 (per-tick order: combat-pve.md §24.2)
 /**
  * @param {number} bossIndex
@@ -307,6 +324,13 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
   const hps = s.hps;
   const alive = s.alive;
   const E = lane(rng, 'boss');
+  // 3.0.2 (L2402087-2402109): each seat's Godstone and mythic glyph runtimes, new for every boss
+  const seatRng = (i) => lane(rng, `p${i}`);
+  const gods = s.entities.map((e, i) => createGodstoneRuntime(e, seatRng(i)));
+  const myths = s.entities.map((e, i) => createMythicRuntime(e, seatRng(i)));
+  const mythOn = myths.some((m) => m !== null);
+  // the view of each seat's last turn: its thorns crit with those stats
+  const lastView = s.entities.slice();
 
   const emit = (ev) => { if (log) ticks.push({ ...ev, bossHpAfter: boss.hp, playerHpsAfter: hps.slice() }); };
 
@@ -341,6 +365,15 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
   const end = (success) => {
     finishMinionTick();
     return { bossIndex, success, totalDuration: elapsed - start, playersDiedIndices: died, ticks };
+  };
+  // a seat's glyph burst on the boss (3.0.2 mythicBlast L2402120); true when it killed it
+  const burst = (slot, raw, id) => {
+    if (!(raw > 0) || !(boss.hp > 0)) return false;
+    const before = boss.hp;
+    boss.hp = Math.max(0, boss.hp - raw);
+    if (minionsOn) dealt[slot] += before - boss.hp;
+    emit({ timestamp: elapsed, type: 'spell_damage', damage: raw, playerIndex: slot, mythicGlyph: id });
+    return boss.hp <= 0;
   };
   const bossDied = (extra) => {
     if (log) ticks.push({ timestamp: elapsed, type: 'boss_death', damage: 0, playerIndex: -1, bossHpAfter: 0, playerHpsAfter: hps.slice(), ...extra });
@@ -421,6 +454,8 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
     // step 1b (L2232291-2232309): every seat's daze timer runs down
     for (let i = 0; i < n; i++) if (dazed[i] > 0) dazed[i] = tickDazedMs(dazed[i], dtMs);
     // step 2 (L2232310-2232382): respawns, every seat; a risen minion's unspent death ward leaves the shield
+    // 3.0.2: the boss's control states as the tick starts, read by every seat's glyph
+    const mythState = mythOn ? mythicTargetState(boss.paralyzedMs ?? 0, boss.fearedMs ?? 0, boss.silencedMs ?? 0) : null;
     if (minionsOn) {
       for (let i = 0; i < n; i++) {
         const m = s.minions[i];
@@ -438,6 +473,9 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
       const maxHp = s.maxHps[i];
       swingT[i] += dtMs;
       regenT[i] += dtMs;
+      const god = gods[i];
+      const myth = myths[i];
+      const defiance = myth !== null ? mythicDefiance(myth, hps[i], maxHp) : null;
       const st = liveStack(i);
       const stackHpPct = st ? st.selfModifiers().hpPercent : 0;
       let view = base;
@@ -449,10 +487,12 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
       if (spells) {
         spellInput.maxHp = maxHp;
         spellInput.timestamp = elapsed;
-        spellInput.attack = base.attack;
+        spellInput.attack = myth !== null ? mythicAttack(myth, mythState, base.attack) : base.attack;
         spellInput.hp = hps[i];
         spellInput.enemyHp = boss.hp;
-        spellInput.spellDamage = base.spellDamage;
+        spellInput.spellDamage = base.spellDamage + (defiance?.spellDamage ?? 0);
+        spellInput.godstones = godstoneSpellsFor(base, god);
+        spellInput.mythicMods = myth !== null ? mythicSpellMods(myth, mythState) : undefined;
         spellInput.targetSpellResist = boss.spellResist;
         spellInput.spellCritChance = base.spellCritChance;
         spellInput.critDamage = base.critDamage;
@@ -480,16 +520,19 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
           if (minionsOn) dealt[i] += before - boss.hp;
         }
         if (res.targetParalyzeMs && boss.hp > 0) {
-          boss.paralyzedMs = Math.max(boss.paralyzedMs ?? 0, res.targetParalyzeMs);
-          emit({ timestamp: elapsed, type: 'boss_paralyzed', damage: 0, playerIndex: i, paralyzeMs: res.targetParalyzeMs });
+          const ms = mythicCcMs(myth, res.targetParalyzeMs);
+          boss.paralyzedMs = Math.max(boss.paralyzedMs ?? 0, ms);
+          emit({ timestamp: elapsed, type: 'boss_paralyzed', damage: 0, playerIndex: i, paralyzeMs: ms, ...shocked(ms, res.targetParalyzeMs) });
         }
         if (res.targetSilenceMs && boss.hp > 0) {
-          boss.silencedMs = Math.max(boss.silencedMs ?? 0, res.targetSilenceMs);
-          emit({ timestamp: elapsed, type: 'boss_silenced', damage: 0, playerIndex: i });
+          const ms = mythicCcMs(myth, res.targetSilenceMs);
+          boss.silencedMs = Math.max(boss.silencedMs ?? 0, ms);
+          emit({ timestamp: elapsed, type: 'boss_silenced', damage: 0, playerIndex: i, ...shocked(ms, res.targetSilenceMs) });
         }
         if (res.targetFearMs && boss.hp > 0) {
-          boss.fearedMs = Math.max(boss.fearedMs ?? 0, res.targetFearMs);
-          emit({ timestamp: elapsed, type: 'boss_feared', damage: 0, playerIndex: i, fearMs: res.targetFearMs });
+          const ms = mythicCcMs(myth, res.targetFearMs);
+          boss.fearedMs = Math.max(boss.fearedMs ?? 0, ms);
+          emit({ timestamp: elapsed, type: 'boss_feared', damage: 0, playerIndex: i, fearMs: ms, ...shocked(ms, res.targetFearMs) });
         }
         if (res.targetBlinded && boss.hp > 0) {
           boss.blinded = true;
@@ -510,7 +553,7 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
           for (const ev of res.events) {
             emit({
               timestamp: ev.timestamp, type: ev.type, damage: ev.value, playerIndex: i, spell: ev.spell,
-              ...(ev.isCrit ? { isCrit: true } : {}),
+              ...(ev.isCrit ? { isCrit: true } : {}), ...procTags(ev),
               ...(res.ownerMomentumStacks !== undefined ? { momentumStacks: res.ownerMomentumStacks } : {}),
             });
           }
@@ -537,6 +580,9 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
           view = { ...view, attack: e.attack, critChance: e.critChance, lifesteal: e.lifesteal, attackSpeed: e.attackSpeed };
         }
       }
+
+      if (myth !== null) view = foldMythicIntoAttacker(view, myth, mythState, defiance);
+      lastView[i] = view;
 
       // regen pulse (L2233919-2234200)
       const pulseDue = regenT[i] >= REGEN_INTERVAL_MS;
@@ -567,7 +613,7 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
           }
         }
         const P = lane(rng, `p${i}`);
-        const roll = rollAttackDamage(view, P);
+        const roll = rollAttackDamage(view, P, myth);
         const cut = (d) => (bossDr > 0 ? Math.max(1, Math.round(d * (1 - bossDr / 100))) : d);
         const d1 = cut(roll.damage);
         const d2 = cut(roll.doubleHitDamage);
@@ -579,11 +625,22 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
         const before = boss.hp;
         boss.hp = Math.max(0, boss.hp - d1);
         lifesteal(d1);
-        swingEvent(roll.isCrit ? 'player_crit' : 'player_attack', d1, i);
+        swingEvent(roll.isCrit ? 'player_crit' : 'player_attack', d1, i, glyphTag(roll.mythicGlyph));
         if (roll.isDoubleHit && boss.hp > 0) {
           boss.hp = Math.max(0, boss.hp - d2);
           lifesteal(d2);
-          swingEvent('player_attack', d2, i, { doubleHit: true });
+          if (roll.doubleHitCrit) swingEvent('player_crit', d2, i, { doubleHit: true, mythicGlyph: 'twin_fang' });
+          else swingEvent('player_attack', d2, i, { doubleHit: true });
+        }
+        if (god !== null) { // the weapon Godstone's extra strikes (3.0.2 L2405600-2405900)
+          const strikeTarget = { hp: boss.hp };
+          for (const g of rollGodstoneStrikes(view, god, strikeTarget, boss.maxHp)) {
+            const d = cut(g.raw);
+            boss.hp = Math.max(0, boss.hp - d);
+            strikeTarget.hp = boss.hp;
+            lifesteal(d);
+            swingEvent('player_attack', d, i, { godstone: g.id });
+          }
         }
         if (minionsOn) dealt[i] += before - boss.hp;
         if (view.blindChance > 0 && !boss.blinded && boss.hp > 0 && lane(P, 'blind')() * 100 < view.blindChance) {
@@ -591,23 +648,25 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
           emit({ timestamp: elapsed, type: 'boss_blinded', damage: 0, playerIndex: i });
         }
         if (view.paralyzeChance > 0 && !(boss.paralyzedMs > 0) && boss.hp > 0 && lane(P, 'paralyze')() * 100 < view.paralyzeChance) {
-          boss.paralyzedMs = PARALYZE_DURATION_MS;
-          emit({ timestamp: elapsed, type: 'boss_paralyzed', damage: 0, playerIndex: i });
+          const ms = mythicCcMs(myth, PARALYZE_DURATION_MS);
+          boss.paralyzedMs = ms;
+          emit({ timestamp: elapsed, type: 'boss_paralyzed', damage: 0, playerIndex: i, ...(ms !== PARALYZE_DURATION_MS ? { paralyzeMs: ms, mythicGlyph: SHOCK } : {}) });
         }
         if (view.disruptionChance > 0 && boss.hp > 0) {
-          const rd = rollDisruption(view, boss.silencedMs ?? 0, boss.staggerStacks ?? 0, boss.fearedMs ?? 0, P);
+          const rd = rollDisruption(view, boss.silencedMs ?? 0, boss.staggerStacks ?? 0, boss.fearedMs ?? 0, P, myth);
           if (rd?.procced) {
             boss.silencedMs = rd.silencedMs;
             boss.staggerStacks = rd.staggerStacks;
             boss.fearedMs = rd.fearedMs;
-            if (rd.procced === 'SILENCE') emit({ timestamp: elapsed, type: 'boss_silenced', damage: 0, playerIndex: i });
+            if (rd.procced === 'SILENCE') emit({ timestamp: elapsed, type: 'boss_silenced', damage: 0, playerIndex: i, ...glyphTag(rd.mythicGlyph) });
             else if (rd.procced === 'STAGGER') {
-              emit({ timestamp: elapsed, type: 'boss_staggered', damage: 0, playerIndex: i, staggerStacks: rd.staggerStacks });
+              emit({ timestamp: elapsed, type: 'boss_staggered', damage: 0, playerIndex: i, staggerStacks: rd.staggerStacks, ...(rd.mythicGlyph === 'crushing_weight' ? glyphTag(rd.mythicGlyph) : {}) });
               if (rd.staggerStunned) {
-                boss.paralyzedMs = Math.max(boss.paralyzedMs ?? 0, STAGGER_STUN_MS);
-                emit({ timestamp: elapsed, type: 'boss_paralyzed', damage: 0, playerIndex: i, paralyzeMs: STAGGER_STUN_MS });
+                const ms = rd.staggerStunMs ?? STAGGER_STUN_MS;
+                boss.paralyzedMs = Math.max(boss.paralyzedMs ?? 0, ms);
+                emit({ timestamp: elapsed, type: 'boss_paralyzed', damage: 0, playerIndex: i, paralyzeMs: ms, ...shocked(ms, STAGGER_STUN_MS) });
               }
-            } else emit({ timestamp: elapsed, type: 'boss_feared', damage: 0, playerIndex: i, fearMs: rd.fearedMs });
+            } else emit({ timestamp: elapsed, type: 'boss_feared', damage: 0, playerIndex: i, fearMs: rd.fearedMs, ...glyphTag(rd.mythicGlyph) });
           }
         }
         // stance Daze (L2235286-2235389): sets the seat's daze timer; nothing here reads it, so it only logs
@@ -627,12 +686,17 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
         const ML = lane(rng, `p${i}:minion`);
         const sw = minionSwing(m, dtMs, ML);
         if (sw) {
-          const dmg = mitigateMinionHit(sw.damage, boss.damageReduction);
+          // 3.0.1 (3.0.0 L2389553-2389617): the boss's Block and Miss can stop the swing; no Reap then (L2389850)
+          const av = rollMinionSwingAvoidance(m, boss.blockChance, boss.missChance, lane(ML, 'avoid'));
+          const dmg = minionSwingDamage(sw.damage, av, boss.damageReduction);
           boss.hp = Math.max(0, boss.hp - dmg);
           healMinionLifesteal(m, dmg);
-          emit({ timestamp: elapsed, type: sw.isCrit ? 'minion_crit' : 'minion_hit', damage: dmg, playerIndex: i });
+          emit({
+            timestamp: elapsed, type: sw.isCrit && !av.avoided ? 'minion_crit' : 'minion_hit', damage: dmg, playerIndex: i,
+            ...minionSwingFlag(av),
+          });
           if (boss.hp <= 0) return bossDied();
-          const reap = rollMinionReap(m, lane(ML, 'reap'));
+          const reap = av.avoided ? 0 : rollMinionReap(m, lane(ML, 'reap'));
           if (reap > 0) {
             boss.paralyzedMs = Math.max(boss.paralyzedMs ?? 0, reap);
             emit({ timestamp: elapsed, type: 'boss_paralyzed', damage: 0, playerIndex: i, paralyzeMs: reap, stunSource: REAP_STUN_SOURCE });
@@ -644,7 +708,9 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
     // --- the boss's debuffs tick after the swings; a DoT tick is credited to the seat that cast it
     // (L2235918-2236044)
     if (debuffs.length > 0) {
-      const d = processDebuffsTick(debuffs, dtMs, elapsed, rng);
+      const mod = mythOn
+        ? combineMythicDebuffMods(myths.map((m, slot) => (m === null ? undefined : mythicPartyDebuffTickMod(m, mythState, slot, n === 1)))) : undefined;
+      const d = processDebuffsTick(debuffs, dtMs, elapsed, rng, mod);
       if (d.targetHpDelta < 0) boss.hp = Math.max(0, boss.hp + d.targetHpDelta);
       for (const ev of d.events) {
         if (minionsOn && ev.type === 'debuff_tick') {
@@ -654,7 +720,7 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
         emit({
           timestamp: ev.timestamp, type: ev.type === 'debuff_tick' ? 'spell_debuff_tick' : 'spell_debuff_expired',
           damage: ev.value, playerIndex: -1, spell: ev.source, debuffStacks: ev.stacks, debuffMaxStacks: ev.maxStacks,
-          debuffPermanent: ev.permanent, damagePerTick: ev.damagePerTick, ...(ev.isCrit ? { isCrit: true } : {}),
+          debuffPermanent: ev.permanent, damagePerTick: ev.damagePerTick, ...(ev.isCrit ? { isCrit: true } : {}), ...procTags(ev),
         });
       }
       if (boss.hp <= 0) return bossDied();
@@ -711,10 +777,11 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
           // ward (2.8.2, uncapped by the shield max); its thorns hit back and can kill the boss
           const mm = s.minions[minionTarget];
           const r = damageMinion(mm, bossAttack, { swing: true }, lane(E, 'minion-block'));
-          emit({ timestamp: elapsed, type: 'minion_damaged', damage: r.dealt, playerIndex: minionTarget, ...(r.blocked ? { minionBlocked: true } : {}) });
+          emit({ timestamp: elapsed, type: 'minion_damaged', damage: r.dealt, playerIndex: minionTarget, ...(r.blocked ? { minionBlocked: true } : {}), ...(r.undying ? { mythicGlyph: 'undying_servant' } : {}) });
           if (r.died) {
             if (r.deathWard) s.shieldCur[minionTarget] = (s.shieldCur[minionTarget] ?? 0) + r.deathWard;
             emit({ timestamp: elapsed, type: 'minion_dead', damage: 0, playerIndex: minionTarget, ...minionDeathMeta(mm) });
+            if (burst(minionTarget, deathPactDamage(mm, boss, myths[minionTarget]), 'death_pact')) return bossDied();
           }
           if (r.thorns > 0 && boss.hp > 0 && alive[minionTarget]) {
             const before = boss.hp;
@@ -723,24 +790,58 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
             if (boss.hp <= 0) return bossDied();
           }
         } else if (!negated) {
-          const dmg = dmgOn(view);
-          const sh = absorbWithShield(s.shieldCur[hit] ?? 0, dmg);
+          const god = gods[hit];
+          const aegis = rollGodstoneMitigate(view, god, dmgOn(view));
+          const dmg = aegis.damage;
+          const shieldBefore = s.shieldCur[hit] ?? 0;
+          const sh = absorbWithShield(shieldBefore, dmg);
           s.shieldCur[hit] = sh.shieldHp;
           hps[hit] = Math.max(0, hps[hit] - sh.hpDamage);
           const dead = hps[hit] <= 0;
-          swingEvent(dead ? 'player_death' : 'boss_attack', dmg, hit);
+          const broke = shieldBefore > 0 && sh.shieldHp <= 0 && !dead;
+          const surge = broke ? godstoneBarrierSurge(view, god, s.maxHps[hit], s.shieldMax[hit] ?? 0) : 0;
+          if (surge > 0) s.shieldCur[hit] = surge;
+          swingEvent(dead ? 'player_death' : 'boss_attack', dmg, hit, aegis.id !== undefined ? { godstone: aegis.id } : undefined);
+          // 3.0.2 (L2407800-2408300): Shatter, Barrier Surge, Second Wind, then Reprisal as its own thorns row
+          const shattered = broke && burst(hit, shatterDamage({ shieldMax: s.shieldMax[hit] ?? 0, spellDamage: s.entities[hit].spellDamage }, boss, myths[hit], elapsed), 'shatter');
+          if (surge > 0) emit({ timestamp: elapsed, type: 'player_regen', damage: 0, playerIndex: hit, godstone: 'barrier_surge', godstoneValue: surge });
+          if (shattered) return bossDied();
+          if (!dead && hasGodstoneGuard(view, god, 'heal')) {
+            const heal = Math.min(godstoneSecondWind(view, god, hps[hit]), Math.max(0, s.maxHps[hit] - hps[hit]));
+            if (heal > 0) {
+              hps[hit] += heal;
+              emit({ timestamp: elapsed, type: 'player_regen', damage: 0, playerIndex: hit, godstone: godstoneGuardId(view, 'heal') });
+            }
+          }
+          if (!dead && boss.hp > 0 && hasGodstoneGuard(view, god, 'reflect')) {
+            const raw = rollGodstoneReflect(view, god);
+            if (raw > 0) {
+              const own = lastView[hit];
+              const fury = rollMythicSpikedFury(myths[hit], own.critChance, own.critDamage, raw);
+              const before = boss.hp;
+              boss.hp = Math.max(0, boss.hp - fury.damage);
+              if (minionsOn) dealt[hit] += before - boss.hp;
+              emit({
+                timestamp: elapsed, type: 'thorns_reflect', damage: fury.damage, playerIndex: hit, godstone: godstoneGuardId(view, 'reflect'),
+                ...(fury.crit ? { isCrit: true, mythicGlyph: 'spiked_fury' } : {}),
+              });
+              if (boss.hp <= 0) return bossDied();
+            }
+          }
           if (dead) {
             alive[hit] = false;
             died.push(hit);
           }
         } else {
-          swingEvent(view.missChance > 0 ? 'player_miss' : 'player_block', 0, hit);
+          const riposte = rollMythicRiposte(myths[hit]);
+          swingEvent(view.missChance > 0 ? 'player_miss' : 'player_block', 0, hit, riposte ? { mythicGlyph: 'riposte' } : undefined);
           // Shield Bash (L2236552-2236630): a block (target miss chance 0) may stun the boss
           if (view.missChance <= 0 && (view.stanceShieldBashChance ?? 0) > 0) {
-            const stun = rollShieldBash(view, lane(E, 'bash'));
+            const bash = rollShieldBash(view, lane(E, 'bash'));
+            const stun = mythicCcMs(myths[hit], bash);
             if (stun > 0) {
               boss.paralyzedMs = Math.max(boss.paralyzedMs ?? 0, stun);
-              emit({ timestamp: elapsed, type: 'boss_paralyzed', damage: 0, playerIndex: hit, paralyzeMs: stun, stunSource: SHIELD_BASH_STUN_SOURCE });
+              emit({ timestamp: elapsed, type: 'boss_paralyzed', damage: 0, playerIndex: hit, paralyzeMs: stun, stunSource: SHIELD_BASH_STUN_SOURCE, ...shocked(stun, bash) });
             }
           }
         }
@@ -813,10 +914,14 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
         for (const slot of party.reactSlots) {
           const t = thorns[slot] ?? 0;
           if (!(t > 0) || !(boss.hp > 0) || !alive[slot]) continue;
+          const fury = rollMythicSpikedFury(myths[slot], lastView[slot].critChance, lastView[slot].critDamage, t);
           const before = boss.hp;
-          boss.hp = Math.max(0, boss.hp - t);
+          boss.hp = Math.max(0, boss.hp - fury.damage);
           if (minionsOn) dealt[slot] += before - boss.hp;
-          emit({ timestamp: elapsed, type: 'thorns_reflect', damage: t, playerIndex: slot, ...snapFields, ...tupleFields });
+          emit({
+            timestamp: elapsed, type: 'thorns_reflect', damage: fury.damage, playerIndex: slot, ...snapFields, ...tupleFields,
+            ...(fury.crit ? { isCrit: true, mythicGlyph: 'spiked_fury' } : {}),
+          });
           if (boss.hp <= 0) return bossDied({ ...snapFields, ...tupleFields });
         }
       }
@@ -894,7 +999,9 @@ export function simulateCrusade(o) {
     s.shieldMax.push(sh);
     s.vampRefill.push(inputs.shield.vampAlwaysRefills === true);
     s.regenRefill.push(inputs.shield.regenAlwaysRefills === true);
-    s.minions.push(createMinion(inputs.summon, e, inputs.minionStats));
+    const minion = createMinion(inputs.summon, e, inputs.minionStats);
+    attachMythicGlyphToMinion(minion, createMythicRuntime(e, rng));
+    s.minions.push(minion);
   }
   // the run's stack runtimes and Iron Bastion glyph thorns, by seat (L2237849-2237866, 2.9.2)
   const party = resolvePartyStacks(members, { stackPlayerIndex, stackSigils: o.stackSigils });

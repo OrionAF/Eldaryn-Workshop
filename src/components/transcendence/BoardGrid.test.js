@@ -3,6 +3,7 @@ import BoardGrid from './BoardGrid.svelte';
 import { setup } from '../ui/testkit.js';
 import { transcendenceBoard } from '../../lib/game/transcendence.js';
 import { boardGraph, allocCost } from '../../lib/transcendence.js';
+import { boardGlyphView } from '../../lib/build/transcendenceGlyphs.js';
 
 let mounted;
 afterEach(() => {
@@ -40,7 +41,29 @@ it('shows the Ichor cost on reachable nodes only, and none on a read-only board'
   expect(ro.qa('.band-label')).toHaveLength(0);
 });
 
-it('marks sockets as coming soon', () => {
-  const ui = mount({ allocatedIds: [] });
-  expect(ui.qa('.tnode.socket .soon')).toHaveLength(board.nodes.filter((n) => n.kind === 'socket').length);
+it('sockets are inert without a glyph view and buttons with one; a glyph shows its family, rarity and state', () => {
+  const sockets = board.nodes.filter((n) => n.kind === 'socket').length;
+  const plain = mount({ allocatedIds: [] });
+  expect(plain.qa('.tnode.socket')).toHaveLength(sockets);
+  expect(plain.qa('.tnode.socket:disabled')).toHaveLength(sockets);
+  mounted.done();
+
+  const ids = ['n_0,-13', 'n_-1,-14'];
+  const glyphs = { 'soc_0,-14': { family: 'focus', rarity: 'RARE', stats: ['hpPercent'] }, 'soc_3,-9': { family: 'nexus', rarity: 'EPIC', stats: [] } };
+  const picked = [];
+  const ui = mount({ allocatedIds: ids, glyphView: boardGlyphView(board, ids, glyphs), reachIds: new Set(['n_0,-13']), onSelect: (n) => picked.push(n.id) });
+  expect(ui.qa('.tnode.socket:disabled')).toHaveLength(0);
+  const awake = ui.q('.tnode.socket.filled.rarity-rare');
+  expect(awake.textContent.trim()).toBe('F');
+  expect(awake.getAttribute('aria-label')).toMatch(/Focus Glyph \(Rare, \+20%\), Active$/);
+  const asleep = ui.q('.tnode.socket.filled.sleeping');
+  expect(asleep.classList.contains('rarity-epic')).toBe(true);
+  expect(asleep.textContent).toContain('Asleep');
+  expect(ui.qa('.tnode.socket.open')).toHaveLength(0); // the other sockets have no allocated neighbour
+  // the empowered node carries the pip, the reach ring is on the node asked for
+  expect(ui.qa('.tnode .boost')).toHaveLength(1);
+  expect(ui.q('.tnode .boost').parentElement.getAttribute('aria-label')).toMatch(/-1,-14, allocated, empowered by a glyph$/);
+  expect(ui.qa('.tnode.in-reach')).toHaveLength(1);
+  awake.click();
+  expect(picked).toEqual(['soc_0,-14']);
 });

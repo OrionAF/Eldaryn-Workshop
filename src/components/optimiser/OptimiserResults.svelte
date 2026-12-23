@@ -9,6 +9,8 @@
    * `onapply` / `onrunmore` are null when the table cannot act on a row. A saved run offers Apply (its stored write
    * groups) but never Run more. `unmeasured(row)` marks rows whose
    * per-change effects were not measured (provisional rows, runs saved before the attribution pass).
+   * With `character` and `presetId` (the preset the run was for), each row strikes through the changes that
+   * character already has (search/applied.js), so a list being worked through in the game shows what is left.
    */
   import ResultRank from '../ui/ResultRank.svelte';
   import ForestAxis from '../ui/ForestAxis.svelte';
@@ -20,6 +22,7 @@
   import { goalWinRate, fortressDamage, resultText } from '../../lib/ui/optimiserView.js';
   import { isWinRateKind } from '../../lib/search/objectives.js';
   import { medalCostText } from '../../lib/search/relicProgression.js';
+  import { appliedChanges } from '../../lib/search/applied.js';
   import { notify } from '../../lib/notify.svelte.js';
   import { fmtSigned, fmtEstimate, fmtContrast, fmtContrastCi } from '../../lib/ui/statsFormat.js';
 
@@ -32,6 +35,8 @@
     onrunmore = null,
     unmeasured = () => false,
     busy = false,
+    character = null,
+    presetId = null,
   } = $props();
 
   let buildRow = $state(null);
@@ -148,6 +153,7 @@
         {target}
         tries={winRun}
         basePower={view.baseline?.power ?? null}
+        applied={appliedChanges(character, presetId, row)}
         unmeasured={unmeasured(row)}
         onrunmore={onrunmore && !busy ? onrunmore : null}
       >

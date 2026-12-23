@@ -166,6 +166,29 @@ export function nearestOfEqual(rows) {
 }
 
 /**
+ * Rows that are one idea with slightly different boards: the search ends each of its starts on a board a few
+ * nodes apart, so without this the result repeats one build many times. Two rows are the same idea when they
+ * change the same kinds of thing and their boards take off a number of saved nodes in the same tier
+ * (`tierOf(row)`: null for a row that leaves the board alone, which is never collapsed). Of each group the
+ * best-scoring row stays (`_score`, higher is better; then the nearer, then the smaller key). Keeps the order.
+ * @returns {{rows: Object[], merged: number}}
+ */
+export function collapseBoardRows(rows, tierOf) {
+  const best = new Map();
+  const groupOf = (r) => {
+    const tier = tierOf(r);
+    return tier == null ? null : `${tier}|${[...new Set(r.changes.map((c) => c.dimension))].sort().join(',')}`;
+  };
+  const wins = (a, b) => a._score > b._score || (a._score === b._score && (a._dist < b._dist || (a._dist === b._dist && a.key < b.key)));
+  for (const r of rows) {
+    const g = groupOf(r);
+    if (g != null && (!best.has(g) || wins(r, best.get(g)))) best.set(g, r);
+  }
+  const kept = rows.filter((r) => { const g = groupOf(r); return g == null || best.get(g) === r; });
+  return { rows: kept, merged: rows.length - kept.length };
+}
+
+/**
  * Tie groups over ranked rows (simulation.md §Minimise and confirm, Ranking): adjacent `better` rows
  * not resolved apart (Bonferroni over the adjacent pairs) share a group, the first one's rank; other
  * `better` rows have null; `equivalent` and `unresolved` rows have 0 (not resolved apart from the

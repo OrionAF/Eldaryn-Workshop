@@ -690,6 +690,14 @@
    "maxValue": 0.2,
    "decimals": 2,
    "line": 678410
+  },
+  {
+   "stat": "minionPenetration",
+   "statEnum": "MINION_PENETRATION",
+   "minValue": 2.0,
+   "maxValue": 6.0,
+   "decimals": 1,
+   "line": "3.0.2 L674848"
   }
  ],
  "majorGlyphModifiers": [

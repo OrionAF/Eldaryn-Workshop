@@ -12,15 +12,21 @@
 // `skipped` with the reason, never a pass; a rule that ran only its grid check says so in its note.
 // Pure; no rng.
 import { ARENA_CONSTANTS } from '../../game/combatPvp.js';
-import { pvpRatingToFraction, REGEN_PULSE_MS } from './attack.js';
+import { mitigate, REGEN_PULSE_MS } from './attack.js';
 import { createDuelState } from './reactions.js';
 import { fighterDuelArgs, completeDuelStats } from './resolver.js';
 import { applyPvpHpBuffPair } from './hpBuff.js';
-import { LEGACY_PVP_BALANCE, DEFAULT_PVP_BALANCE } from './balance.js';
+import { LEGACY_PVP_BALANCE, DEFAULT_PVP_BALANCE, pvpDamageRampMult, pvpLateFightDamageMult, rampDamage } from './balance.js';
 import { parseEventType } from './events.js';
 import { initSpellRuntimes } from '../core/spells.js';
 import { sigilBySpecies } from '../../game/sigils.js';
 import { openingSummonWindowMs } from '../core/minions.js';
+import { getBuffedMaxHp } from '../core/buffs.js';
+import { getEquippedStackDef, STACK_KINDS } from '../core/stacks.js';
+import { rollGodstoneMitigate } from '../core/godstones.js';
+import { advanceMythicMomentum, foldMythicIntoAttacker, mythicAttack, mythicDefiance, mythicMomentumCritBonus } from '../core/mythicGlyph.js';
+import { ceilingFor } from '../core/caps.js';
+import { godstoneEffect, mythicGlyphProperty } from '../../game/professions.js';
 
 /** @typedef {import('./events.js').DuelEvent} DuelEvent */
 /**
@@ -61,24 +67,45 @@ const other = (s) => (s === 'attacker' ? 'defender' : 'attacker');
 const SWING_BY_SWINGER = ['hit', 'crit', 'blind', 'paralyze', 'fear'];
 const SWING_BY_TARGET = ['miss', 'block', 'minion_damaged'];
 
-// pvp/attack.js mitigate (private there): the same three steps in the same order.
-function mitigate(x, atk, def) {
-  if (def.damageReduction > 0) x = Math.max(1, Math.round(x * (1 - def.damageReduction / 100)));
-  if (atk.pvpAttack > 0) x = Math.round(x * (1 + pvpRatingToFraction(atk.pvpAttack)));
-  if (def.pvpDefense > 0) x = Math.max(1, Math.round(x * (1 - pvpRatingToFraction(def.pvpDefense))));
-  return x;
-}
+// The damage multiplier of a balance config at `elapsedMs` of combat, as the resolver's clock sets it.
+const damageMultAt = (balance, elapsedMs) =>
+  pvpDamageRampMult(balance.damageRamp, elapsedMs) * pvpLateFightDamageMult(balance.lateFightDamage, elapsedMs);
 
-/** Swing times of a side with a constant interval: one timer step per tick from `base` to `end`. */
-function modelSwingTimes(interval, base, end) {
+/**
+ * Swing times of a side: one timer step per tick from `base` to `end`. `intervalAt(t)` is the interval at that
+ * tick; no swing is due at `cutAt`, the tick a spell ended the fight before its swings.
+ */
+function modelSwingTimes(intervalAt, base, end, cutAt = null) {
   const out = [];
-  if (!(interval > 0) || !Number.isFinite(interval)) return out;
   let timer = 0;
-  for (let t = base + TICK; t <= end; t += TICK) {
+  for (let t = base + TICK; t <= end && t !== cutAt; t += TICK) {
     timer += TICK;
+    const interval = intervalAt(t);
     if (timer >= interval) { timer -= interval; out.push(t); }
   }
   return out;
+}
+
+const intervalOf = (attackSpeed) => Math.round(1000 / attackSpeed);
+
+// Whether the swing times of a side without a sheet are those of one attack speed under Defiance: a shorter
+// interval while its HP is low. The first swing bounds the plain interval; rounding leaves the short one open by
+// a millisecond or so.
+function fitsDefiance(actual, hp, maxHp, model) {
+  const { value, param } = mythicGlyphProperty('defiance');
+  const low = (t) => hp.get(t) > 0 && (hp.get(t) / maxHp) * 100 < param;
+  const fastest = intervalOf(ceilingFor('ATTACK_SPEED')); // the ceiling never slows a side that is already past it
+  const first = actual[0] - (hp.keys().next().value - TICK);
+  return Object.values(value).some((pct) => {
+    const boost = 1 + pct / 100;
+    for (let plain = Math.max(1, first - TICK + 1); plain <= Math.ceil(first * boost) + 1; plain++) {
+      for (let k = Math.round((plain - 0.5) / boost); k <= Math.round((plain + 0.5) / boost); k++) {
+        const short = Math.min(plain, Math.max(k, fastest));
+        if (sameList(actual, model((t) => (low(t) ? short : plain)))) return true;
+      }
+    }
+    return false;
+  });
 }
 
 // An attack-speed or regen buff among a side's own spells changes its swing clock or its pulses.
@@ -86,6 +113,14 @@ const buffsStat = (spells, stat) => spells.some((c) => {
   const sp = c.spell;
   return sp && (sp.spellType === 'TRANSFORM' || ((sp.spellType === 'BUFF') && (sp.effects ?? []).some((e) => e.stat === stat)));
 });
+
+// Max HP % one Bulwark stack gives this side (no glyph changes it); 0 without the sigil.
+const bulwarkHpOf = (args) => getEquippedStackDef(args.equipped, STACK_KINDS.BULWARK, args.stackCtx)?.hpPercentPerStack ?? 0;
+
+// Max HP % of a side's own timed buffs, by spell name.
+const hpBuffsOf = (spells) => new Map(spells.filter((c) => c.spell?.spellType === 'BUFF')
+  .map((c) => [c.name, (c.spell.effects ?? []).reduce((n, e) => n + (e.stat === 'HP_PERCENT' ? e.value : 0), 0)])
+  .filter(([, pct]) => pct > 0));
 
 const sameList = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
@@ -181,11 +216,14 @@ export function replayCheck(response, fighters = {}) {
       both: known.attacker && known.defender,
       spells,
       stacks,
+      bulwarkHp: { attacker: bulwarkHpOf(a), defender: bulwarkHpOf(d) },
       minions: { attacker: s.attackerMinion, defender: s.defenderMinion },
       hasMinions: s.hasMinions,
       window: openingSummonWindowMs([s.attackerMinion, s.defenderMinion]),
       plain: !spells.attacker.length && !spells.defender.length && !s.stacksActive,
       liveMaxHp: { attacker: aLive.totalHp, defender: dLive.totalHp },
+      myth: { attacker: s.attackerProcs.myth, defender: s.defenderProcs.myth },
+      quicken: { attacker: s.attackerProcs.spells?.quicken ?? null, defender: s.defenderProcs.spells?.quicken ?? null },
     };
   }
 
@@ -305,19 +343,58 @@ export function replayCheck(response, fighters = {}) {
     else c.ok();
     const sides = SIDES.filter(swingExact);
     if (!sides.length) return c.skip('swing times not compared (grid only): a minion, spell, stack or Slow can change the swing clock, or no sheet');
-    const times = (s) => {
-      const t = new Set();
-      for (const e of ticks) {
-        const { side, kind } = rowSide(e);
-        if ((side === s && SWING_BY_SWINGER.includes(kind)) || (side === other(s) && SWING_BY_TARGET.includes(kind))) t.add(e.timestamp);
+    const swingerOf = (e) => {
+      const { side, kind } = rowSide(e);
+      return SWING_BY_SWINGER.includes(kind) ? side : SWING_BY_TARGET.includes(kind) ? other(side) : null;
+    };
+    const times = (s) => [...new Set(ticks.filter((e) => swingerOf(e) === s).map((e) => e.timestamp))].sort((x, y) => x - y);
+    const byTick = new Map(); // the rows of each tick, without the rows that end the log
+    for (const e of ticks) {
+      if (e.type === 'time_up' || e.type.endsWith('_dead')) continue;
+      if (!byTick.has(e.timestamp)) byTick.set(e.timestamp, []);
+      byTick.get(e.timestamp).push(e);
+    }
+    // A side killed by the spells and DoTs of a tick ends the fight before its swings (combat-pvp.md §4). A tick's
+    // spell rows come before its swing rows.
+    const lastRows = byTick.get(res.totalDuration) ?? [];
+    const killer = lastRows.find((e) => swingerOf(e) || e.attackerHpAfter <= 0 || e.defenderHpAfter <= 0);
+    const cutAt = killer && !swingerOf(killer) ? res.totalDuration : null;
+    // The HP of `s` when its swing is due, per tick: after the tick's spells and regen, and for the defender
+    // after the attacker's swing. Second Wind and Shatter after the swings come too late for it.
+    const hpWhenDue = (s) => {
+      const key = `${s}HpAfter`;
+      const late = (e) => godstoneEffect(e.godstone)?.kind === 'heal' || e.mythicGlyph === 'shatter';
+      const out = new Map();
+      let hp = res[`${s}MaxHp`];
+      for (let t = base + TICK; t <= res.totalDuration; t += TICK) {
+        const rows = byTick.get(t);
+        if (rows) {
+          const first = rows.findIndex(swingerOf);
+          let end = s === 'attacker' ? first : rows.findIndex((e) => swingerOf(e) === s);
+          if (end < 0 && first >= 0) end = rows.findIndex((e, i) => i > first && late(e));
+          if (end < 0) end = rows.length;
+          if (end > 0) hp = rows[end - 1][key];
+        }
+        out.set(t, hp);
+        if (rows) hp = rows[rows.length - 1][key];
       }
-      return [...t].sort((x, y) => x - y);
+      return out;
     };
     for (const s of sides) {
       const actual = times(s);
+      const model = (intervalAt) => modelSwingTimes(intervalAt, base, res.totalDuration, cutAt);
+      const maxHp = res[`${s}MaxHp`];
       if (sheet?.known[s]) {
-        const interval = Math.round(1000 / sheet.e[s].attackSpeed);
-        const want = modelSwingTimes(interval, base, res.totalDuration);
+        const e = sheet.e[s];
+        const myth = sheet.myth[s];
+        const interval = intervalOf(e.attackSpeed);
+        let intervalAt = () => interval;
+        if (myth?.proc.defianceStat === 'ATTACK_SPEED') { // Defiance speeds the side up while its HP is low
+          const hp = hpWhenDue(s);
+          const calm = { controlled: false, feared: false }; // the target's state moves no swing clock
+          intervalAt = (t) => intervalOf(foldMythicIntoAttacker(e, myth, calm, mythicDefiance(myth, hp.get(t), maxHp)).attackSpeed);
+        }
+        const want = model(intervalAt);
         if (sameList(actual, want)) c.ok();
         else {
           const i = actual.findIndex((v, k) => v !== want[k]);
@@ -326,17 +403,49 @@ export function replayCheck(response, fighters = {}) {
         }
       } else {
         // infer the integer interval that reproduces the log
-        let found = null;
-        for (let i = 1; i <= 5000 && found == null; i++) if (sameList(actual, modelSwingTimes(i, base, res.totalDuration))) found = i;
-        if (found != null) c.ok();
+        let found = false;
+        for (let i = 1; i <= 5000 && !found; i++) found = sameList(actual, model(() => i));
+        if (!found && actual.length) found = fitsDefiance(actual, hpWhenDue(s), maxHp, model);
+        if (found) c.ok();
         else c.bad(`${s} swing times fit no constant interval`, { actual: actual.slice(0, 5) });
       }
     }
   });
 
+  // The HP cap each regen pulse of `s` heals up to, by row index: max HP raised by the side's running HP
+  // buffs and its Bulwark stacks (combat-pvp.md §4, §7). A tick's spell rows come before its pulse, so a buff
+  // counts from its start row to its end row. Stack counts are stamped at the end of a tick, so a pulse sees
+  // those of the last earlier tick.
+  const regenCaps = (s) => {
+    const max = res[`${s}MaxHp`];
+    const buffs = hpBuffsOf(sheet?.spells[s] ?? []);
+    const perStack = sheet?.bulwarkHp[s] ?? 0;
+    const caps = new Map();
+    const running = new Set();
+    let before = 0; // stacks at the end of the last earlier tick
+    let latest = 0;
+    let t = 0;
+    ticks.forEach((e, i) => {
+      if (e.timestamp !== t) { before = latest; t = e.timestamp; }
+      latest = e[`${s}BulwarkStacks`] ?? latest;
+      const { side, kind } = rowSide(e);
+      if (side !== s) return;
+      if (kind === 'spell_buff_start' && buffs.has(e.spell?.name)) running.add(e.spell.name);
+      else if (kind === 'spell_end') running.delete(e.spell?.name);
+      else if (kind === 'regen') {
+        let pct = before * perStack;
+        for (const name of running) pct += buffs.get(name);
+        caps.set(i, getBuffedMaxHp(max, pct));
+      }
+    });
+    return caps;
+  };
+
   // ---- regen: pulse grid and pulse size ----
   run('regen', (c) => {
-    const regen = ticks.map((e, i) => ({ e, i })).filter(({ e }) => e.type.endsWith('_regen'));
+    // Second Wind and Barrier Surge log a `_regen` row of damage 0 at any tick: not a pulse (Game/forge.md §6)
+    const regen = ticks.map((e, i) => ({ e, i }))
+      .filter(({ e }) => e.type.endsWith('_regen') && !(e.godstone !== undefined && e.damage === 0));
     for (const { e, i } of regen) {
       if (e.timestamp > base && (e.timestamp - base) % REGEN_PULSE_MS === 0) c.ok();
       else c.bad('regen pulse is off the 100 ms grid', { index: i, timestamp: e.timestamp, expected: `${base} + k x ${REGEN_PULSE_MS}` });
@@ -348,11 +457,12 @@ export function replayCheck(response, fighters = {}) {
       const want = sheet?.known[s]
         ? (sheet.e[s].hpRegen > 0 ? Math.max(1, Math.round((sheet.e[s].rawMaxHp * sheet.e[s].hpRegen) / 100 / 10)) : 0)
         : Math.max(0, ...rows.map(({ e }) => e.damage));
+      const caps = regenCaps(s);
       const reduced = sheet?.known[s] && regenReducible(s); // Wound or a mark: a smaller pulse is lawful
       for (const { e, i } of rows) {
         if (e.damage === want) c.ok();
         else if (reduced && e.damage > 0 && e.damage < want) c.ok();
-        else if (e.damage > 0 && e.damage < want && e[`${s}HpAfter`] === res[`${s}MaxHp`]) c.ok(); // the last pulse tops up to max
+        else if (e.damage > 0 && e.damage < want && e[`${s}HpAfter`] === caps.get(i)) c.ok(); // the last pulse tops up to the cap
         else c.bad(`${s} regen pulse has the wrong size`, { index: i, timestamp: e.timestamp, expected: want, actual: e.damage });
       }
     }
@@ -367,19 +477,27 @@ export function replayCheck(response, fighters = {}) {
       if (!sheet.known[s]) continue;
       const rts = sheet.spells[s].length ? initSpellRuntimes(sheet.spells[s]) : [];
       const byName = new Map(rts.map((rt) => [rt.config.name, rt]));
-      const last = new Map();
+      const ready = new Map(); // when each spell's cooldown has run out since its last cast
+      const q = sheet.quicken[s];
       ticks.forEach((e, i) => {
         const { side, kind } = rowSide(e);
         if (side !== s || kind !== 'spell_cast') return;
         const rt = byName.get(e.spell?.name);
         if (!rt) return c.bad(`${s} cast a spell it does not carry`, { index: i, timestamp: e.timestamp, actual: e.spell?.name });
-        const prev = last.get(rt);
-        const earliest = prev == null
-          ? base + TICK * Math.max(1, Math.ceil(rt.cooldownRemaining / TICK)) // the opening delay counts down per tick
-          : prev + rt.config.spell.cooldownMs;
+        const earliest = ready.get(rt)
+          ?? base + TICK * Math.max(1, Math.ceil(rt.cooldownRemaining / TICK)); // the opening delay counts down per tick
         if (e.timestamp >= earliest) c.ok();
         else c.bad(`${s} ${rt.config.name} cast too early`, { index: i, timestamp: e.timestamp, expected: `>= ${earliest}`, actual: e.timestamp });
-        last.set(rt, e.timestamp);
+        let cooldown = rt.config.spell.cooldownMs;
+        if (e.godstone !== undefined) {
+          // Quickening, the only thing that shortens a running cooldown (core/spells.js): its cast row is tagged
+          // with the stone and the cooldown left, which the sheet gives too
+          const short = q?.id === e.godstone ? Math.max(0, Math.round(cooldown * (1 - q.value / 100))) : undefined;
+          if (short !== undefined) cooldown = short;
+          if (short !== undefined && e.godstoneValue === short) c.ok();
+          else c.bad(`${s} ${rt.config.name} cooldown is not the one its Godstone gives`, { index: i, timestamp: e.timestamp, expected: short, actual: e.godstoneValue });
+        }
+        ready.set(rt, e.timestamp + cooldown);
       });
     }
   });
@@ -389,52 +507,117 @@ export function replayCheck(response, fighters = {}) {
     const bySheet = sheet?.both;
     if (bySheet && !(sheet.plain && !sheet.hasMinions)) return c.skip('spells, stacks and minions change hit sizes');
     if (!bySheet && !evidencePlain) return c.skip('the log shows spells, minions or stacks; hit sizes vary');
+    // A hit's size depends on the fight's damage ramp at its tick and, with Pack Hunt, on the target being feared
+    // when the tick starts (its `_feared` row carries the duration, which counts down from the next tick).
+    const fearedAt = (side) => {
+      const rows = ticks.filter((e) => e.type === `${side}_feared`);
+      return (t) => rows.some((e) => e.timestamp < t && t < e.timestamp + (e.fearMs ?? 0));
+    };
+    const landed = {};
     for (const s of SIDES) {
-      const normal = [];
-      const crit = [];
-      const dbl = [];
-      const pen = [];
+      const feared = fearedAt(other(s));
+      landed[s] = [];
       ticks.forEach((e, i) => {
         const { side, kind } = rowSide(e);
-        if (side === s && kind === 'hit') (e.doubleHit ? dbl : normal).push({ e, i });
-        else if (side === s && kind === 'crit') crit.push({ e, i });
-        else if (side === other(s) && kind === 'block' && e.damage > 0) pen.push({ e, i });
-      });
-      for (const { e, i } of [...normal, ...dbl, ...crit, ...pen]) {
+        const pen = side === other(s) && kind === 'block' && e.damage > 0;
+        if (!pen && !(side === s && (kind === 'hit' || kind === 'crit'))) return;
         if (!(e.damage >= 1)) c.bad(`${s} landed a hit of ${e.damage}`, { index: i, timestamp: e.timestamp });
-      }
-      if (bySheet) {
+        landed[s].push({ e, i, kind: pen ? 'pen' : kind, feared: feared(e.timestamp) });
+      });
+    }
+    if (bySheet) {
+      // The pool tells a fight before 2.8.2 (no late-fight damage) from a live one; where the two pools are the
+      // same (level 50 and below) the fight is a live one.
+      const pool = (want) => SIDES.every((s) => res[`${s}MaxHp`] === want(s));
+      const legacy = pool((s) => sheet.e[s].maxHp) && !pool((s) => sheet.liveMaxHp[s]);
+      const balance = legacy ? LEGACY_PVP_BALANCE : DEFAULT_PVP_BALANCE;
+      for (const s of SIDES) {
         const atk = sheet.e[s];
         const def = sheet.e[other(s)];
-        const N = mitigate(atk.attack, atk, def);
-        const C = mitigate(Math.round(atk.attack * atk.critDamage), atk, def);
-        const pen1 = Math.round((atk.attack * atk.penetration) / 100);
-        const P = [mitigate(pen1, atk, def), mitigate(Math.round(pen1 * atk.critDamage), atk, def)];
-        for (const { e, i } of [...normal, ...dbl]) {
-          if (e.damage === N) c.ok(); else c.bad(`${s} hit size differs from the mitigated attack`, { index: i, timestamp: e.timestamp, expected: N, actual: e.damage });
-        }
-        for (const { e, i } of crit) {
-          if (e.damage === C) c.ok(); else c.bad(`${s} crit size differs from the mitigated crit`, { index: i, timestamp: e.timestamp, expected: C, actual: e.damage });
-        }
-        for (const { e, i } of pen) {
-          if (P.includes(e.damage)) c.ok(); else c.bad(`${s} penetrating block size is not a penetration value`, { index: i, timestamp: e.timestamp, expected: P, actual: e.damage });
-        }
-      } else {
-        // self-consistency: one value per kind; a double hit repeats the plain value; a crit is larger
-        const vals = (a) => [...new Set(a.map(({ e }) => e.damage))].sort((x, y) => x - y);
-        const nv = vals(normal);
-        const cv = vals(crit);
-        for (const [label, v] of [['hit', nv], ['crit', cv]]) {
-          if (v.length <= 1) c.ok(); else c.bad(`${s} ${label} sizes are not constant`, { actual: v.slice(0, 6) });
-        }
-        for (const { e, i } of dbl) {
-          if (!nv.length || e.damage === nv[0]) c.ok(); else c.bad(`${s} double hit differs from a plain hit`, { index: i, expected: nv[0], actual: e.damage });
-        }
-        if (nv.length && cv.length) {
-          if (cv[0] >= nv[0]) c.ok(); else c.bad(`${s} crit is smaller than a plain hit`, { expected: `>= ${nv[0]}`, actual: cv[0] });
+        const myth = sheet.myth[s] && { ...sheet.myth[s], momentumStacks: 0 };
+        for (const { e, i, kind, feared } of landed[s]) {
+          const attack = mythicAttack(myth, { feared }, atk.attack);
+          const size = (raw) => mitigate(raw, atk, def, damageMultAt(balance, e.timestamp - base));
+          const strike = atk.godstoneStrike?.find((g) => g.id === e.godstone);
+          const isCrit = kind === 'crit';
+          let want;
+          let what = isCrit ? 'crit size differs from the mitigated crit' : 'hit size differs from the mitigated attack';
+          if (kind === 'pen') {
+            const raw = Math.round((attack * atk.penetration) / 100);
+            want = [size(raw), size(Math.round(raw * atk.critDamage))];
+            what = 'penetrating block size is not a penetration value';
+          } else if (strike) {
+            want = size(Math.max(0, Math.round((attack * strike.attackPct) / 100)));
+            what = 'Godstone strike size differs from the mitigated strike';
+          } else if (e.doubleHit) {
+            want = size(isCrit ? Math.round(attack * atk.critDamage) : attack); // no Momentum, no Aegis
+          } else {
+            const bonus = isCrit ? mythicMomentumCritBonus(myth) : 0; // the crits landed in a row before this one
+            advanceMythicMomentum(myth, isCrit);
+            want = size(isCrit ? Math.round(attack * (atk.critDamage + bonus)) : attack);
+            // a tagged main hit was cut by the target's Aegis; a roll of 0 always procs
+            if (e.godstone !== undefined) {
+              const cut = rollGodstoneMitigate(def, { rng: () => 0 }, want);
+              want = cut.id === e.godstone ? cut.damage : undefined;
+            }
+          }
+          if (Array.isArray(want) ? want.includes(e.damage) : e.damage === want) c.ok();
+          else c.bad(`${s} ${what}`, { index: i, timestamp: e.timestamp, expected: want, actual: e.damage });
         }
       }
+      return;
     }
+
+    // Self-consistency: in one state of the fight (ramp, feared target) a kind of hit has one value, a double hit
+    // repeats the plain value and a crit is not smaller. The ramp turns a size into exactly its ramped one.
+    const inconsistencies = (balance) => {
+      const bad = [];
+      let checked = 0;
+      const hold = (ok, message, extra) => { checked++; if (!ok) bad.push([message, extra]); };
+      for (const s of SIDES) {
+        const groups = new Map(); // label|feared -> Map(ramp multiplier -> rows)
+        for (const row of landed[s]) {
+          const { e, kind } = row;
+          // a Momentum crit grows with the crits before it; penetrating blocks are not compared
+          if (kind === 'pen' || e.mythicGlyph === 'momentum') continue;
+          const label = `${e.doubleHit ? 'double ' : ''}${kind}${e.godstone !== undefined ? ` (${godstoneEffect(e.godstone)?.name ?? e.godstone})` : ''}`;
+          const key = `${label}|${row.feared}`;
+          if (!groups.has(key)) groups.set(key, new Map());
+          const byMult = groups.get(key);
+          const mult = damageMultAt(balance, e.timestamp - base);
+          if (!byMult.has(mult)) byMult.set(mult, []);
+          byMult.get(mult).push(row);
+        }
+        for (const [key, byMult] of groups) {
+          const label = key.split('|')[0];
+          const first = byMult.get(1)?.[0].e;
+          // Aegis cuts the ramped size and rounds again, so its sizes are only compared within one multiplier
+          const plain = godstoneEffect(first?.godstone)?.kind === 'mitigate' ? undefined : first?.damage;
+          const odd = [...byMult].some(([mult, rows]) => {
+            const want = plain === undefined ? rows[0].e.damage : rampDamage(plain, mult);
+            return rows.some(({ e }) => e.damage !== want);
+          });
+          hold(!odd, `${s} ${label} sizes are not constant`,
+            { actual: [...new Set([...byMult.values()].flat().map(({ e }) => e.damage))].sort((x, y) => x - y).slice(0, 6) });
+        }
+        for (const feared of [true, false]) {
+          const of = (label) => groups.get(`${label}|${feared}`);
+          for (const [mult, [{ e: hit }]] of of('hit') ?? []) {
+            const dbl = of('double hit')?.get(mult)?.find(({ e }) => e.damage !== hit.damage);
+            if (of('double hit')?.has(mult)) hold(!dbl, `${s} double hit differs from a plain hit`, { index: dbl?.i, expected: hit.damage, actual: dbl?.e.damage });
+            const crit = of('crit')?.get(mult)?.[0].e;
+            if (crit) hold(crit.damage >= hit.damage, `${s} crit is smaller than a plain hit`, { expected: `>= ${hit.damage}`, actual: crit.damage });
+          }
+        }
+      }
+      return { bad, checked };
+    };
+    // without both sheets the log does not say which balance it was fought under: it has to fit one of them
+    const live = inconsistencies(DEFAULT_PVP_BALANCE);
+    const old = live.bad.length ? inconsistencies(LEGACY_PVP_BALANCE) : live;
+    const best = old.bad.length < live.bad.length ? old : live;
+    for (let k = best.bad.length; k < best.checked; k++) c.ok();
+    for (const [message, extra] of best.bad) c.bad(message, extra);
   });
 
   // ---- hp-chain: a hit never raises its target's HP; HP stays under max; the log ends at the result ----

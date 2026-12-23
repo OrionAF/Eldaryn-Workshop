@@ -10,6 +10,7 @@
   import { installTitleTips } from './lib/ui/titleTips.js';
   import WelcomeScreen from './components/WelcomeScreen.svelte';
   import TopBar from './components/shell/TopBar.svelte';
+  import RealmStrip from './components/shell/RealmStrip.svelte';
   import JobsPill from './components/shell/JobsPill.svelte';
   import Rail from './components/shell/Rail.svelte';
   import ContextHeader from './components/shell/ContextHeader.svelte';
@@ -99,6 +100,7 @@
     <TopBar>
       {#snippet jobs()}<JobsPill />{/snippet}
     </TopBar>
+    <RealmStrip />
     <div class="body">
       <Rail {route} {character} />
       <div class="content">

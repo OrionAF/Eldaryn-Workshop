@@ -116,15 +116,10 @@ describe('the app\'s own fight as a response', () => {
     }
   });
 
-  it('Mystic L50, ENRAGED: the app logs spell damage uncut after wrath while the boss loses the cut amount', () => {
-    // fight.js cuts the spell and debuff damage it takes off the boss (cutDirect, step 4 and 5) but emits
-    // the rows with the uncut value, so the client's sum and the HP chain disagree with the boss HP lost
+  it('Mystic L50, ENRAGED: the app logs spell damage as cut by wrath, so its own log passes', () => {
     const report = worldBossReplayCheck(responseOf(mystic, 'ENRAGED'), { attacker: mystic, affinity: 'ENRAGED' });
-    expect(rule(report, 'terminal').status).toBe('fail');
-    expect(rule(report, 'hp-chain').status).toBe('fail');
-    const firstBad = report.mismatches.find((m) => m.rule === 'hp-chain');
-    expect(firstBad.timestamp).toBeGreaterThanOrEqual(30000);
-    for (const name of ['player-swings', 'hit-sizes', 'regen', 'spell-schedule', 'tick-grid']) {
+    expect(report.mismatches).toEqual([]);
+    for (const name of ['terminal', 'hp-chain', 'player-swings', 'hit-sizes', 'regen', 'spell-schedule', 'tick-grid']) {
       expect(rule(report, name).status, name).toBe('pass');
     }
   });

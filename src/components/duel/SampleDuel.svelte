@@ -3,16 +3,21 @@
    * SampleDuel.svelte - "One sample duel (not a statistic)" (ia.md §3.4): the traced duel on the
    * timeline, its swing/avoid/lost/disrupt counts with defined headers, and the event table. The
    * win-rate table above is the evidence; this panel is one draw from it.
+   * A Fortress boss fight (features/fortressDuel.js) has no winner: the page passes its own `title` and `outcome`.
    */
   import { formatFlat, formatRate } from '../../lib/format.js';
   import { classifyDuelEvent, traceSummary } from '../../lib/features/duel.js';
   import { parseEventType } from '../../lib/engine/pvp/events.js';
+  import { fightEffectNames } from '../../lib/game/professions.js';
   import DuelTimeline from '../DuelTimeline.svelte';
   import Panel from '../ui/Panel.svelte';
   import Button from '../ui/Button.svelte';
 
-  /** @type {{trace: Object[], traceResult?: Object|null, attackerName: string, defenderName: string, mineSide: 'attacker'|'defender', seed?: any, rerolling?: boolean, onreroll: () => void}} */
-  let { trace, traceResult = null, attackerName, defenderName, mineSide, seed = null, rerolling = false, onreroll } = $props();
+  /** @type {{trace: Object[], traceResult?: Object|null, attackerName: string, defenderName: string, mineSide: 'attacker'|'defender', seed?: any, rerolling?: boolean, onreroll: () => void, title?: string, outcome?: string|null}} */
+  let {
+    trace, traceResult = null, attackerName, defenderName, mineSide, seed = null, rerolling = false, onreroll,
+    title = 'One sample duel (a single fight, not the win rate)', outcome = null,
+  } = $props();
 
   const EVENT_CAP = 60;
   const stats = $derived(traceSummary(trace));
@@ -32,16 +37,16 @@
   const label = (ev) => {
     const kind = parseEventType(ev.type).kind ?? ev.type;
     const text = String(kind).replace(/_/g, ' ');
-    return text.charAt(0).toUpperCase() + text.slice(1);
+    return [text.charAt(0).toUpperCase() + text.slice(1), ...fightEffectNames(ev)].join(' · ');
   };
   const pct = (x) => formatRate(x, 1, true);
   const secs = (ms) => `${(ms / 1000).toFixed(1)} s`;
 </script>
 
-<Panel title="One sample duel (a single fight, not the win rate)" scope="tool">
+<Panel {title} scope="tool">
   {#snippet meta()}
     <span class="note">
-      {#if seed != null}seed <span class="num">{seed}</span> · {/if}{won === null ? '' : won ? 'you win' : 'you lose'}{#if traceResult?.totalDuration}{' '}in <span class="num">{secs(traceResult.totalDuration)}</span>{/if}
+      {#if seed != null}seed <span class="num">{seed}</span> · {/if}{outcome ?? (won === null ? '' : won ? 'you win' : 'you lose')}{#if traceResult?.totalDuration}{' '}in <span class="num">{secs(traceResult.totalDuration)}</span>{/if}
     </span>
     <Button variant="ghost" size="small" disabled={rerolling} onclick={onreroll}>Show another sample</Button>
   {/snippet}

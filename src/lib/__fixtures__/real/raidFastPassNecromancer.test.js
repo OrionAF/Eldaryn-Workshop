@@ -117,10 +117,10 @@ describe('the app\'s raid fight for this character against the replay rules', ()
     });
   }
 
-  it('the app reproduces both logs row for row, apart from the mobs\' swings (random start points)', () => {
-    // nothing else draws: no crit, and the minion never dies, so the mobs' swings change only its HP
+  it('the app reproduces both logs row for row', () => {
+    // nothing draws: no crit, and the minion never dies
     const key = (e) => `${e.timestamp} ${e.type} ${e.damage} ${e.mobIndex} ${e.mobHpAfter}`;
-    const keep = (rows) => rows.filter((e) => e.type !== 'minion_damaged').map(key);
+    const keep = (rows) => rows.map(key);
     for (const [n, step] of [[0, 1], [1, 2]]) {
       for (let seed = 1; seed <= 5; seed++) {
         const sim = simulatePve({ fighter: prepared, enemy: raidMobs('raid_2', step), mode: 'raid', rng: laneRng(seed), log: true });

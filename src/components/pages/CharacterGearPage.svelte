@@ -8,12 +8,20 @@
    *
    * Each item is scored for a spec of the character's class (features/gearScore.js), on the same
    * leaderboard stat priorities and spec choice as Pet Cores (uiState.js coreScoreSpec).
+   *
+   * On the Enchant stones tab, stones no build can use are marked Surplus (features/stoneVerdict.js) and have
+   * their own Show filter. Each stone also says in how many saved Optimiser results the best build socketed it
+   * (stoneUsage over character.runs), and what it is worth on the latest Stat weights result of this session
+   * (features/statWeights.js stoneScore over the job's result; Builds > Stat sheet runs it).
    */
   import { untrack } from 'svelte';
   import { rosterStore } from '../../lib/rosterStore.svelte.js';
-  import { EQUIP_SETS } from '../../lib/model/equipment.js';
+  import { EQUIP_SETS, otherGodstoneEffect } from '../../lib/model/equipment.js';
   import { dropAscension } from '../../lib/model/drop.js';
-  import { BASE_SLOTS, slotsForRealm } from '../../lib/game/gear.js';
+  import { forgeStackExcess } from '../../lib/model/forge.js';
+  import { FORGE_STAT_STACK_LIMIT } from '../../lib/game/forge.js';
+  import { slotsForRealm, socketSlots } from '../../lib/game/gear.js';
+  import { activeRealmOf } from '../../lib/model/oblivion.js';
   import { STONE_TYPES } from '../../lib/game/stones.js';
   import Tabs from '../ui/Tabs.svelte';
   import Panel from '../ui/Panel.svelte';
@@ -30,17 +38,23 @@
   import { coreScoreBasis } from '../../lib/features/coreScore.js';
   import { gearScore } from '../../lib/features/gearScore.js';
   import { loadUi, saveUi } from '../../lib/uiState.js';
+  import { stoneVerdicts, stoneUsage } from '../../lib/features/stoneVerdict.js';
+  import { stoneScore } from '../../lib/features/statWeights.js';
+  import { jobsStore, isStale } from '../../lib/jobs.svelte.js';
+  import { scaleFormat } from '../statWeights/statWeightsView.js';
 
-  // `tab` is the optional third hash segment: 'stones' opens the Enchant stones tab.
+  // `tab` is the optional third hash segment: 'stones' opens the Enchant stones tab, 'oblivion' the Oblivion set.
   let { realm: realmProp = null, tab = null } = $props();
 
   const character = $derived(rosterStore.current);
-  let setTab = $state('set1');
+  // opens on the gear of the realm the character is in; the 'oblivion' tab segment asks for that set
+  let setTab = $state(untrack(() => (tab === 'oblivion' || activeRealmOf(rosterStore.current) === 'oblivion' ? 'oblivion' : 'set1')));
   let view = $state('equipment');
   let selectedSlot = $state('WEAPON');
   let selectedStoneId = $state(null);
   let filterType = $state('');
   let sortBy = $state('default');
+  let show = $state('all');
 
   let priorityData = $state.raw(null);
   import('../../data/statPriority.json').then(
@@ -65,10 +79,50 @@
   const poolSets = $derived(
     EQUIP_SETS.filter((s) => s.realm === realm).map((s) => ({ key: s.key, label: s.label, enchantSlots: character.equipment[s.key].enchantSlots })),
   );
+  const verdicts = $derived(stoneVerdicts(pool, poolSets));
+  const surplusDust = $derived([...verdicts.values()].reduce((sum, v) => sum + v.dust, 0));
+  const usage = $derived(stoneUsage(character?.runs, character?.ownedSince));
+  const poolResults = $derived(usage.results[realm]);
+  /** id -> {picked, results} for every active stone a result's search had; a stone no result has had is left out. */
+  const usageById = $derived(
+    new Map((pool ?? []).filter((s) => s.activated).map((s) => [s.id, usage.of(s.id, realm)]).filter(([, u]) => u)),
+  );
+  /** This session's Stat weights results for this character and realm, newest first, one per preset and goal. */
+  const weightsJobs = $derived.by(() => {
+    const seen = new Set();
+    return [...jobsStore.list].reverse().filter((j) => {
+      if (j.tool !== 'stat-weights' || j.request?.characterId !== character?.id || j.request?.realm !== realm || !j.result?.stats?.length) return false;
+      const key = `${j.request.presetId}|${j.request.goalId}`;
+      return seen.has(key) ? false : (seen.add(key), true);
+    });
+  });
+  let worthJobId = $state(null);
+  /** The result the stones are scored on: the picked one while it exists, else the latest. */
+  const weightsJob = $derived(weightsJobs.find((j) => j.id === worthJobId) ?? weightsJobs[0] ?? null);
+  /** A PVP result scores the stones on its first table: the contested opponents, else how close the lost fights end. */
+  const viewNote = (v) => (!v ? '' : `, ${v.kind === 'bucket' ? `${v.label.toLowerCase()} opponents` : `against ${v.label}`}${v.measure === 'margin' ? ' by health margin' : ''}`);
+  const basisOf = (j) => `${j.request.goalLabel ?? j.result.label}${viewNote(j.result.views?.[0])} for ${j.request.presetName ?? 'a preset'}`;
+  const worth = $derived(new Map(weightsJob ? (pool ?? []).map((s) => [s.id, stoneScore(s, weightsJob.result)]).filter(([, v]) => v) : []));
+  const worthFormat = $derived(scaleFormat(weightsJob?.result?.scale, weightsJob?.result?.unit));
+  const worthBasis = $derived(weightsJob ? basisOf(weightsJob) : '');
+  const SHOWN = $derived({
+    all: null,
+    surplus: new Set(verdicts.keys()),
+    unpicked: new Set([...usageById].filter(([, u]) => u.picked.all === 0).map(([id]) => id)),
+  });
+  const showOptions = $derived(
+    [
+      ['all', 'All'],
+      ['surplus', 'Surplus (never used)'],
+      ['unpicked', 'Never picked by the Optimiser'],
+    ].map(([value, label]) => ({ value, label: `${label} (${SHOWN[value]?.size ?? pool?.length ?? 0})` })),
+  );
   const slot = $derived(slotsForRealm(realm).includes(selectedSlot) ? selectedSlot : 'WEAPON');
   const slotList = $derived(slotsForRealm(realm));
   const scores = $derived(Object.fromEntries(slotList.map((s) => [s, gearScore(equip?.items[s], basis?.weights ?? null, realm)])));
   const grades = $derived(Object.fromEntries(slotList.map((s) => [s, scores[s]?.grade ?? null])));
+  /** Stats more gems and seals of this set carry than the game allows. */
+  const excess = $derived(forgeStackExcess(equip));
   const slotIndex = $derived(slotList.indexOf(slot));
   /** Moves the selection by `delta` slots, wrapping at both ends. */
   function stepSlot(delta) {
@@ -106,15 +160,15 @@
   /** Slot -> colour of the stone socketed there in the selected set (dot on the silhouette). */
   const stoneColors = $derived.by(() => {
     const out = {};
-    for (const s of BASE_SLOTS) {
+    for (const s of socketSlots(setKey)) {
       const stone = pool?.find((x) => x.id === equip?.enchantSlots[s]);
       out[s] = stone ? STONE_COLOR[stone.type]?.color : null;
     }
     return out;
   });
-  const equippedStoneId = $derived(BASE_SLOTS.includes(slot) ? (equip?.enchantSlots[slot] ?? null) : null);
+  const equippedStoneId = $derived(socketSlots(setKey).includes(slot) ? (equip?.enchantSlots[slot] ?? null) : null);
   const equippedStone = $derived(pool.find((s) => s.id === equippedStoneId) ?? null);
-  const socketable = $derived(BASE_SLOTS.includes(slot));
+  const socketable = $derived(socketSlots(setKey).includes(slot));
   const typeName = (t) => STONE_TYPES.find((x) => x.enum === t)?.name ?? t;
   const typeOptions = $derived([
     { value: '', label: 'All types' },
@@ -128,6 +182,7 @@
       lastRealm = realm;
       selectedStoneId = null;
       filterType = '';
+      show = 'all';
     }
   });
   $effect(() => {
@@ -212,8 +267,18 @@
             ascension={dropAscension(character) || null}
             score={scores[slot]}
             specName={basis?.spec.specName ?? ''}
+            godstone={equip.godstones?.[slot] ?? null}
+            godstoneTaken={otherGodstoneEffect(equip, slot)}
+            ongodstone={(g) => rosterStore.setGodstone(setKey, slot, g)}
+            slotForge={equip.forge?.[slot] ?? null}
+            onslotforge={(f) => rosterStore.setSlotForge(setKey, slot, f)}
             onchange={(item) => rosterStore.setEquipmentItem(setKey, slot, item)}
           />
+          {#if excess.length}
+            <p class="excess" role="status" data-testid="forge-excess">
+              The game allows {FORGE_STAT_STACK_LIMIT} gems and seals with the same stat in a gear set. {setMeta.label} has {excess.map((e) => `${e.count} with ${statLabel(e.stat)}`).join(', ')}.
+            </p>
+          {/if}
         </div>
         {#snippet footer()}
           <div class="socket-foot">
@@ -270,10 +335,38 @@
                   { value: 'default', label: 'Socketed, then rarity' },
                   { value: 'quality', label: 'Quality' },
                   { value: 'roll', label: 'Roll grade' },
+                  { value: 'picked', label: 'Most picked' },
+                  { value: 'worth', label: 'Worth (stat weights)' },
                 ]}
                 bind:value={sortBy}
               />
+              <Select label="Show" options={showOptions} bind:value={show} />
+              {#if weightsJobs.length > 1}
+                <Select label="Worth on" options={weightsJobs.map((j) => ({ value: j.id, label: basisOf(j) }))} value={weightsJob.id} onchange={(v) => (worthJobId = v)} />
+              {/if}
             </div>
+            {#if verdicts.size}
+              <p class="hint" data-testid="surplus-hint">
+                <span class="mono">{verdicts.size}</span> {verdicts.size === 1 ? 'stone is' : 'stones are'} surplus: no build can use {verdicts.size === 1 ? 'it' : 'them'}, so
+                {verdicts.size === 1 ? 'it is' : 'they are'} free to grind for <span class="mono">{surplusDust}</span> Stone Dust.
+              </p>
+            {/if}
+            <p class="hint" data-testid="usage-hint">
+              {#if poolResults.all === 0}
+                No saved Optimiser result has searched {realm === 'oblivion' ? 'Oblivion stones' : 'stones'} yet. Once one has, each stone says how often the best build socketed it.
+              {:else}
+                Each stone says how often the best build of a saved Optimiser result socketed it:
+                <span class="mono">{poolResults.all}</span> {poolResults.all === 1 ? 'result' : 'results'} searched {realm === 'oblivion' ? 'Oblivion stones' : 'stones'}. A stone counts from the first result known to have had it, so a new one says nothing until it has been in a run. It covers only the targets you have run.
+              {/if}
+            </p>
+            <p class="hint" data-testid="worth-hint">
+              {#if weightsJob}
+                Worth is each stone's own gain on {worthBasis}, from {weightsJobs.length > 1 ? 'the Stat weights result picked above' : 'the latest Stat weights result'}{#if isStale(weightsJob)}&nbsp;(out of date: the preset changed since){/if}.
+                It adds up the stone's stats one stone at a time, so it does not see a stat flattening across several stones.
+              {:else}
+                Run Stat weights on Builds &gt; Stat sheet to see what each stone is worth on a goal.
+              {/if}
+            </p>
             <StoneGrid
               stones={pool}
               sets={poolSets}
@@ -282,6 +375,12 @@
               {equippedStoneId}
               typeFilter={filterType}
               {sortBy}
+              {verdicts}
+              usage={usageById}
+              only={SHOWN[show]}
+              {worth}
+              {worthFormat}
+              worthTitle={weightsJob ? `This stone's stats, each as a share of a full roll after Amplify, times that stat's worth per roll on ${worthBasis}. A stat with no clear effect counts 0.` : ''}
               onSelect={(id) => (selectedStoneId = id)}
             />
           </div>
@@ -302,12 +401,14 @@
   .score-for p { margin: 0; }
   .step { display: inline-flex; align-items: center; gap: var(--sp-2); }
   .step-count { font-size: var(--fs-12); color: var(--text-muted); }
+  .excess { margin: var(--sp-3) 0 0; font-size: var(--fs-12); color: var(--status-warn); }
   .socket-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
   .socket-line { font-size: var(--fs-13); color: var(--text-soft); display: inline-flex; flex-wrap: wrap; gap: var(--sp-2); align-items: baseline; }
   .stat { color: var(--text-muted); font-size: var(--fs-12); }
   .muted { color: var(--text-muted); font-size: var(--fs-12); }
   .stones-layout { display: grid; grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr); gap: var(--sp-4); align-items: start; margin-top: var(--sp-1); }
   .grid-col { display: grid; gap: var(--sp-3); min-width: 0; }
+  .hint { margin: 0; font-size: var(--fs-12); color: var(--text-muted); }
   .grid-controls { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
   @media (max-width: 700px) {
     .layout, .stones-layout { grid-template-columns: 1fr; }

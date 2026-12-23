@@ -25,9 +25,9 @@ const OUT = path.join(ROOT, 'src/data/statPriority.json');
 // how strong a keep rate reads on the page.
 const STRONG_MIN = 1.15; // at or above: a clear pick
 const AVOID_MAX = 0.75; // at or below: clearly dropped
-// Attunement ban slots at max skill level (skills.md §5): 3, plus 1 for Mystic and Necromancer
+// Attunement ban slots at max skill level (skills.md §5): 3, plus 1 for Mystic and 2 for Necromancer
 // (classes.js CLASS_ATTUNEMENT_BONUS)
-const BAN_SLOTS = { WARRIOR: 3, SENTINEL: 3, MYSTIC: 4, NECROMANCER: 4 };
+const BAN_SLOTS = { WARRIOR: 3, SENTINEL: 3, MYSTIC: 4, NECROMANCER: 5 };
 const NEAR_TIE = 1.1; // within this of its group's first stat, a stat reads "≈"
 const SHRINK = 4; // pseudo-items pulling thin samples toward 1
 const MIN_PLAYERS = 20;

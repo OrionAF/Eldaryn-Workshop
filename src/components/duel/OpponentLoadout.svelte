@@ -2,7 +2,7 @@
   /**
    * OpponentLoadout.svelte - the combat loadout of one saved opponent: generic, utility and Ancient
    * sigils with a level and an activation condition each, the major glyphs of its ridden mount (an
-   * opponent has no mount to own them), and the sigil altar tier. The stat block is in the OpponentPanel, which renders this loadout under it.
+   * opponent has no mount to own them), its Godstones and Artificer's Glyph, and the sigil altar tier. The stat block is in the OpponentPanel, which renders this loadout under it.
    * Every write goes through rosterStore.updateOpponent, which re-normalises (illegal picks vanish).
    */
   import { rosterStore } from '../../lib/rosterStore.svelte.js';
@@ -18,6 +18,9 @@
   } from '../../lib/model/sigils.js';
   import { OPPONENT_SIGIL_CAP } from '../../lib/model/opponents.js';
   import { FREE_GLYPH_RARITIES, MOUNT_GLYPH_SOCKETS } from '../../lib/model/glyphs.js';
+  import { GODSTONE_SLOTS, MYTHIC_GLYPH_RARITIES, mythicGlyphPoolForClass } from '../../lib/game/professions.js';
+  import { propertyText } from '../../lib/build/effectText.js';
+  import GodstoneFields from '../gear/GodstoneFields.svelte';
   import Chip from '../Chip.svelte';
   import Select from '../ui/Select.svelte';
   import NumberField from '../ui/NumberField.svelte';
@@ -57,6 +60,14 @@
     else patch({ [e.slot]: { species: e.species, level: n } });
   }
   const setCondition = (species, c) => patch({ conditions: { ...opponent.conditions, [species]: c } });
+
+  // An effect works the same from either slot, so the two Godstones are simply the first and the second.
+  const godstones = $derived(opponent.godstones ?? []);
+  const setGodstone = (i, g) => patch({ godstones: Array.from({ length: GODSTONE_SLOTS.length }, (_, k) => (k === i ? g : godstones[k])).filter(Boolean) });
+  const propertyOptions = $derived([{ value: '', label: 'None' }, ...mythicGlyphPoolForClass(opponent.class).map((p) => ({ value: p.id, label: p.name }))]);
+  const glyphRarities = MYTHIC_GLYPH_RARITIES.map((r) => ({ value: r, label: r.charAt(0) + r.slice(1).toLowerCase() }));
+  const topGlyph = MYTHIC_GLYPH_RARITIES.at(-1);
+  const setProperty = (property) => patch({ mythicGlyph: property ? { property, rarity: opponent.mythicGlyph?.rarity ?? topGlyph } : null });
 
   const glyph = (id) => opponent.majorGlyphs.find((g) => g.glyphType === id);
   function toggleGlyph(id) {
@@ -137,6 +148,22 @@
     {/if}
   </div>
 
+  <div class="group">
+    <span class="cap-label">Mythic glyph</span>
+    <div class="pair">
+      <Select label="Property" options={propertyOptions} value={opponent.mythicGlyph?.property ?? ''} onchange={setProperty} />
+      <Select label="Mythic glyph rarity" options={glyphRarities} value={opponent.mythicGlyph?.rarity ?? topGlyph} disabled={!opponent.mythicGlyph} onchange={(rarity) => patch({ mythicGlyph: { ...opponent.mythicGlyph, rarity } })} />
+    </div>
+    {#if opponent.mythicGlyph}<p class="effect">{propertyText(opponent.mythicGlyph.property, opponent.mythicGlyph.rarity, opponent.class)}</p>{/if}
+  </div>
+
+  <div class="group">
+    <span class="cap-label">Godstones · {godstones.length}/{GODSTONE_SLOTS.length}</span>
+    {#each GODSTONE_SLOTS.slice(0, godstones.length + 1) as s, i (s)}
+      <GodstoneFields label="Godstone {i + 1}" value={godstones[i] ?? null} taken={godstones[1 - i]?.effect ?? null} onchange={(g) => setGodstone(i, g)} />
+    {/each}
+  </div>
+
   <div class="group altar">
     <Select label="Sigil altar tier" options={tierOptions} value={opponent.altarTier} onchange={(v) => patch({ altarTier: Number(v) })} />
   </div>
@@ -154,5 +181,7 @@
   .col-head { font-size: var(--fs-11); font-weight: var(--fw-bold); color: var(--text-muted); }
   .name { font-size: var(--fs-13); color: var(--text-soft); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .glyph-grid { display: grid; grid-template-columns: minmax(7rem, 14rem) minmax(8rem, 10rem); gap: var(--sp-2) var(--sp-3); align-items: center; justify-content: start; }
+  .pair { display: grid; grid-template-columns: minmax(8rem, 15rem) minmax(6rem, 10rem); gap: var(--sp-1) var(--sp-3); }
+  .effect { margin: 0; font-size: var(--fs-12); color: var(--text-soft); }
   .altar { max-width: 12rem; }
 </style>

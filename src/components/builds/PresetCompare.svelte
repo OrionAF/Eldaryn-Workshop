@@ -2,10 +2,11 @@
   /**
    * PresetCompare.svelte - B1 (ia.md §5.7): one column per preset, one row per property. Stat rows show
    * the effective value (the entered sheet when it applies, else the model) and the "Stats come from" row
-   * says which; a sheet the build has moved on from reads Stale. Clicking a loadout cell makes its preset active and opens Loadout. Clicking a column's name makes that
+   * says which. Stats and the gear row are those of the realm the character is in, as on the Stat Sheet; a sheet the build has moved on from reads Stale. Clicking a loadout cell makes its preset active and opens Loadout. Clicking a column's name makes that
    * preset active (G2). Move left / right, Duplicate and Delete are per column, and say why they are disabled.
    */
   import { rosterStore } from '../../lib/rosterStore.svelte.js';
+  import { activeRealmOf } from '../../lib/model/oblivion.js';
   import { computePresetStats } from '../../lib/build/stats.js';
   import { sheetKeysForClass } from '../../lib/engine/pipeline/sheet.js';
   import { MIN_PRESETS, MAX_PRESETS } from '../../lib/model/presets.js';
@@ -36,8 +37,9 @@
   };
 
   const presets = $derived(character.presets);
+  const realm = $derived(activeRealmOf(character));
   const shown = $derived(new Set(sheetKeysForClass(character.class)));
-  const stats = $derived(Object.fromEntries(presets.map((p) => [p.id, computePresetStats(character, p.id)])));
+  const stats = $derived(Object.fromEntries(presets.map((p) => [p.id, computePresetStats(character, p.id, { realm })])));
   const relicCap = $derived(relicSlotCap(character.level, character.extraRelicSlots));
 
   function boardOf(p) {
@@ -61,7 +63,7 @@
       });
     }
     out.push(
-      { id: 'gear', edit: true, label: 'Gear set', cells: presets.map((p) => `${SET_LABELS[p.equipmentSet]} · ${filledSlots(character, `set${p.equipmentSet}`)} items`) },
+      { id: 'gear', edit: true, label: 'Gear set', cells: presets.map((p) => (realm === 'oblivion' ? `Oblivion · ${filledSlots(character, 'oblivion')} items` : `${SET_LABELS[p.equipmentSet]} · ${filledSlots(character, `set${p.equipmentSet}`)} items`)) },
       { id: 'talents', edit: true, label: 'Talent set', cells: presets.map((p) => talentSetLabel(character, p.talentSet)) },
       { id: 'pet', edit: true, label: 'Pet', cells: presets.map((p) => petLabel(character, p.petId) ?? 'None') },
       { id: 'mount', edit: true, label: 'Mount', cells: presets.map((p) => mountLabel(character, p.mountId) ?? 'None') },
@@ -106,6 +108,9 @@
       New preset
     </Button>
   {/snippet}
+  {#if realm === 'oblivion'}
+    <p class="realm" data-testid="compare-realm"><span aria-hidden="true">◆</span> Stats use your <b>Oblivion gear</b>, which every preset shares. Switch to the base realm to compare the presets' own gear sets.</p>
+  {/if}
   <p class="scroll-hint">Scroll sideways to see every preset. The property names stay in view.</p>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (a scrollable region must be focusable) -->
   <div class="scroll" tabindex="0" role="region" aria-label="Preset comparison, scrolls sideways on narrow screens">
@@ -202,6 +207,8 @@
 </Panel>
 
 <style>
+  .realm { margin: 0 0 var(--sp-2); color: var(--text-soft); font-size: var(--fs-13); }
+  .realm b, .realm span { color: var(--scope-oblivion); }
   .scroll { overflow-x: auto; max-width: 100%; }
   .scroll-hint { display: none; margin: 0 0 var(--sp-2); font-size: var(--fs-12); color: var(--text-muted); }
   /* The property column stays put while the preset columns scroll under it. */

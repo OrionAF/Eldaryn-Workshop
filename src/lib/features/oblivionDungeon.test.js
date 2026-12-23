@@ -33,14 +33,14 @@ describe('oblivionFighter / runFloorScan', () => {
   it('builds the Oblivion-realm fighter', () => {
     expect(oblivionFighter(fixtureCharacter('WARRIOR'), 'p1').realm).toBe('oblivion');
   });
-  it('runs a scan through the task facade and forwards maxMs / applyOutputCut', async () => {
-    const scan = runFloorScan(fixtureCharacter('WARRIOR'), { presetId: 'p1', from: 1, to: 1, n: 2, maxMs: 300000, applyOutputCut: true });
+  it('runs a scan through the task facade and forwards maxMs', async () => {
+    const scan = runFloorScan(fixtureCharacter('WARRIOR'), { presetId: 'p1', from: 1, to: 1, n: 2, maxMs: 300000 });
     expect(scan.fighter.realm).toBe('oblivion');
     const r = await scan.promise;
     expect(r.rows).toHaveLength(1);
     expect(r.rows[0].n).toBe(2);
     expect(r.assumptions.find((a) => a.key === 'fight-cap').text).toContain('5 minutes');
-    expect(r.assumptions.map((a) => a.key)).toContain('output-cut-applied');
+    expect(r.assumptions.map((a) => a.key)).toContain('oblivion-rift');
     expect(typeof scan.cancel).toBe('function');
   });
 });

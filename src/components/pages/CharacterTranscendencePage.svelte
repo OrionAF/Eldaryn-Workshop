@@ -5,18 +5,22 @@
    * with no link follows the active board here (legality.resolveTranscendencePreset), and "Used by" says so.
    * Ichor is information only, never a gate (docs/Reference/Game/transcendence.md §1, §6, §9).
    * Graph rules live in lib/transcendence.js; the stat sums here are display of the same bonuses.
-   * The totals (nodes, Ichor, per-side progress, allocated bonuses) are the page's inspector content.
+   * The totals (nodes, Ichor, per-side progress, allocated bonuses, glyphs) are the page's inspector content.
+   * Glyph sockets (doc §8): a click on a socket opens its editor in a drawer; the glyphs belong to the board.
    */
   import { rosterStore } from '../../lib/rosterStore.svelte.js';
   import { classLabel } from '../../lib/game/classes.js';
   import { orderStats } from '../../lib/ui/statOrder.js';
   import { transcendenceBoard, TRANSCENDENCE_CONSTANTS } from '../../lib/game/transcendence.js';
   import {
-    boardKeyFor, allocCost, removeRefund, setTotalCost, canAllocateNode, sideProgress, transcendenceBonuses,
+    boardKeyFor, allocCost, removeRefund, setTotalCost, canAllocateNode, sideProgress,
   } from '../../lib/transcendence.js';
+  import { boardGlyphView, boardBonuses, glyphLabel, SOCKET_STATE_TEXT } from '../../lib/build/transcendenceGlyphs.js';
   import { MAX_TRANSCENDENCE_PRESETS, DEFAULT_TRANSCENDENCE_ID } from '../../lib/model/transcendence.js';
   import BoardGrid from '../transcendence/BoardGrid.svelte';
   import NodeDrawer from '../transcendence/NodeDrawer.svelte';
+  import GlyphSocketEditor from '../transcendence/GlyphSocketEditor.svelte';
+  import Drawer from '../ui/Drawer.svelte';
   import ConfirmButton from '../ConfirmButton.svelte';
   import Panel from '../ui/Panel.svelte';
   import EmptyState from '../ui/EmptyState.svelte';
@@ -42,7 +46,11 @@
   const boardKey = $derived(boardKeyFor(character.class, spec));
   const board = $derived(boardKey ? transcendenceBoard(boardKey) : null);
   const spent = $derived(boardKey ? setTotalCost(boardKey, ids) : 0);
-  const bonuses = $derived(boardKey ? orderStats(Object.entries(transcendenceBonuses(boardKey, ids)), character.class, ([key]) => key) : []);
+  const glyphs = $derived(active.glyphs ?? {});
+  const glyphView = $derived(boardGlyphView(board, ids, glyphs));
+  const bonuses = $derived(board ? orderStats(Object.entries(boardBonuses(board, ids, glyphs)), character.class, ([key]) => key) : []);
+  // Sockets holding a glyph, numbered in board order so a row in the inspector can name its socket.
+  const socketed = $derived(glyphView.sockets.map((s, i) => ({ ...s, number: i + 1 })).filter((s) => s.glyph));
   const attack = $derived(boardKey ? sideProgress(boardKey, 'attack', ids) : { got: 0, total: 0 });
   const defense = $derived(boardKey ? sideProgress(boardKey, 'defense', ids) : { got: 0, total: 0 });
   const users = $derived(boardUsers(character, active.id));
@@ -73,8 +81,38 @@
     return () => mq.removeEventListener('change', onChange);
   });
 
+  // The socket whose editor is open, and whether every glyph's reach is drawn (the game's "Glyph ranges").
+  let socketId = $state(null);
+  let socketOpen = $state(false);
+  let showRanges = $state(false);
+  const openSocket = $derived(socketOpen ? glyphView.bySocket.get(socketId) ?? null : null);
+  const socketNumber = (id) => glyphView.sockets.findIndex((s) => s.socketId === id) + 1;
+  // Ringed on the board: the reach of the socket being edited or hovered, or of every glyph with ranges on.
+  const reachIds = $derived.by(() => {
+    const focus = openSocket ?? (hovered?.node.kind === 'socket' ? glyphView.bySocket.get(hovered.node.id) : null);
+    if (focus) return new Set(focus.reach);
+    return showRanges ? new Set(socketed.flatMap((s) => s.reach)) : null;
+  });
+  // Another board, class or spec has other sockets and picks: close the editor instead of following.
+  $effect(() => {
+    void active.id; void boardKey;
+    socketOpen = false;
+  });
+
+  function editSocket(id) {
+    hovered = null;
+    socketId = id;
+    socketOpen = true;
+  }
+
+  function setGlyph(glyph) {
+    const result = rosterStore.setTranscendenceGlyph(socketId, glyph);
+    if (result !== 'ok') setStatus('That glyph could not be placed');
+  }
+
   const isOwned = (node) => ids.includes(node.id);
   const selectable = (node) => node.kind !== 'socket' && node.kind !== 'start';
+  const boostOf = (node, stat) => glyphView.boosts.get(node.id)?.find((b) => b.stat === stat) ?? null;
 
   function nodeCost(node) {
     if (!selectable(node) || isOwned(node)) return null;
@@ -101,6 +139,7 @@
   }
 
   function onSelect(node) {
+    if (node.kind === 'socket') return editSocket(node.id);
     if (!selectable(node)) return;
     if (isMobile) drawerNode = node;
     else toggleNode(node);
@@ -137,6 +176,24 @@
       </ul>
     {:else}
       <p class="hint">No nodes allocated yet.</p>
+    {/if}
+    {#if socketed.length}
+      <h3 class="micro-label glyph-head">Glyphs</h3>
+      <ul class="glyph-list" aria-label="Socketed glyphs">
+        {#each socketed as s (s.socketId)}
+          <li>
+            <button type="button" class="glyph-row" onclick={() => editSocket(s.socketId)}>
+              <span class="glyph-name">Socket {s.number}: {glyphLabel(s.glyph)}</span>
+              <span class="hint">
+                {#if s.state !== 'awake'}{SOCKET_STATE_TEXT[s.state]}
+                {:else if Object.keys(s.gain).length === 0}Adds nothing yet
+                {:else}{orderStats(Object.entries(s.gain), character.class, ([key]) => key).map(([stat, value]) => `${statLabel(stat)} ${formatNodeStat(stat, value)}`).join(', ')}{/if}
+              </span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+      <p class="hint">The bonuses above include the glyphs.</p>
     {/if}
   </Panel>
 {/snippet}
@@ -196,19 +253,31 @@
         <button type="button" class="filter-clear" onclick={() => (filterStats = [])}>Clear</button>
       {/if}
     </div>
+    {#if socketed.length}
+      <button type="button" class="filter-chip ranges" class:active={showRanges} aria-pressed={showRanges} onclick={() => (showRanges = !showRanges)}>Glyph ranges</button>
+    {/if}
   </div>
 
   {#key boardKey}
-    <BoardGrid {boardKey} nodes={board.nodes} allocatedIds={ids} highlightStats={filterSet} {onSelect} {onHover} />
+    <BoardGrid {boardKey} nodes={board.nodes} allocatedIds={ids} highlightStats={filterSet} {glyphView} {reachIds} {onSelect} {onHover} />
   {/key}
 
   {#if hovered && !isMobile}
     <div class="tooltip" style="left: {hovered.x + 14}px; top: {hovered.y + 14}px;">
       <div class="tooltip-title">{KIND_LABEL[hovered.node.kind]}{hovered.node.kind === 'minor' ? '' : `: ${hovered.node.name}`}</div>
       {#each hovered.node.stats as s (s.stat)}
-        <div class="tooltip-stat">{statLabel(s.stat)}: {formatNodeStat(s.stat, s.value)}</div>
+        {@const boost = isOwned(hovered.node) ? boostOf(hovered.node, s.stat) : null}
+        <div class="tooltip-stat">
+          {statLabel(s.stat)}: {formatNodeStat(s.stat, boost ? s.value * (1 + boost.strength) : s.value)}
+          {#if boost}<span class="tooltip-boost">({formatNodeStat(s.stat, s.value)}, {Math.round(boost.strength * 100)}% stronger from the glyph in socket {socketNumber(boost.socketId)})</span>{/if}
+        </div>
       {/each}
-      {#if hovered.node.kind === 'socket'}<div class="tooltip-stat">Coming soon</div>{/if}
+      {#if hovered.node.kind === 'socket'}
+        {@const s = glyphView.bySocket.get(hovered.node.id)}
+        <div class="tooltip-stat">Socket {socketNumber(hovered.node.id)}{s.glyph ? `: ${glyphLabel(s.glyph)}` : ''}</div>
+        <div class="tooltip-cost">{SOCKET_STATE_TEXT[s.state]}</div>
+        <div class="tooltip-cost">Click to {s.glyph ? 'change' : 'socket'} a glyph</div>
+      {/if}
       {#if nodeCost(hovered.node) != null}
         <div class="tooltip-cost">Cost: {nodeCost(hovered.node)} Ichor</div>
       {:else if isOwned(hovered.node)}
@@ -218,6 +287,18 @@
   {/if}
 
   </Panel>
+
+  <Drawer bind:open={socketOpen} title={openSocket ? `Glyph Socket ${socketNumber(openSocket.socketId)}` : 'Glyph Socket'}>
+    {#snippet meta()}<span class="hint">Changes save as you edit · board: {active.name}</span>{/snippet}
+    {#if openSocket}
+      <GlyphSocketEditor socket={openSocket} {board} allocatedIds={ids} playerClass={character.class} onChange={setGlyph} />
+    {/if}
+    {#snippet footer()}
+      {#if openSocket?.glyph}<Button variant="ghost" size="small" onclick={() => setGlyph(null)}>Remove glyph</Button>{/if}
+      <span class="grow"></span>
+      <Button variant="primary" onclick={() => (socketOpen = false)}>Done</Button>
+    {/snippet}
+  </Drawer>
 
   {#if isMobile && drawerNode}
     <NodeDrawer
@@ -267,6 +348,26 @@
   .filter-chip:hover { border-color: var(--brass-400); color: var(--text-ink); }
   .filter-chip.active { background: var(--brass-tint); border-color: var(--brass-400); color: var(--brass-200); }
   .filter-clear { background: none; border-style: dashed; }
+  .ranges { margin-left: auto; }
+  .grow { flex: 1; }
+  .glyph-head { margin: var(--sp-4) 0 var(--sp-2); }
+  .glyph-list { list-style: none; padding: 0; margin: 0 0 var(--sp-2); display: grid; gap: var(--sp-1); }
+  .glyph-row {
+    display: grid;
+    gap: 2px;
+    width: 100%;
+    padding: var(--sp-2);
+    background: var(--surface-3);
+    border: 1px solid var(--line-control);
+    border-radius: var(--r-1);
+    color: var(--text-ink);
+    font: inherit;
+    font-size: var(--fs-13);
+    text-align: left;
+    cursor: pointer;
+  }
+  .glyph-row:hover { border-color: var(--brass-400); }
+  .tooltip-boost { color: var(--text-muted); }
   .totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2) var(--sp-4); margin: 0; }
   .totals div { display: grid; gap: 2px; }
   .totals dt { font-size: var(--fs-11); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--text-soft); }

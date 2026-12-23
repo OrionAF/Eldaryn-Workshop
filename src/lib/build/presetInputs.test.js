@@ -29,6 +29,20 @@ describe('Transcendence level gates in the build (transcendence.md §1, §9)', (
   });
 });
 
+describe('Transcendence glyphs in the build (transcendence.md §8)', () => {
+  it('a glyph on the running board boosts the nodes it reaches', () => {
+    const c = fixtureCharacter('WARRIOR');
+    const board = c.transcendence.presets[0];
+    board.allocatedNodeIds = ['n_0,-12', 'n_0,-13']; // the engine sums whatever ids it is given; these two sit under the centre socket
+    const plain = buildPresetInputs(c, 'p1').args[9];
+    board.glyphs = { 'soc_0,-14': { family: 'focus', rarity: 'EPIC', stats: ['hpRegenFlat'] } };
+    const boosted = buildPresetInputs(c, 'p1').args[9];
+    // in reach and allocated: n_0,-13 (HP Regen 0.6) and n_0,-12 (Attack Speed, not picked)
+    expect(boosted.hpRegenFlat - plain.hpRegenFlat).toBeCloseTo(0.6 * 0.25, 12);
+    expect(boosted.attackSpeedFlat).toBe(plain.attackSpeedFlat);
+  });
+});
+
 function statsLinkedTo(c, id) {
   const copy = JSON.parse(JSON.stringify(c));
   copy.presets.find((p) => p.id === 'p2').transcendencePresetId = id;

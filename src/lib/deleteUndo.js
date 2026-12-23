@@ -43,6 +43,29 @@ export function deleteOpponentWithUndo(opponent, onRestored = () => {}) {
   return true;
 }
 
+/**
+ * Remove every saved opponent of the current character, with one Undo on the toast.
+ * @param {() => void} [onRestored] called after an Undo brought them back
+ * @returns {number} how many were removed
+ */
+export function deleteAllOpponentsWithUndo(onRestored = () => {}) {
+  const n = rosterStore.removeAllOpponents();
+  if (!n) return 0;
+  const what = (k) => `${k} opponent${k === 1 ? '' : 's'}`;
+  notify(`Removed ${what(n)}`, {
+    action: {
+      label: 'Undo',
+      run: () => {
+        const back = rosterStore.restoreAllOpponents();
+        if (!back) return notify('Can no longer undo removing the opponents.', { kind: 'warn' });
+        notify(back < n ? `Restored ${back} of ${what(n)}: the library is full.` : `Restored ${what(back)}`, { kind: back < n ? 'warn' : 'success' });
+        return onRestored();
+      },
+    },
+  });
+  return n;
+}
+
 function undoOpponent(id, name, onRestored) {
   const status = rosterStore.removedOpponentStatus(id);
   if (status === 'none') {

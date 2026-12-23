@@ -75,8 +75,33 @@ function speciesHasThorns(sp) {
 }
 
 /**
+ * Mythic glyph properties that reward taking hits or losing HP, shields or crits, so for their owner (and for
+ * whoever fights it) no stat is "more is better": Defiance (below an HP share), Shatter (a broken shield),
+ * Riposte (a blocked or dodged hit), Momentum (a hit that does not crit, so an extra Double Hit too, resets it)
+ * and Death Pact (a killed minion).
+ */
+const STRICT_PROPERTIES = new Set(['defiance', 'shatter', 'riposte', 'momentum', 'death_pact']);
+/** Properties whose value does not depend on a stat the damage-only comparison drops. */
+const DAMAGE_ONLY_PROPERTIES = new Set(['twin_fang', 'festering_mark']);
+
+/**
+ * What the fight effects on a stat bundle (a sheet or a PVE player entity) do to the comparison:
+ *  - `strict`: compare every stat for equality;
+ *  - `thorns`: the owner deals damage when hit (Reprisal, Spiked Fury);
+ *  - `keepDefence`: the damage-only comparison does not hold (an effect reads Fear, control or the spells cast).
+ */
+export function procTraits(x) {
+  const id = x?.mythicGlyph?.id ?? null;
+  return {
+    strict: STRICT_PROPERTIES.has(id),
+    thorns: id === 'spiked_fury' || (x?.godstoneGuard ?? []).some((g) => g.kind === 'reflect'),
+    keepDefence: (id !== null && !DAMAGE_ONLY_PROPERTIES.has(id)) || (x?.godstoneSpell ?? []).length > 0,
+  };
+}
+
+/**
  * Whether a Fighter fights with a thorns source: a sigil whose entry has thorns, the Iron Bastion glyph's thorns,
- * or a running spell with thorns. A fighter whose duel arguments cannot be built counts as having one (the safe side).
+ * a running spell with thorns, or a fight effect that counts as one (procTraits). A fighter whose duel arguments cannot be built counts as having one (the safe side).
  */
 export function fighterHasThorns(fighter) {
   if (!fighter) return false;
@@ -84,6 +109,8 @@ export function fighterHasThorns(fighter) {
     const species = [...(fighter.sigils ?? []), fighter.utility, fighter.ancient].filter(Boolean).map((s) => s.species);
     if (species.some(speciesHasThorns)) return true;
     const args = fighterDuelArgs(fighter);
+    const procs = procTraits(args.stats);
+    if (procs.strict || procs.thorns) return true;
     if ((args.glyphCombat?.ironBastionThornsPercent ?? 0) > 0) return true;
     return (args.spells ?? []).some((s) => (s.spell?.thornsPercent ?? 0) > 0);
   } catch {
@@ -145,20 +172,22 @@ export function engineView(fighter, mode) {
     const p = numericSplit(player);
     const stats = { ...p.stats, ...Object.fromEntries(Object.entries(minionStats).map(([k, v]) => [`minion.${k}`, v])) };
     const rest = { ...other, stack: { ...other.stack, equipped: stackEntries(other.stack.equipped, other.stack.ctx) }, player: p.rest, oblivionPower: fighter.realm === 'oblivion' ? Math.round(Number(fighter.stats?.totalOblivionPower) || 0) : null };
-    const thorns = (inputs.thornsPercent ?? 0) > 0 || inputs.spells.some((s) => (s.spell?.thornsPercent ?? 0) > 0)
+    const procs = procTraits(player);
+    const thorns = procs.thorns || (inputs.thornsPercent ?? 0) > 0 || inputs.spells.some((s) => (s.spell?.thornsPercent ?? 0) > 0)
       || (inputs.stack.equipped ?? []).some((e) => speciesHasThorns(typeof e === 'string' ? e : e?.species));
     return {
-      stats, rest, thorns, spells: inputs.spells, summon: !!inputs.summon, hp: player.maxHp,
+      stats, rest, thorns, procs, spells: inputs.spells, summon: !!inputs.summon, hp: player.maxHp,
       fluxFromHits: (inputs.conduits.earthen + inputs.conduits.dark) > 0, equippedKey: 'stack',
     };
   }
   const args = mode === 'fortress' ? fortressPlayerDuelArgs(fighter) : fighterDuelArgs(fighter);
   const { stats: s, ...other } = args;
   const p = numericSplit(s);
-  const thorns = (args.glyphCombat?.ironBastionThornsPercent ?? 0) > 0 || (args.spells ?? []).some((x) => (x.spell?.thornsPercent ?? 0) > 0)
+  const procs = procTraits(s);
+  const thorns = procs.thorns || (args.glyphCombat?.ironBastionThornsPercent ?? 0) > 0 || (args.spells ?? []).some((x) => (x.spell?.thornsPercent ?? 0) > 0)
     || (mode !== 'fortress' && (args.equipped ?? []).some(speciesHasThorns));
   return {
-    stats: p.stats, rest: { ...other, equipped: stackEntries(other.equipped, args.stackCtx), stats: p.rest }, thorns, spells: args.spells ?? [], summon: !!args.summon, hp: s.totalHp,
+    stats: p.stats, rest: { ...other, equipped: stackEntries(other.equipped, args.stackCtx), stats: p.rest }, thorns, procs, spells: args.spells ?? [], summon: !!args.summon, hp: s.totalHp,
     fluxFromHits: ((s.totalEarthenConduit ?? 0) + (s.totalDarkConduit ?? 0)) > 0, equippedKey: 'equipped',
   };
 }
@@ -170,6 +199,7 @@ export function engineView(fighter, mode) {
  * player's own HP.
  */
 export function damageOnly(view, ctx) {
+  if (view.procs?.keepDefence) return false;
   if (ctx.harmless) return true;
   if (ctx.fortressMaxDamage == null || ctx.otherThorns) return false;
   if (!(view.hp > ctx.fortressMaxDamage) || view.thorns || view.summon) return false;
@@ -191,11 +221,11 @@ function projectDamageOnly(view) {
 /**
  * The comparison form of a view: `{restKey, stats, eq}` where `stats` are compared as "more is better" and `eq`
  * holds the stats compared for equality (hit-taken stats while a thorns source is active; every stat while an
- * enemy has one).
+ * enemy has one or the view's own fight effects are `strict`).
  */
 export function comparisonForm(view, ctx, { projected }) {
   const base = projected ? projectDamageOnly(view) : { stats: view.stats, rest: view.rest };
-  const strict = ctx.otherThorns === 'enemy';
+  const strict = ctx.otherThorns === 'enemy' || !!view.procs?.strict;
   const thorns = !projected && (view.thorns || ctx.otherThorns === 'ally');
   const stats = {};
   const eq = {};

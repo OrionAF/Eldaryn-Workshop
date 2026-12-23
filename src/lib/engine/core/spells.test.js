@@ -162,6 +162,14 @@ describe('processSpellsTick: DAMAGE hit, modSpellDmg and k (L1090892-1090927, L1
     r = processSpellsTick(ready([cfg('B', blade())]), { ...base, spellVamp: 200, healingMult: 0.5 }, none());
     expect(r.ownerVampHeal).toBe(220); // 550*0.5*80/100
   });
+  it('3.0.1: vampCutPercent replaces the wound on spell vamp; undefined falls back to it', () => {
+    let r = processSpellsTick(ready([cfg('B', blade())]), { ...base, spellVamp: 10, healReductionPercent: 60, vampCutPercent: 40 }, none());
+    expect(r.ownerVampHeal).toBe(33); // round(55 * 0.6)
+    r = processSpellsTick(ready([cfg('B', blade())]), { ...base, spellVamp: 10, healReductionPercent: 60, vampCutPercent: 0 }, none());
+    expect(r.ownerVampHeal).toBe(55);
+    r = processSpellsTick(ready([cfg('B', blade())]), { ...base, spellVamp: 10, healReductionPercent: 60, vampCutPercent: undefined }, none());
+    expect(r.ownerVampHeal).toBe(22); // round(55 * 0.4)
+  });
   it('selfHealPercent heals floor(dmg*healingMult*p/100); paralyze / silence / fear take the max', () => {
     const rts = ready([
       cfg('A', blade({ selfHealPercent: 10, paralyzeMs: 1000, fearMs: 800 })),

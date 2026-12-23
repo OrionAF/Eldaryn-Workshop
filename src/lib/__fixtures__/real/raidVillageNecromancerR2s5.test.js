@@ -85,10 +85,10 @@ describe('real Village raid logs of 2026-11-28 (raid_2 steps 5-6, Necromancer L3
 
 describe('the app\'s raid fight for this character against the 2026-11-28 logs', () => {
   const prepared = preparePveFighter(fighter);
-  // nothing else draws (no crit); the mobs' random start points change only the minion's HP, and with it
-  // which of its heals are capped, so those rows are left out
+  // nothing draws (no crit), so the rows are the server's, the mobs' swings included; the sizes of a few
+  // minion heals near its max HP still differ, so heals are left out
   const key = (e) => `${e.timestamp} ${e.type} ${e.damage} ${e.mobIndex} ${e.mobHpAfter}`;
-  const keep = (rows) => rows.filter((e) => e.type !== 'minion_damaged' && e.type !== 'minion_heal').map(key);
+  const keep = (rows) => rows.filter((e) => e.type !== 'minion_heal').map(key);
 
   STEPS.forEach((step, n) => {
     it(`raid_2 step ${step}: the replay rules pass and the rows match the log (seeds 1-5)`, () => {

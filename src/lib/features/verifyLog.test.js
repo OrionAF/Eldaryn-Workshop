@@ -13,8 +13,12 @@ import { buildFighter } from '../build/fighter.js';
 import { simulateWorldBoss, worldBossResponseOf } from '../engine/pve/worldBossReplay.js';
 import { laneRng } from '../engine/rng.js';
 import {
-  FIGHT_KINDS, STEP_OPTIONS, detectFightKind, fightLogEvents, fortressGroupOf, describeFight, verifyFightLog, isPveKind,
+  FIGHT_KINDS, STEP_OPTIONS, detectFightKind, fightLogEvents, fortressGroupOf, describeFight, verifyFightLog, isPveKind, oblivionRunOf,
 } from './verifyLog.js';
+import { simulatePve } from '../engine/pve/fight.js';
+import { oblivionFloorMob } from '../engine/pve/enemies.js';
+import { dungeonResponseOf } from '../engine/pve/dungeonReplay.js';
+import { mulberry32 } from '../engine/rng.js';
 
 const fighterOf = (profile) => {
   const c = normaliseCharacter(gameProfileToCharacter(profile));
@@ -88,10 +92,34 @@ describe('describeFight', () => {
 });
 
 describe('verifyFightLog', () => {
-  it('lists the seven fights, arena first, and the eight steps', () => {
-    expect(FIGHT_KINDS.map((k) => k.id)).toEqual(['arena', 'dungeon', 'raid', 'worldBoss', 'fortressBoss', 'celestial', 'crusade']);
+  it('lists the eight fights, arena first, and the eight steps', () => {
+    expect(FIGHT_KINDS.map((k) => k.id)).toEqual(['arena', 'dungeon', 'raid', 'oblivion', 'worldBoss', 'fortressBoss', 'celestial', 'crusade']);
     expect(STEP_OPTIONS.map((o) => o.value)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
-    expect(FIGHT_KINDS.filter((k) => isPveKind(k.id)).map((k) => k.id)).toEqual(['dungeon', 'raid', 'worldBoss', 'fortressBoss', 'celestial', 'crusade']);
+    expect(FIGHT_KINDS.filter((k) => isPveKind(k.id)).map((k) => k.id)).toEqual(['dungeon', 'raid', 'oblivion', 'worldBoss', 'fortressBoss', 'celestial', 'crusade']);
+  });
+
+  it('oblivion: the floor and the power are read from the response, and the fight the app simulates passes', () => {
+    const fighter = { stats: { totalHp: 4e6, totalAttack: 3e5, totalAttackSpeed: 1.2, totalDoubleHit: 0.1, totalCritChance: 0.2, totalCritDamage: 1.8,
+      totalLifesteal: 0.05, totalHpRegen: 0.01, totalDamageReduction: 0.1, totalBlockChance: 0.1, totalMissChance: 0.05, totalBlindChance: 0,
+      totalParalyzeChance: 0, totalPenetration: 0.1, totalPvpAttack: 0, totalPvpDefense: 0, totalOblivionPower: 0 }, class: 'WARRIOR', spec: null, sigils: [] };
+    const mob = oblivionFloorMob(6);
+    const sim = simulatePve({ fighter, enemy: mob, mode: 'oblivion', oblivion: { power: 0 }, rng: mulberry32(1), log: true });
+    // floor-prepare's shape: the fight at the top, the floor only as its mob's Max Health
+    const prepare = { ...dungeonResponseOf(sim, { shieldMax: 0 }).result, mob: { maxHp: mob.hp }, status: { oblivionPower: 0, floors: [] } };
+    expect(detectFightKind(prepare)).toBe('oblivion');
+    expect(detectFightKind({ fight: prepare, status: prepare.status })).toBe('oblivion');
+    expect(detectFightKind({ ticks: [{ type: 'player_instability' }] })).toBe('oblivion');
+    expect(oblivionRunOf(prepare)).toEqual({ floor: 6, power: 0 });
+    expect(oblivionRunOf({ ticks: [] })).toEqual({ floor: null, power: null });
+    expect(describeFight('oblivion', { floor: 6 })).toBe('Oblivion Floor 6');
+    expect(describeFight('oblivion', {})).toBe('Oblivion Floor');
+    const full = verifyFightLog(prepare, { kind: 'oblivion', attacker: fighter });
+    expect(full.rules.filter((r) => r.status === 'fail')).toEqual([]);
+    expect(statuses(full).instability).toBe('pass');
+    expect(statuses(full)['hit-sizes']).toBe('pass');
+    // the wrong floor: its pulses and its mob are another size
+    const wrong = verifyFightLog(prepare, { kind: 'oblivion', attacker: fighter, target: { floor: 7 } });
+    expect(wrong.rules.some((r) => r.status === 'fail')).toBe(true);
   });
 
   it('dungeon: the real run passes every rule with its sheet and step, and skips the sheet rules without them', () => {

@@ -3,6 +3,9 @@
 // reads its purpose's lane of that rng ('crit', 'double', 'disrupt'); a plain rng is its own lanes.
 
 import { lane } from '../rng.js';
+import {
+  advanceMythicMomentum, consumeMythicRiposte, mythicCcMs, mythicCcTag, mythicMomentumCritBonus, rollMythicCrushingWeight, rollMythicTwinFang,
+} from './mythicGlyph.js';
 
 // Status constants: L1089570-1089584 (module 3963); values in Game/combat-pve.md §8.1.
 export const DISRUPTION_SILENCE_MS = 3000;
@@ -28,18 +31,49 @@ export function applyDamageReduction(damage, damageReductionPercent) {
 /**
  * One swing. Draw 1 (always): crit, `rng()*100 < critChance`; crit damage is `round(attack*critDamage)`.
  * Draw 2 (only when doubleHit > 0): double hit, `rng()*100 < doubleHit`.
+ * `mrt` is the swinger's mythic glyph runtime (3.0.2): an armed Riposte replaces the crit roll, Momentum
+ * raises a crit's damage, and Twin Fang rolls a crit for the double hit (`doubleHitCrit`). `mythicGlyph` is the
+ * log tag of the first two.
  * @param {{attack:number, critChance:number, critDamage:number, doubleHit:number}} e
  * @param {() => number} rng
- * @returns {{damage:number, isCrit:boolean, isDoubleHit:boolean, doubleHitDamage:number}}
+ * @param {import('./mythicGlyph.js').MythicRuntime|null} [mrt]
+ * @returns {{damage:number, isCrit:boolean, isDoubleHit:boolean, doubleHitDamage:number, doubleHitCrit?:true, mythicGlyph?:string}}
  */
-export function rollAttackDamage(e, rng) {
+export function rollAttackDamage(e, rng, mrt = null) {
+  if (mrt !== null) return rollMythicAttackDamage(e, rng, mrt);
   const isCrit = lane(rng, 'crit')() * 100 < e.critChance;
   const damage = isCrit ? Math.round(e.attack * e.critDamage) : e.attack;
   const isDoubleHit = e.doubleHit > 0 ? lane(rng, 'double')() * 100 < e.doubleHit : false;
   return { damage, isCrit, isDoubleHit, doubleHitDamage: isDoubleHit ? e.attack : 0 };
 }
 
-// port of rollPenetrationCritMult L1086048-1086072
+// rollAttackDamage with a mythic glyph (3.0.2). The client skips the crit draw of an armed Riposte; here it is
+// drawn and dropped, so the crit lane stays aligned between two builds.
+function rollMythicAttackDamage(e, rng, mrt) {
+  const critRoll = lane(rng, 'crit')() * 100 < e.critChance;
+  const riposte = consumeMythicRiposte(mrt);
+  const isCrit = riposte || critRoll;
+  const bonus = isCrit ? mythicMomentumCritBonus(mrt) : 0;
+  const damage = isCrit ? Math.round(e.attack * (e.critDamage + bonus)) : e.attack;
+  advanceMythicMomentum(mrt, isCrit);
+  const isDoubleHit = e.doubleHit > 0 ? lane(rng, 'double')() * 100 < e.doubleHit : false;
+  const doubleHitCrit = isDoubleHit && rollMythicTwinFang(mrt, e.critChance);
+  const out = {
+    damage, isCrit, isDoubleHit, doubleHitDamage: !isDoubleHit ? 0 : doubleHitCrit ? Math.round(e.attack * e.critDamage) : e.attack,
+  };
+  if (doubleHitCrit) out.doubleHitCrit = true;
+  if (riposte) out.mythicGlyph = 'riposte';
+  else if (bonus > 0) out.mythicGlyph = 'momentum';
+  return out;
+}
+
+// port of rollPenetrationCrit 2.10.2 L1127215-1127236
+/** Whether a penetrating (blocked or missed) hit crits. Draws once only when critChance > 0. */
+export function rollPenetrationCrit(e, rng) {
+  return e.critChance > 0 && lane(rng, 'crit')() * 100 < e.critChance;
+}
+
+// port of rollPenetrationCritMult L1086048-1086072 (2.10.2 L1127199-1127213 calls rollPenetrationCrit: same draw)
 /**
  * Crit multiplier for a penetrating (blocked) hit: `critDamage` on a crit, else 1.
  * Draws once only when critChance > 0.
@@ -48,6 +82,8 @@ export function rollPenetrationCritMult(e, rng) {
   if (e.critChance > 0 && lane(rng, 'crit')() * 100 < e.critChance) return e.critDamage;
   return 1;
 }
+
+const tagged = (id) => (id === undefined ? null : { mythicGlyph: id });
 
 // port of rollDisruption L1086073-1086166
 /**
@@ -58,9 +94,12 @@ export function rollPenetrationCritMult(e, rng) {
  * stuns (staggerStunned true, stacks reset to 0). Applying the stun duration (STAGGER_STUN_MS) is the
  * caller's job. An unknown effect draws and then returns undefined, as in the client.
  * @param {{disruptionChance:number, disruptionEffect:string}} e
- * @returns {{procced:string|null, silencedMs:number, staggerStacks:number, fearedMs:number, staggerStunned:boolean}|undefined}
+ * `mrt` is the swinger's mythic glyph runtime (3.0.2): Lingering Shock lengthens the Silence, Fear or stun
+ * (`staggerStunMs`), Crushing Weight adds two stacks; `mythicGlyph` is the log tag.
+ * @returns {{procced:string|null, silencedMs:number, staggerStacks:number, fearedMs:number, staggerStunned:boolean,
+ *   staggerStunMs?:number, mythicGlyph?:string}|undefined}
  */
-export function rollDisruption(e, silencedMs, staggerStacks, fearedMs, rng) {
+export function rollDisruption(e, silencedMs, staggerStacks, fearedMs, rng, mrt = null) {
   const none = { procced: null, silencedMs, staggerStacks, fearedMs, staggerStunned: false };
   if (e.disruptionChance <= 0) return none;
   const effect = e.disruptionEffect;
@@ -68,15 +107,23 @@ export function rollDisruption(e, silencedMs, staggerStacks, fearedMs, rng) {
   if (effect === 'FEAR' && fearedMs > 0) return none;
   if (lane(rng, 'disrupt')() * 100 >= e.disruptionChance) return none;
   if (effect === 'SILENCE') {
-    return { procced: 'SILENCE', silencedMs: DISRUPTION_SILENCE_MS, staggerStacks, fearedMs, staggerStunned: false };
+    const ms = mythicCcMs(mrt, DISRUPTION_SILENCE_MS);
+    return { procced: 'SILENCE', silencedMs: ms, staggerStacks, fearedMs, staggerStunned: false, ...tagged(mythicCcTag(mrt, DISRUPTION_SILENCE_MS, ms)) };
   }
   if (effect === 'STAGGER') {
-    const stacks = staggerStacks + 1;
+    const heavy = rollMythicCrushingWeight(mrt, staggerStacks + 1, STAGGER_STACKS_TO_STUN);
+    const stacks = staggerStacks + (heavy ? 2 : 1);
     const stunned = stacks >= STAGGER_STACKS_TO_STUN;
-    return { procced: 'STAGGER', silencedMs, staggerStacks: stunned ? 0 : stacks, fearedMs, staggerStunned: stunned };
+    const ms = mythicCcMs(mrt, STAGGER_STUN_MS);
+    const tag = heavy ? 'crushing_weight' : stunned ? mythicCcTag(mrt, STAGGER_STUN_MS, ms) : undefined;
+    return {
+      procced: 'STAGGER', silencedMs, staggerStacks: stunned ? 0 : stacks, fearedMs, staggerStunned: stunned,
+      ...(stunned && ms !== STAGGER_STUN_MS ? { staggerStunMs: ms } : {}), ...tagged(tag),
+    };
   }
   if (effect === 'FEAR') {
-    return { procced: 'FEAR', silencedMs, staggerStacks, fearedMs: FEAR_DURATION_MS, staggerStunned: false };
+    const ms = mythicCcMs(mrt, FEAR_DURATION_MS);
+    return { procced: 'FEAR', silencedMs, staggerStacks, fearedMs: ms, staggerStunned: false, ...tagged(mythicCcTag(mrt, FEAR_DURATION_MS, ms)) };
   }
   return undefined;
 }

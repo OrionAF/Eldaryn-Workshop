@@ -10,6 +10,7 @@
   import { sigilBySpecies } from '../../lib/game/sigils.js';
   import { RESIDUAL_KEYS, defaultBaseResidual } from '../../lib/model/character.js';
   import { presetPower } from '../../lib/build/power.js';
+  import { activeRealmOf } from '../../lib/model/oblivion.js';
   import { POWER_TERMS } from '../../lib/engine/power.js';
   import { formatFlat } from '../../lib/format.js';
   import ClassPrompt from '../shell/ClassPrompt.svelte';
@@ -31,7 +32,7 @@
 
   // Combat Power of the active preset in the active realm (Game/stats.md §8)
   const activePreset = $derived(character?.presets?.find((p) => p.id === character.activePresetId) ?? character?.presets?.[0] ?? null);
-  const realm = $derived(unlocked && character?.oblivion?.activeRealm === 'oblivion' ? 'oblivion' : 'base');
+  const realm = $derived(activeRealmOf(character));
   const power = $derived.by(() => {
     if (!activePreset) return null;
     try {
@@ -159,6 +160,12 @@
 
     <Panel title="Oblivion" scope="oblivion">
       <Checkbox checked={unlocked} label="Oblivion unlocked" onchange={onOblivion} />
+      {#if unlocked}
+        <div class="level">
+          <span class="level-label">Oblivion Level (0-100)</span>
+          <Stepper label="Oblivion Level" value={character.oblivion.level} min={0} max={100} onchange={(v) => rosterStore.setOblivionLevel(v)} />
+        </div>
+      {/if}
       <p class="note">
         Unlocking adds the Oblivion realm (its own gear and stones, and the Oblivion floors tool) and one extra
         level on the Oblivion skills. Locking returns skills to their normal cap.

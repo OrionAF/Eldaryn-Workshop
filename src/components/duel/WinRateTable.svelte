@@ -71,7 +71,7 @@
   .r { text-align: right; }
   .seat { color: var(--text-soft); font-size: var(--fs-13); }
   .value { display: grid; gap: 2px; }
-  .v { font-size: var(--fs-18); color: var(--text-ink); }
+  .v { font-size: var(--fs-20); color: var(--text-ink); }
   .ci { font-size: var(--fs-12); color: var(--text-soft); }
   .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
   @media (max-width: 700px) {

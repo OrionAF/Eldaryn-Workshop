@@ -22,17 +22,17 @@
   import { CELESTIAL_DIFFICULTIES, CELESTIAL_CONSTANTS } from '../../lib/game/celestial.js';
   import { celestialMaxHoldCount } from '../../lib/engine/pve/celestial.js';
   import { targetContext } from '../../lib/ui/optimiserSetup.js';
+  import { defaultOpponentIds } from '../../lib/ui/lastOpponent.js';
   import { PVE_CHAPTERS, PVE_HARD_CHAPTERS, PVE_PROGRESS_CONSTANTS, chapterLabel } from '../../lib/game/combatPve.js';
-  import { RAIDS, clanCapForServer } from '../../lib/game/fortress.js';
-  import { FORTRESS_BOSS_GROUPS, MAX_SHIELD_PERCENT } from '../../lib/engine/pve/fortressBoss.js';
+  import { RAIDS } from '../../lib/game/fortress.js';
   import { CLASSIC_DUNGEONS, OBLIVION_FLOORS } from '../../lib/game/pveContent.js';
   import { WORLD_BOSS_AFFINITIES } from '../../lib/game/worldBoss.js';
   import { classLabel } from '../../lib/game/classes.js';
   import { TARGET_KIND_LABEL } from '../../lib/ui/optimiserView.js';
   import Select from '../ui/Select.svelte';
+  import FortressBossFields from './FortressBossFields.svelte';
   import NumberField from '../ui/NumberField.svelte';
   import SegmentedControl from '../ui/SegmentedControl.svelte';
-  import Checkbox from '../ui/Checkbox.svelte';
   import Chip from '../Chip.svelte';
   import Button from '../ui/Button.svelte';
 
@@ -68,7 +68,7 @@
     kind: 'celestial', difficulty: 'HARD', partner: null, tank: 'auto', starter: 'me', tactics: { focus: defaultCelestialTactics('HARD').focus },
   });
   const crusadeDefault = () => ({ kind: 'crusade', difficulty: 'NORMAL' });
-  const pvpDefault = () => ({ kind: 'pvp', opponentIds: opponents.slice(0, 1).map((o) => o.id), seats: 'attacker' });
+  const pvpDefault = () => ({ kind: 'pvp', opponentIds: defaultOpponentIds(character?.id, opponents), seats: 'attacker' });
   const SEAT_LABEL = { attacker: 'Attacker', defender: 'Defender', both: 'Both' };
 
   const kinds = $derived([...TARGET_KINDS.filter((k) => k !== 'oblivion' || oblivionUnlocked || target.kind === 'oblivion'), 'celestial', 'crusade', 'pvp']);
@@ -90,8 +90,6 @@
     })),
   );
   const affinityOptions = Object.values(WORLD_BOSS_AFFINITIES).map((a) => ({ value: a.id, label: a.name }));
-  const GROUP_LABEL = { TOP: 'Top fortress (Fortress Guardian)', BOTTOM: 'Bottom fortress (Fortress Warden)', CORE: 'Core (Core Overlord)' };
-  const groupOptions = FORTRESS_BOSS_GROUPS.map((g) => ({ value: g, label: GROUP_LABEL[g] ?? g }));
   const seatOptions = PVP_SEATS.map((s) => ({ value: s, label: SEAT_LABEL[s] }));
   const chosenIds = $derived(target.kind === 'pvp' ? target.opponentIds : []);
 
@@ -106,11 +104,6 @@
     const has = chosenIds.includes(id);
     if (!has && chosenIds.length >= PVP_MAX_OPPONENTS) return;
     target = { ...target, opponentIds: has ? chosenIds.filter((x) => x !== id) : [...chosenIds, id] };
-  }
-
-  function pickGroup(group) {
-    const { stars, ...rest } = target;
-    target = group === 'CORE' ? { ...rest, group } : { ...rest, group, stars: stars ?? 1 };
   }
 
   // ---- Celestial ----
@@ -163,8 +156,6 @@
     .map((d) => `${CRUSADE_DIFFICULTY_LABEL[d] ?? d}${d === 'MYTHIC' ? ' and Mythic+' : ''} ${crusadeDifficulty(d).minPlayers}`).join(', ');
 
   const patch = (p) => (target = { ...target, ...p });
-  /** An emptied or invalid number field leaves the target as it was (resolveTarget would throw on NaN). */
-  const patchInt = (key, v) => { if (Number.isFinite(v)) patch({ [key]: Math.round(v) }); };
   const patchMob = (p) => (target = { ...target, mob: { ...target.mob, ...p } });
 
   /** The target as the result will echo it: fidelity and tagged assumptions. Null while the fields are invalid. */
@@ -273,41 +264,10 @@
     <Select label="Step" options={stepOptions} value={target.step} onchange={(v) => patch({ step: Number(v) })} />
   {:else if target.kind === 'oblivion'}
     <Select label="Floor" options={floorOptions} value={target.floor} onchange={(v) => patch({ floor: Number(v) })} />
-    <Checkbox
-      label="Apply the instability output cut (assumed, off by default)"
-      checked={target.applyOutputCut === true}
-      onchange={(on) => (target = on ? { ...target, applyOutputCut: true } : { kind: 'oblivion', floor: target.floor })}
-    />
   {:else if target.kind === 'worldBoss'}
     <Select label="Affinity" options={affinityOptions} value={target.affinity} onchange={(v) => patch({ affinity: v })} />
   {:else if target.kind === 'fortressBoss'}
-    <Select label="Fortress" options={groupOptions} value={target.group} onchange={pickGroup} />
-    {#if target.group !== 'CORE'}
-      <NumberField label="Stars" min={1} max={5} value={target.stars} onchange={(v) => patchInt('stars', v)} />
-    {/if}
-    <Checkbox
-      label="Shield % (from the siege screen)"
-      checked={target.shieldPercent != null}
-      onchange={(on) => {
-        const { shieldPercent, ...rest } = target;
-        target = on ? { ...rest, shieldPercent: resolved?.fortress?.shieldPercent ?? 0 } : rest;
-      }}
-    />
-    {#if target.shieldPercent != null}
-      <NumberField label="Boss shield" unit="%" min={0} max={MAX_SHIELD_PERCENT} value={target.shieldPercent} onchange={(v) => { if (Number.isFinite(v)) patch({ shieldPercent: v }); }} />
-    {:else}
-      <div class="two">
-        <NumberField label="Alive defenders" min={0} value={target.aliveDefenders} onchange={(v) => patchInt('aliveDefenders', v)} />
-        <NumberField label="Server" min={0} value={target.server ?? undefined} onchange={(v) => { if (Number.isFinite(v)) { const { maxClanSize, ...rest } = target; target = { ...rest, server: Math.round(v) }; } }} />
-      </div>
-      <span class="hint" data-testid="clan-cap">Clan cap {target.maxClanSize ?? clanCapForServer(target.server ?? null)}{target.maxClanSize != null ? ' (saved explicit cap)' : target.server == null ? ' (server not set: the default)' : ''}</span>
-    {/if}
-    <NumberField label="Defender kills" min={0} value={target.kills} onchange={(v) => patchInt('kills', v)} />
-    {#if resolved?.fortress}
-      <span class="hint" data-testid="fortress-shield">
-        Boss shield {Number(resolved.fortress.shieldPercent.toFixed(1))}%{target.shieldPercent == null ? ` (${target.aliveDefenders} alive of a ${resolved.fortress.clanCap} cap)` : ''}. Damage counted toward the shield is your raw damage x {resolved.fortress.total.toFixed(2)}. This never changes which build is best.
-      </span>
-    {/if}
+    <FortressBossFields bind:target fortress={resolved?.fortress ?? null} note="This never changes which build is best." />
   {:else if target.kind === 'custom'}
     <NumberField label="Mob HP" min={1} value={target.mob.hp} onchange={(v) => patchMob({ hp: v })} />
     <div class="two">

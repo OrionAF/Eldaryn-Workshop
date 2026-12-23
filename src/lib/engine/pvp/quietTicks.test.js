@@ -112,6 +112,24 @@ describe('quiet-tick skip: random sheets, sigils and activation conditions', () 
     }, { runs: runsFor(250) });
   }, 120000);
 
+  // Godstones and the mythic glyph's property add state of their own (once-per-fight flags, stacks, cooldowns)
+  it('holds when both sides carry Godstones and a mythic glyph property', () => {
+    const tagged = new Set();
+    forAll('quiet-ticks-effects', (rng) => ({
+      a: arbOpponent(rng, { blankRate: 0.1, effects: true }).opponent,
+      d: arbOpponent(rng, { blankRate: 0.1, effects: true }).opponent,
+      seed: int(rng, 1, 1e9),
+    }), ({ a, d, seed }) => {
+      const [fa, fd] = [a, d].map(opponentFighter);
+      if (missingStats(fa).length || missingStats(fd).length) return;
+      expectSame(fighterDuelArgs(fa), fighterDuelArgs(fd), seed, 0, `${a.spec} > ${d.spec}`);
+      for (const r of runDuel({ attacker: fa, defender: fd, rng: fightRng(seed, 0), log: true }).log) {
+        for (const id of [r.godstone, r.mythicGlyph]) if (id) tagged.add(id);
+      }
+    }, { runs: runsFor(250) });
+    expect(tagged.size).toBeGreaterThan(15);
+  }, 120000);
+
   // Bulwark, Elusive and Sunder counters move on swings and decay: the cached tick values must be dropped then
   it('holds when a side carries a stack sigil', () => {
     const stacked = (rng) => {

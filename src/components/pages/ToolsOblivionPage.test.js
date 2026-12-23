@@ -50,12 +50,13 @@ it('locked: inline unlock shows the scan UI', () => {
   expect(target.querySelector('[data-testid="power"]')).toBeTruthy();
 });
 
-it('scan: runs as a job with Standard N and the output cut off; labels the estimate, cap, wins/deaths/timeouts', async () => {
+it('scan: runs as a job with Standard N; labels the estimate, cap, wins/deaths/timeouts', async () => {
   rosterStore.setOblivionUnlocked(true);
   mountPage();
   [...target.querySelectorAll('button')].find((b) => b.textContent.includes('Simulate floors')).click();
   flushSync();
-  expect(requests[0]).toMatchObject({ mode: 'oblivionFloors', n: 64, applyOutputCut: false });
+  expect(requests[0]).toMatchObject({ mode: 'oblivionFloors', n: 64 });
+  expect(requests[0]).not.toHaveProperty('applyOutputCut');
   await vi.waitFor(() => expect(jobsStore.list[0].status).toBe('finished'));
   flushSync();
   const t = target.textContent;

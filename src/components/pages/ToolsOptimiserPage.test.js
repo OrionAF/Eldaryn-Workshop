@@ -12,6 +12,7 @@ import { metricKey } from '../../lib/engine/metrics.js';
 import { searchCharacter } from '../../lib/ui/optimiserSetup.js';
 import { notifications } from '../../lib/notify.svelte.js';
 import { setup, click } from '../ui/testkit.js';
+import { noteOpponentViewed } from '../../lib/ui/lastOpponent.js';
 import { richResult, dpsResult, legacyRun, ttkResult } from '../../lib/__fixtures__/optimiser/index.js';
 import { setPrefs as setEstimatePrefs, applyPrefs as resetEstimatePrefs } from '../../lib/prefs.svelte.js';
 import { APP_VERSION as ESTIMATE_VERSION } from '../../lib/calibration.js';
@@ -67,14 +68,14 @@ it('shows the five setup steps with the effort budgets printed and no time cap',
   expect(view.q('[data-testid="effort-plan"]').textContent).toMatch(/Spots differences of 0\.5% or more/);
   expect(view.q('[data-testid="effort-plan"]').textContent).toMatch(/starts with 16 fights.*up to 32.768/);
   expect(view.q('[data-testid="effort-cost"]').textContent).toMatch(/no time limit.*about 4 minutes when it may change every part of your build/);
-  expect(view.q('[data-testid="plan-summary"]').textContent).toMatch(/15 of 18 parts of your build against Training dummy, 60 s/);
+  expect(view.q('[data-testid="plan-summary"]').textContent).toMatch(/15 of 19 parts of your build against Training dummy, 60 s/);
   expect(view.q('[data-testid="relic-cap"]')).not.toBeNull();
 });
 
 it('the Effort control shows each level with its indifference zone', () => {
   mountPage();
   const labels = [...view.qa('[aria-label="Effort"] button')].map((b) => b.textContent.replace(/\s+/g, ' ').trim());
-  expect(labels).toEqual(['Quickspots 1% or more', 'Standardspots 0.5% or more', 'Thoroughspots 0.25% or more']);
+  expect(labels).toEqual(['Roughspots 2% or more', 'Quickspots 1% or more', 'Standardspots 0.5% or more', 'Thoroughspots 0.25% or more']);
 });
 
 it('starts a job whose request has the effort level, the toggles and a run-free character', async () => {
@@ -87,6 +88,26 @@ it('starts a job whose request has the effort level, the toggles and a run-free 
   for (const k of ['maxMs', 'finalMs', 'maxEvals', 'maxPasses', 'budget']) expect(req).not.toHaveProperty(k);
   expect(jobsStore.list[0]).toMatchObject({ tool: 'optimiser', title: 'Optimise Main' });
   await settle();
+});
+
+it('in the Oblivion realm it optimises the Oblivion gear, says so, and flags a result made with the other gear', async () => {
+  mountPage();
+  expect(view.q('[data-testid="gear-realm"]').textContent).toMatch(/Optimises your base gear \(Set \d\)/);
+  rosterStore.setOblivionUnlocked(true);
+  rosterStore.setActiveRealm('oblivion');
+  flushSync();
+  expect(view.q('[data-testid="gear-realm"]').dataset.realm).toBe('oblivion');
+  expect(view.q('[data-testid="gear-realm"]').textContent).toMatch(/Optimises your Oblivion gear/);
+  click(btn(/^Optimise Main in Oblivion/));
+  expect(requests[0].realm).toBe('oblivion');
+  expect(jobsStore.list[0].context).toMatch(/Oblivion gear$/);
+  await settle();
+  // the canned result was measured on the base gear
+  expect(view.q('[data-testid="other-realm"]').textContent).toMatch(/Made with your base gear/);
+  rosterStore.setActiveRealm('base');
+  flushSync();
+  expect(view.q('[data-testid="other-realm"]')).toBeNull();
+  expect(text()).not.toMatch(/Setup changed since this run/);
 });
 
 it('renders a finished result: sticky baseline, tie groups, verdicts, and saves schema 2 to the history', async () => {
@@ -244,6 +265,37 @@ it('a PVP run sends the chosen opponents and seat', async () => {
   expect(requests[0].target).toEqual({ kind: 'pvp', opponentIds: ['opp-a'], seats: 'both' });
   expect(requests[0].objective.kind).toBe('pvp-winrate');
   await settle();
+});
+
+it('opens a PVP setup on the opponent viewed since, once, and leaves several opponents and a reopened run alone', () => {
+  loadCharacter({ opponent: true });
+  const a = 'opp-a';
+  const b = rosterStore.addOpponent('WARRIOR_DPS', 'Bee');
+  const c = rosterStore.addOpponent('WARRIOR_DPS', 'Cee');
+  const id = rosterStore.current.id;
+  const store = (...opponentIds) => saveUi({ optimiserSetups: { [id]: { target: { kind: 'pvp', opponentIds, seats: 'both' }, objective: { kind: 'pvp-winrate' } } } });
+  const picked = () => loadUi().optimiserSetups[id].target.opponentIds;
+  const reopen = () => { view?.done(); mountPage(); };
+  store(a);
+  noteOpponentViewed(id, b, 1);
+  reopen();
+  expect(picked()).toEqual([b]);
+  const chip = (name) => view.qa('[data-testid="pvp-opponents"] button').find((x) => x.textContent.includes(name));
+  click(chip('Cee'));
+  click(chip('Bee'));
+  reopen();
+  expect(picked()).toEqual([c]); // the choice by hand stays
+  store(a, c);
+  noteOpponentViewed(id, b, 2);
+  reopen();
+  expect(picked()).toEqual([a, c]);
+  // viewed while another fight was set up, then a past PVP run is reopened: its opponent stays
+  saveUi({ optimiserSetups: { [id]: { target: { kind: 'dummy', seconds: 60 }, objective: { kind: 'dps' } } } });
+  noteOpponentViewed(id, b, 3);
+  reopen();
+  store(c);
+  reopen();
+  expect(picked()).toEqual([c]);
 });
 
 it('no longer offers the retired Arena Influence objective for a PVP target', () => {
