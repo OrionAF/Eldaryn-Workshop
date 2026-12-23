@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { boardGraph, setTotalCost, validateAllocation, canRemoveNode } from '../transcendence.js';
 import { solveBoard, refillVariants } from './boardSolver.js';
-import { boardStatUnits, probeAllocation, nodeValues, PROBE_NODES } from './boardWeights.js';
+import { boardStatUnits, probeAllocation, nodeValues, glyphBoosts, PROBE_NODES } from './boardWeights.js';
 
 const KEY = 'WARRIOR';
 const g = boardGraph(KEY);
@@ -37,6 +37,35 @@ describe('boardWeights', () => {
     expect(off.nodes).toBe(-PROBE_NODES);
     expect(off.ids).toHaveLength(every.length - PROBE_NODES);
     expect(probeAllocation(KEY, [], 'noSuchStat')).toBeNull();
+  });
+});
+
+describe('glyph sockets (transcendence.md §8 "Glyphs")', () => {
+  // an Epic Nexus boosts every eligible stat within two links of its socket by 25%
+  const boosts = glyphBoosts(KEY, { 'soc_0,-14': { family: 'nexus', rarity: 'EPIC', stats: [] } });
+  const ones = Object.fromEntries([...boardStatUnits(KEY).keys()].map((s) => [s, 1]));
+  it('a node in reach of a glyph is worth that much more, any other node the same', () => {
+    const plain = nodeValues(KEY, ones);
+    const lit = nodeValues(KEY, ones, boosts);
+    expect(lit.get('n_0,-13')).toBeCloseTo(plain.get('n_0,-13') * 1.25, 10);
+    expect(lit.get('not_0,-15')).toBeCloseTo(plain.get('not_0,-15') * 1.25, 10);
+    expect(lit.get('n_0,-1')).toBe(plain.get('n_0,-1'));
+    expect(glyphBoosts(KEY, {}).size).toBe(0);
+    expect(glyphBoosts(KEY, undefined).size).toBe(0);
+  });
+  it('a probe counts the boost of the nodes it moves', () => {
+    const [id, stat] = [...boosts.keys()].map((k) => k.split('|')).find(([n]) => g.byId.get(n).kind === 'minor');
+    // only this node of the stat is allocated away: the probe has to use it
+    const others = [...g.byId.values()].filter((n) => n.kind === 'minor' && n.stats[0].stat === stat && n.id !== id).map((n) => n.id);
+    expect(probeAllocation(KEY, others, stat, PROBE_NODES, boosts)).toEqual({ ids: [...others, id], nodes: 1.25 });
+  });
+  it('of two equal nodes the solver takes the boosted one', () => {
+    const v = nodeValues(KEY, ones, boosts);
+    const lit = [...boosts.keys()].map((k) => k.split('|')[0]);
+    const ids = solveBoard({ boardKey: KEY, values: v, capacity: 2000, start: [] });
+    const flat = solveBoard({ boardKey: KEY, values: nodeValues(KEY, ones), capacity: 2000, start: [] });
+    expect(total(ids, v)).toBeGreaterThanOrEqual(total(flat, v) - 1e-9);
+    expect(ids.some((id) => lit.includes(id))).toBe(true);
   });
 });
 

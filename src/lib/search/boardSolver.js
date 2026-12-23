@@ -366,9 +366,9 @@ export function solveBoard({ boardKey, values, capacity, start, saved = start, r
 }
 
 /** The stat totals of an allocation as a string: two allocations with the same totals fight the same. */
-function signatureOf(B, list) {
+function signatureOf(B, list, boosts) {
   const sum = new Map();
-  for (const i of list) for (const s of B.stats[i]) sum.set(s.stat, (sum.get(s.stat) ?? 0) + s.value);
+  for (const i of list) for (const s of B.stats[i]) sum.set(s.stat, (sum.get(s.stat) ?? 0) + s.value * (1 + (boosts?.get(`${B.ids[i]}|${s.stat}`) ?? 0)));
   return [...sum].sort((a, b) => byString(a[0], b[0])).map(([k, v]) => `${k}:${Math.round(v * 1e6)}`).join('|');
 }
 
@@ -377,18 +377,19 @@ function signatureOf(B, list) {
  * off and up to `add` valued nodes put on instead, one allocation per distinct stat total (the one that changes
  * the saved board least). The fight reads rounded stat totals (Game/stats.md §3.4), so a node's gain arrives in
  * steps and only a fight shows which of these lands on one.
+ * `boosts`: what the board's glyphs add per node stat (boardWeights.js glyphBoosts).
  * @returns {string[][]} allocations, the most valuable first, at most `max`; never `ids`' own stat total
  */
-export function refillVariants({ boardKey, values, capacity, ids, saved = ids, required = [], removeLimit = Infinity, drop = 2, pool = 6, add = 2, max = 32 }) {
+export function refillVariants({ boardKey, values, boosts = null, capacity, ids, saved = ids, required = [], removeLimit = Infinity, drop = 2, pool = 6, add = 2, max = 32 }) {
   const st = createState({ boardKey, values, capacity, start: ids, saved, required, removeLimit });
   if (!st) return [];
   const { B } = st;
-  const own = signatureOf(B, st.list);
+  const own = signatureOf(B, st.list, boosts);
   const savedSet = new Set(saved);
   const found = new Map();
   const note = () => {
     const list = st.list;
-    const sig = signatureOf(B, list);
+    const sig = signatureOf(B, list, boosts);
     if (sig === own) return;
     const idsNow = st.idsOf().sort(byString);
     const moved = idsNow.filter((id) => !savedSet.has(id)).length + st.removed;

@@ -6,7 +6,7 @@ import { runningBoardOf } from './space.js';
 import { boardKeyOf, boardCapacity, savedBoard } from './boardAllocation.js';
 import { boardGraph, setTotalCost, slotWeight } from '../transcendence.js';
 import { solveBoard, refillVariants } from './boardSolver.js';
-import { boardStatUnits, probeAllocation, nodeValues } from './boardWeights.js';
+import { boardStatUnits, probeAllocation, nodeValues, glyphBoosts, PROBE_NODES } from './boardWeights.js';
 
 /**
  * Saved nodes a proposal may take off, one proposal per entry: add only, two modest changes, and no limit.
@@ -42,6 +42,7 @@ export async function proposeBoards({ space, objective, cand, measure }) {
   const saved = savedBoard(character, board.id)?.allocatedNodeIds ?? [];
   const current = board.allocatedNodeIds ?? [];
   const capacity = boardCapacity(character, cand, board.id, space.boardIchorBudget);
+  const boosts = glyphBoosts(boardKey, board.glyphs);
   const isSigil = (id) => g.byId.get(id)?.kind === 'sigil';
   const withIds = (c, ids) => ({ ...c, boardAllocation: { boardId: board.id, allocatedNodeIds: [...new Set(ids)].sort(byString) } });
   const removedFrom = (ids) => saved.filter((id) => !ids.includes(id)).length;
@@ -50,7 +51,7 @@ export async function proposeBoards({ space, objective, cand, measure }) {
   async function weigh(c, ids) {
     const base = await measure(withIds(c, ids));
     const stats = [...boardStatUnits(boardKey).keys()];
-    const probes = stats.map((stat) => probeAllocation(boardKey, ids, stat));
+    const probes = stats.map((stat) => probeAllocation(boardKey, ids, stat, PROBE_NODES, boosts));
     const sets = await Promise.all(probes.map((p) => (p ? measure(withIds(c, p.ids)) : null)));
     const weights = new Map();
     stats.forEach((stat, i) => {
@@ -64,7 +65,7 @@ export async function proposeBoards({ space, objective, cand, measure }) {
   /** The proposals of one Ancient choice: its solved board per tier, and the allocations near the ends of that range. */
   async function solveFor(c, start, required) {
     const { weights } = await weigh(c, start);
-    const values = nodeValues(boardKey, weights);
+    const values = nodeValues(boardKey, weights, boosts);
     const solved = [];
     for (const removeLimit of BOARD_TIERS) {
       // a tier solves from the incumbent's board when that is within its limit, else from the saved one
@@ -76,7 +77,7 @@ export async function proposeBoards({ space, objective, cand, measure }) {
     // the tightest and the loosest tier are raced with the allocations near them (the rounding steps, refillVariants)
     const ends = [solved[0], solved.at(-1)];
     const groups = solved.map((s) => [s.ids, ...(ends.includes(s)
-      ? refillVariants({ boardKey, values, capacity, ids: s.ids, saved, required, removeLimit: s.removeLimit, max: REFILL_MAX })
+      ? refillVariants({ boardKey, values, boosts, capacity, ids: s.ids, saved, required, removeLimit: s.removeLimit, max: REFILL_MAX })
       : [])].map((ids) => withIds(c, ids)));
     return { values, groups };
   }
