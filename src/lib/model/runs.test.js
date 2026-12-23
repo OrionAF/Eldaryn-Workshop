@@ -337,6 +337,17 @@ describe('run boards', () => {
     expect(normaliseRunBoard({ boardKey: 'WARRIOR' })).toBeNull();
   });
 
+  it('normaliseRunBoard keeps valid glyphs, drops the rest, and leaves the key off a run that recorded none', () => {
+    const focus = { family: 'focus', rarity: 'RARE', stats: ['attackPercent'] };
+    const glyphs = { 'soc_3,-9': focus, 'soc_9,-9': focus, 'soc_-3,-9': { family: 'nope', rarity: 'RARE', stats: [] } };
+    expect(normaliseRunBoard({ ...board, glyphs }).glyphs).toEqual({ 'soc_3,-9': focus });
+    expect(normaliseRunBoard({ ...board, glyphs: {} }).glyphs).toEqual({});
+    expect(normaliseRunBoard(board)).not.toHaveProperty('glyphs');
+    const nexus = { family: 'nexus', rarity: 'EPIC', stats: [] };
+    const druid = { boardKey: 'MYSTIC/DRUID', name: 'D', allocatedNodeIds: [], glyphs: { 'soc_3,-9': nexus } };
+    expect(normaliseRunBoard(druid).glyphs).toEqual({ 'soc_3,-9': nexus });
+  });
+
   it('a saved schema 2 run keeps the tree on the baseline and the top rows only', () => {
     const res = dpsResult();
     res.baseline = { ...res.baseline, board };

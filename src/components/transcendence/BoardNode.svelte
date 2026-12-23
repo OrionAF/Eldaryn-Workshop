@@ -205,7 +205,7 @@
   }
   .tnode.unlocked:hover { background: var(--tc-node); }
   .tnode.start.unlocked { background: var(--tc-core); border: 0; box-shadow: 0 0 12px var(--tc-core); }
-  .tnode.read-only { cursor: help; }
+  .tnode.read-only, .tnode.socket.read-only:not(.inert) { cursor: help; }
 
   /* Node-filter match ring - an outline (not the border) so it layers on
      top of the unlockable/unlocked border without replacing it. */

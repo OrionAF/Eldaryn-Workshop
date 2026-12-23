@@ -65,15 +65,22 @@ import { FORGE_RARITIES } from '../game/forge.js';
 import { normaliseDebugSummary } from './debugLog.js';
 import { glyphTier } from './glyphs.js';
 import { transcendenceBoard } from '../game/transcendence.js';
+import { cleanBoardGlyphs } from './transcendence.js';
 
-/** Historical display data, never an Apply input; reject incomplete or unknown trees. */
+/**
+ * Historical display data, never an Apply input; reject incomplete or unknown trees. `glyphs` stays absent on a run
+ * saved before boards recorded them, so the view can tell "not recorded" from "none socketed".
+ */
 export function normaliseRunBoard(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const board = transcendenceBoard(raw.boardKey);
   if (!board || !Array.isArray(raw.allocatedNodeIds)) return null;
   const known = new Set(board.nodes.map(n => n.id));
   if (!raw.allocatedNodeIds.every(id => typeof id === 'string' && known.has(id))) return null;
-  return { boardKey: raw.boardKey, name: typeof raw.name === 'string' ? raw.name : 'Transcendence', allocatedNodeIds: [...new Set(raw.allocatedNodeIds)] };
+  return {
+    boardKey: raw.boardKey, name: typeof raw.name === 'string' ? raw.name : 'Transcendence', allocatedNodeIds: [...new Set(raw.allocatedNodeIds)],
+    ...(raw.glyphs && typeof raw.glyphs === 'object' ? { glyphs: cleanBoardGlyphs(raw.glyphs, raw.boardKey.split('/')[0]) } : {}),
+  };
 }
 
 export const RUN_KIND = 'optimise';
