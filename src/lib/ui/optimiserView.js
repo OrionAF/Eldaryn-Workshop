@@ -275,12 +275,12 @@ export function pushStopText(push) {
 export const DIMENSION_LABEL = Object.freeze({
   stones: 'Stone assignment', forge: 'Gems, seals and kits',
   relicUpgrades: 'Relic upgrades', relicPurchases: 'Relic purchases',
-  boardAllocation: 'Board allocation', awakening: 'Awakening',
+  boardAllocation: 'Board allocation', boardGlyphs: 'Board glyphs', awakening: 'Awakening',
   equipmentSet: 'Gear set', spec: 'Talent set', talents: 'Talents', pet: 'Pet', mount: 'Mount', relics: 'Relics', sigils: 'Sigils',
   utility: 'Utility sigil', ancient: 'Ancient sigil', transcendence: 'Transcendence', conditions: 'Sigil conditions',
   minorGlyphs: 'Minor glyphs', majorGlyphs: 'Major glyphs', mythicGlyphs: 'Mythic glyphs',
 });
-const GLYPH_DIMENSION = /Glyphs$/;
+const GLYPH_DIMENSION = /^(minor|major|mythic)Glyphs$/;
 const TIER_WORD = { minor: 'Minor', major: 'Major', mythic: 'Mythic' };
 
 /** A change as one line: a talent change lists only the points that moved (`moved`, backlog §6). */
@@ -449,7 +449,7 @@ export const SPACE_GROUPS = Object.freeze([
   { id: 'companions', label: 'Companions', items: [['pet', 'Pet'], ['mount', 'Mount'], ['minorGlyphs', 'Minor glyphs'], ['majorGlyphs', 'Major and mythic glyphs']] },
   { id: 'relics', label: 'Relics', items: [['relics', 'Owned relic selection'], ['relicUpgrades', 'Upgrade relics'], ['relicPurchases', 'Buy relics']] },
   { id: 'sigils', label: 'Sigils', items: [['sigils', 'Sigils'], ['utility', 'Utility sigil'], ['ancient', 'Ancient sigil'], ['conditions', 'Sigil conditions']] },
-  { id: 'transcendence', label: 'Transcendence', items: [['transcendence', 'Saved board'], ['boardAllocation', 'Reallocate board']] },
+  { id: 'transcendence', label: 'Transcendence', items: [['transcendence', 'Saved board'], ['boardAllocation', 'Reallocate board'], ['boardGlyphs', 'Move board glyphs']] },
   { id: 'awakening', label: 'Awakening', items: [['awakening', 'Path and actual level']] },
 ]);
 
@@ -488,6 +488,7 @@ export function applyPlan(row, excluded = []) {
     else if (g.changeIds.some((id) => id.startsWith('stones:'))) delete cand.stoneAssignment;
     else if (g.changeIds.some((id) => id.startsWith('forge:'))) delete cand.forgePieces;
     else if (g.changeIds.some((id) => id.startsWith('board:'))) delete cand.boardAllocation;
+    else if (g.changeIds.some((id) => id.startsWith('boardGlyphs:'))) delete cand.boardGlyphs;
     else if (g.changeIds.includes('awakening')) delete cand.awakening;
     else if (g.changeIds.some((id) => id.startsWith('relicLevel:'))) {
       for (const id of g.changeIds) if (id.startsWith('relicLevel:')) delete cand.relicLevels?.[id.slice(11)];

@@ -308,6 +308,9 @@ function anneal(st, seed, iterations) {
   st.restoreTo(bestSnap);
 }
 
+/** Annealing runs of a full solve. */
+export const SOLVER_ROUNDS = 16;
+
 /**
  * The best connected allocation found for the given node values.
  * @param {Object} o
@@ -324,7 +327,7 @@ function anneal(st, seed, iterations) {
  * @param {number} [o.iterations]          moves per annealing run
  * @returns {string[]|null} node ids, sorted; null when the required nodes cannot be reached within the capacity and limit
  */
-export function solveBoard({ boardKey, values, capacity, start, saved = start, required = [], removeLimit = Infinity, seeds = [], rounds = 16, iterations = 20000 }) {
+export function solveBoard({ boardKey, values, capacity, start, saved = start, required = [], removeLimit = Infinity, seeds = [], rounds = SOLVER_ROUNDS, iterations = 20000 }) {
   const make = () => createState({ boardKey, values, capacity, start, saved, required, removeLimit });
   const first = make();
   if (!first || !connectRequired(first) || !trimToCapacity(first)) return null;

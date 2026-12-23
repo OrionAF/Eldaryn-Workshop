@@ -27,6 +27,9 @@ import { savedSockets, conditionOf, relicName, glyphLabel, sameAlloc } from './s
 import { legalityOf } from './legality.js';
 import { relicLevel, relicCost, relicSpend } from './relicProgression.js';
 import { allocationOf, boardKeyOf, boardCapacity, savedBoard } from './boardAllocation.js';
+import { glyphsOf } from './boardGlyphs.js';
+import { glyphMoves, glyphMoveText, glyphLabel as boardGlyphLabel, socketNumbers } from '../build/transcendenceGlyphs.js';
+import { transcendenceBoard } from '../game/transcendence.js';
 import { boardGraph, setTotalCost } from '../transcendence.js';
 import { effectiveTranscendencePreset, ancientActive } from '../model/legality.js';
 import { statLabel, formatNodeStat } from '../build/transcendenceText.js';
@@ -165,6 +168,16 @@ export function changesOf(space, B0, X0, { bundles = true } = {}) {
         'shares this board; its stats and Ancient sigil availability may change'),
       { costNote: `Ichor in use: ${setTotalCost(key, from)} → ${setTotalCost(key, to)}; capacity ${boardCapacity(character, X, boardId, space.boardIchorBudget)}. Live reset charges unknown.` });
   }
+  for (const boardId of [...new Set([B.boardGlyphs?.boardId, X.boardGlyphs?.boardId].filter(Boolean))]) {
+    const from = glyphsOf(character, B, boardId), to = glyphsOf(character, X, boardId);
+    const board = transcendenceBoard(boardKeyOf(character, X));
+    const moves = glyphMoves(board, from, to);
+    if (!moves.length) continue;
+    const at = (glyphs) => [...socketNumbers(board)].filter(([id]) => glyphs[id]).map(([id, n]) => `Socket ${n}: ${boardGlyphLabel(glyphs[id])}${glyphs[id].stats.length ? ` on ${glyphs[id].stats.map(statLabel).join(' and ')}` : ''}`).join('; ');
+    push(`boardGlyphs:${boardId}`, 'boardGlyphs', `Board glyphs (${savedBoard(character, boardId)?.name ?? 'Board'})`, at(from), at(to), 'character', { boardId },
+      otherPresets(space, (p) => effectiveTranscendencePreset(character, p)?.id === boardId, 'shares this board and its glyphs'),
+      { toLines: moves.map((m) => glyphMoveText(board, m)), costNote: 'Moving a bound glyph and picking its stats again is free in the game.' });
+  }
   for (const id of [...new Set([...Object.keys(B.relicLevels ?? {}), ...Object.keys(X.relicLevels ?? {})])].sort()) {
     const from = relicLevel(character, B, id);
     const to = relicLevel(character, X, id);
@@ -280,7 +293,12 @@ function withPart(space, target0, source0, id, X) {
     return { ...t, transcendencePresetId: s.boardAllocation?.boardId === boardId ? s.transcendencePresetId : t.transcendencePresetId,
       boardAllocation: { boardId, allocatedNodeIds: [...allocationOf(character, s, boardId)] } };
   }
-  if (id === 'transcendence') return { ...t, transcendencePresetId: s.transcendencePresetId, boardAllocation: s.boardAllocation };
+  if (id.startsWith('boardGlyphs:')) {
+    const boardId = id.slice(12);
+    return { ...t, transcendencePresetId: s.boardGlyphs?.boardId === boardId ? s.transcendencePresetId : t.transcendencePresetId,
+      boardGlyphs: { boardId, glyphs: glyphsOf(character, s, boardId) } };
+  }
+  if (id === 'transcendence') return { ...t, transcendencePresetId: s.transcendencePresetId, boardAllocation: s.boardAllocation, boardGlyphs: s.boardGlyphs };
   if (id === 'ancient') {
     const board = savedBoard(character, t.transcendencePresetId);
     const ids = t.boardAllocation?.allocatedNodeIds ?? board?.allocatedNodeIds ?? [];
@@ -385,11 +403,16 @@ export function canonicalise(space, B, X0, { mode = space.mode, keyOf } = {}) {
 }
 
 /**
- * How much one change moves: a board change counts every node added or taken off, any other change one. Of two
+ * How much one change moves: a board change counts every node added or taken off, a board glyph change every glyph
+ * moved or picked again, any other change one. Of two
  * builds that fight the same, the one that changes fewer nodes is the nearer (search.js distanceOf).
  */
 export function changeSize(space, B, X, c) {
   const id = c.id ?? c;
+  if (id.startsWith('boardGlyphs:')) {
+    const layout = (c1) => glyphsOf(space.character, space.canonical(c1), id.slice(12));
+    return Math.max(1, glyphMoves(transcendenceBoard(boardKeyOf(space.character, X)), layout(B), layout(X)).length);
+  }
   if (!id.startsWith('board:')) return 1;
   const from = allocationOf(space.character, space.canonical(B), id.slice(6));
   const to = allocationOf(space.character, space.canonical(X), id.slice(6));
@@ -437,7 +460,7 @@ export function mergeByEngine(space, arms, { mode = space.mode, base = space.sta
 export function writesOf(space, B, X, changes = changesOf(space, B, X, { bundles: false })) {
   const groups = new Map();
   for (const c of changes) {
-    const separate = c.id === 'awakening' || /^(talents|stones|relicLevel|board):/.test(c.id);
+    const separate = c.id === 'awakening' || /^(talents|stones|relicLevel|board|boardGlyphs):/.test(c.id);
     const k = c.scope === 'preset' ? 'preset' : c.scope === 'mount' ? `mount:${c.owner.mountId}` : separate ? c.id : c.dimension === 'forge' ? `forge:${c.owner.setKey}` : 'conditions';
     if (!groups.has(k)) {
       const title = c.scope === 'preset' ? `Preset ${space.preset.name}`

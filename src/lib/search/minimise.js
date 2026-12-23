@@ -141,7 +141,7 @@ async function withFreeFills(ctx, F, { alpha, alphaFinal }) {
   if (FX.key === F.key) return null;
   const C = changesOf(space, B.cand, FX.cand);
   const fills = new Set(glyphs);
-  const isFill = (c) => c.dimension.endsWith('Glyphs') && glyphAt(space, B.cand, c.id) == null && fills.has(glyphAt(space, FX.cand, c.id));
+  const isFill = (c) => c.id.startsWith('glyph:') && glyphAt(space, B.cand, c.id) == null && fills.has(glyphAt(space, FX.cand, c.id));
   const tests = C.map((c) => ({ c, Y: without(ctx, FX, c) })).filter((t) => t.Y);
   const paid = tests.filter((t) => !isFill(t.c));
   const free = tests.filter((t) => isFill(t.c));

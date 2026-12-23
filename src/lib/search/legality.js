@@ -15,6 +15,7 @@ import { stoneAssignmentViolations } from './stoneAssignments.js';
 import { forgePiecesViolations } from './forgePieces.js';
 import { relicLevelViolations } from './relicProgression.js';
 import { boardAllocationViolations } from './boardAllocation.js';
+import { boardGlyphViolations } from './boardGlyphs.js';
 import { awakeningViolations } from './awakeningChoices.js';
 
 const CONDITIONS = new Set([DEFAULT_CONDITION, ...ENEMY_CONDITIONS, ...SELF_CONDITIONS]);
@@ -34,6 +35,7 @@ function structural(character, presetId, cand, add) {
   for (const message of forgePiecesViolations(character, cand.forgePieces)) add('forge', 'forgePieces', message);
   for (const message of relicLevelViolations(character, cand)) add('relics', 'relicLevels', message);
   for (const message of boardAllocationViolations(character, cand)) add('boardAllocation', 'boardAllocation', message);
+  for (const message of boardGlyphViolations(character, cand)) add('boardGlyphs', 'boardGlyphs', message);
   for (const message of awakeningViolations(character, cand)) add('awakening', 'awakening', message);
   if (cand.equipmentSet !== 1 && cand.equipmentSet !== 2) add('structural', 'equipmentSet', 'Must be 1 or 2');
   if (cand.talentSet !== 0 && cand.talentSet !== 1) add('structural', 'talentSet', 'Must be 0 or 1');

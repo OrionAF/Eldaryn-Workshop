@@ -113,6 +113,7 @@ export function normaliseSetup(raw, character, defaultEffort = 'standard', chara
     // An older saved setup did not permit writes to equipment-set stone sockets.
     if (!Object.hasOwn(r.space, 'stones')) out.space.stones = false;
     if (!Object.hasOwn(r.space, 'boardAllocation')) out.space.boardAllocation = false;
+    if (!Object.hasOwn(r.space, 'boardGlyphs')) out.space.boardGlyphs = false;
     for (const k of Object.keys(SPACE_DEFAULTS)) if (typeof r.space[k] === 'boolean') out.space[k] = r.space[k];
   }
   out.powerFloor = normalisePowerFloor(r.powerFloor);
