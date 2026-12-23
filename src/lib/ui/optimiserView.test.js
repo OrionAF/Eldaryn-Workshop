@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   orientContrast, orientRow, viewResult, viewRun, legacyRows, progressSegments, progressLine, bestLine, canStopEarly, effortPlan,
   changeSummary, changeIdLabel, bundleText, onlyWith, dimensionLabel,
-  setGroup, enabledCount, toggleTotal, SPACE_GROUPS, applyPlan, sideEffectsOf, fmtDuration, optimiserJobChips, resultText,
+  setGroup, enabledCount, toggleTotal, SPACE_GROUPS, applyPlan, sideEffectsOf, fmtDuration, optimiserJobChips, resultText, realmText,
 } from './optimiserView.js';
 import { runFromResult } from '../model/runs.js';
 import { BLOCKS } from '../search/space.js';
@@ -336,5 +336,28 @@ describe('canStopEarly', () => {
   it('only during an optimiser search phase', () => {
     expect(canStopEarly({ phase: 'search' })).toBe(true);
     for (const p of [null, undefined, { phase: 'screen' }, { phase: 'minimise' }, { phase: 'confirm' }, { phase: 'climb' }]) expect(canStopEarly(p)).toBe(false);
+  });
+});
+
+describe('realmText', () => {
+  const side = (est) => ({ key: 'k', value: { est, lo: est, hi: est } });
+  const realms = (contrast, base = 1000, oblivion = 1100) => ({ current: 'base', base: side(base), oblivion: side(oblivion), contrast: { basis: null, n: 4096, ...contrast } });
+  it('names the realm that did better and by how much', () => {
+    expect(realmText(realms({ verdict: 'better', delta: 100 }), 'dps')).toMatch(/^Oblivion gear is better by 10\.0%: Oblivion gear .*, Base gear /);
+    expect(realmText(realms({ verdict: 'worse', delta: -100 }, 1100, 1000), 'dps')).toMatch(/^Base gear is better by 10\.0%: Base gear .*, Oblivion gear /);
+    expect(realmText(realms({ verdict: 'better', delta: null }), 'dps')).toMatch(/^Oblivion gear is better: /);
+  });
+  it('shows damage as the results under it do: per fight when the length is known', () => {
+    expect(realmText(realms({ verdict: 'better', delta: 100 }), 'dps', 60)).toMatch(/: Oblivion gear 66\.000 damage in 60 s, Base gear 60\.000\.$/);
+    expect(realmText(realms({ verdict: 'better', delta: 100 }), 'dps')).toMatch(/: Oblivion gear 1\.100 damage per second, Base gear 1\.000\.$/);
+  });
+  it('does not name a winner it cannot show', () => {
+    expect(realmText(realms({ verdict: 'equivalent', delta: 1 }), 'dps')).toMatch(/about the same/);
+    expect(realmText(realms({ verdict: 'inconclusive', delta: 5 }), 'dps')).toMatch(/too close to call after 4\.096 fights/);
+    expect(realmText(realms({ verdict: 'better', delta: 0.1, basis: 'margin' }, 0, 0), 'p')).toMatch(/gets further in the fight, but neither realm's win rate/);
+  });
+  it('says nothing when only one realm was tried', () => {
+    expect(realmText(null, 'dps')).toBe('');
+    expect(realmText({ ...realms({ verdict: 'better', delta: 1 }), oblivion: null }, 'dps')).toBe('');
   });
 });

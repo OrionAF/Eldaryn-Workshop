@@ -290,7 +290,18 @@ function normaliseHeadline(h) {
     goal: normaliseGoal(x.goal),
     // a Push run's block; absent on every other run
     ...(normalisePushHeadline(x.push) ? { push: normalisePushHeadline(x.push) } : {}),
+    // the gear realm verdict of a run that tried both realms (simulation.md §Gear realm); absent on every other run
+    ...(normaliseRealms(x.realms) ? { realms: normaliseRealms(x.realms) } : {}),
   };
+}
+
+function normaliseRealms(r) {
+  if (!isObj(r) || !isObj(r.contrast) || !VERDICTS.includes(r.contrast.verdict)) return null;
+  const side = (s) => (num(s?.value?.est) == null ? null : { value: { est: num(s.value.est), lo: num(s.value.lo), hi: num(s.value.hi) } });
+  const base = side(r.base), oblivion = side(r.oblivion);
+  if (!base || !oblivion) return null;
+  const c = r.contrast;
+  return { current: r.current === 'oblivion' ? 'oblivion' : 'base', base, oblivion, contrast: { delta: num(c.delta), lo: num(c.lo), hi: num(c.hi), n: num(c.n) ?? 0, verdict: c.verdict, basis: str(c.basis) || null } };
 }
 
 const GOAL_STATUSES = { target: ['already', 'reached', 'not-reached'], max: ['already', 'best', 'no-wins'] };
@@ -370,7 +381,7 @@ export function stonesUsedOf(character, result) {
   const req = result?.request ?? {};
   const cand = (result?.rows?.[0] ?? result?.baseline)?.candidate;
   if (!isObj(cand) || !req.space?.stones) return null;
-  const setKey = req.realm === 'oblivion' ? 'oblivion' : `set${cand.equipmentSet === 2 ? 2 : 1}`;
+  const setKey = (cand.realm ?? req.realm) === 'oblivion' ? 'oblivion' : `set${cand.equipmentSet === 2 ? 2 : 1}`;
   const slots = cand.stoneAssignment?.setKey === setKey ? cand.stoneAssignment.slots : character?.equipment?.[setKey]?.enchantSlots;
   if (!isObj(slots)) return null;
   return normaliseStonesUsed({ pool: setKey === 'oblivion' ? 'oblivion' : 'base', ids: Object.values(slots).filter(Boolean) });
@@ -542,6 +553,7 @@ function runFromResultV2(result, fields) {
       n: (top ?? base)?.value?.n ?? 0, evaluated: result.search?.evaluated ?? 0, changes: paidCount(top),
       text: result.headline?.text ?? '',
       goal: normaliseGoal(result.goal),
+      ...(result.realms ? { realms: result.realms } : {}),
       ...(result.push ? { push: result.push } : {}),
     },
     // Full describe lines and the evaluated tree are long: only the baseline and the top RUN_DETAIL_FULL_LINES keep them.

@@ -36,7 +36,7 @@
   } from '../../lib/ui/optimiserSetup.js';
   import {
     viewResult, progressSegments, progressLine, bestLine, canStopEarly, effortPlan, enabledCount, toggleTotal, optimiserJobChips,
-    fmtDuration, viewRun, OBJECTIVE_LABEL, MEASURED_COST, goalWinRate,
+    fmtDuration, viewRun, realmText, OBJECTIVE_LABEL, MEASURED_COST, goalWinRate,
   } from '../../lib/ui/optimiserView.js';
   import { triesPerClear } from '../../lib/ui/winRateFormat.js';
   import WinRateTarget from '../optimiser/WinRateTarget.svelte';
@@ -125,6 +125,11 @@
   const targetLabel = $derived(resolvedTarget?.label ?? '');
   // the realm whose gear the run optimises (Game/pve-content.md §9)
   const realm = $derived(fightRealm(resolvedTarget, character));
+  // why the other realm's gear cannot be tried here ('' when it can)
+  const realmBlock = $derived(
+    character.oblivion?.unlocked !== true ? 'The Oblivion realm is not unlocked.'
+      : resolvedTarget?.realm ? `This fight always uses ${resolvedTarget.realm === 'oblivion' ? 'Oblivion' : 'base'} gear.` : '',
+  );
   // the preset's Combat Power in the realm the fight uses (the guard compares candidates with the same figure)
   const currentPower = $derived.by(() => {
     try {
@@ -360,10 +365,12 @@
   }
 </script>
 
-{#snippet otherRealm(run)}
+{#snippet otherRealm(run, both = false)}
   {#if realmMismatch(run, character)}
     <div data-testid="other-realm">
-      {#if run.realm === 'oblivion'}
+      {#if both}
+        <Banner variant="warn" lead="Started in your {run.realm === 'oblivion' ? 'Oblivion' : 'base'} gear.">You are in the {run.realm === 'oblivion' ? 'base' : 'Oblivion'} realm now. A build that does not list Gear realm was measured in your {run.realm === 'oblivion' ? 'Oblivion' : 'base'} gear.</Banner>
+      {:else if run.realm === 'oblivion'}
         <Banner variant="warn" lead="Made with your Oblivion gear.">You are in the base realm now. Run again to optimise your base gear.</Banner>
       {:else}
         <Banner variant="warn" lead="Made with your base gear.">You are in the Oblivion realm now. Run again to optimise your Oblivion gear, or switch back to the base realm.</Banner>
@@ -390,7 +397,7 @@
         <section class="step">
           <h3><span class="n">I</span> Build to improve</h3>
           <Select label="Preset" options={presetOptions} value={preset.id} onchange={(v) => (setup.presetId = v)} />
-          <GearRealm {character} {preset} {realm} targetKind={setup.target.kind} />
+          <GearRealm {character} {preset} {realm} targetKind={setup.target.kind} both={setup.space.realm && !realmBlock} />
         </section>
 
         <section class="step">
@@ -439,7 +446,7 @@
 
         <section class="step">
           <h3><span class="n">IV</span> Allowed to change</h3>
-          <SpaceGroups bind:space={setup.space} bind:relicBudget={setup.relicBudget} bind:boardIchorBudget={setup.boardIchorBudget} bind:forgeLimit={setup.forgeLimit} ichorEarned={character.transcendence?.ichorEarned ?? null} {relicCap} />
+          <SpaceGroups bind:space={setup.space} bind:relicBudget={setup.relicBudget} bind:boardIchorBudget={setup.boardIchorBudget} bind:forgeLimit={setup.forgeLimit} ichorEarned={character.transcendence?.ichorEarned ?? null} {relicCap} {realmBlock} />
           <PowerGuard bind:floor={setup.powerFloor} {currentPower} />
         </section>
 
@@ -466,7 +473,7 @@
             {setup.timeLimit ? 'With a time limit the search may stop before it finishes, and a longer limit may find a better build.' : 'Runs have no time limit.'} Without one, Quick takes {MEASURED_COST.small.time} when it may change {MEASURED_COST.small.space}, and {MEASURED_COST.full.time} when it may change {MEASURED_COST.full.space}. Standard and Thorough take longer; PVP takes several times longer.
           </p>
           <p class="hint" data-testid="plan-summary">
-            Tries changing <span class="num">{enabledCount(setup.space)}</span> of <span class="num">{toggleTotal}</span> parts of your build{targetLabel ? ` against ${targetLabel}` : ''}. The same seed gives the same result.
+            Tries changing <span class="num">{enabledCount(realmBlock ? { ...setup.space, realm: false } : setup.space)}</span> of <span class="num">{toggleTotal}</span> parts of your build{targetLabel ? ` against ${targetLabel}` : ''}. The same seed gives the same result.
           </p>
         </section>
 
@@ -505,10 +512,11 @@
             Saved {new Date(savedRun.at).toLocaleString()}. You can apply a build from it while your character is unchanged. Run more is not available for a saved run.
             {#snippet action()}<Button variant="ghost" size="small" disabled={!!retiredGoalBlock(savedRun)} reason={retiredGoalBlock(savedRun)} onclick={() => rerun(savedRun)}>Run again with these settings</Button>{/snippet}
           </Banner>
-          {@render otherRealm(savedRun)}
+          {@render otherRealm(savedRun, !!savedRun.headline.realms)}
           {#if savedRun.headline.text}
             <div class="headline" role="status">
               <h3>{savedRun.headline.text}</h3>
+              {#if savedRun.headline.realms}<p class="realms" data-testid="headline-realms">{realmText(savedRun.headline.realms, savedRun.headline.unit, savedView?.window)}</p>{/if}
               {#if savedTries}<p data-testid="headline-tries">Best win rate: {savedTries}.</p>{/if}
             </div>
           {/if}
@@ -593,7 +601,7 @@
           {#if stale}
             <Banner variant="warn" lead="Setup changed since this run.">Your character or preset has changed since the run. Run again for an up-to-date result. Apply and Run more are not available until then.</Banner>
           {/if}
-          {#if result}{@render otherRealm({ target: result.target, realm: result.request.realm })}{/if}
+          {#if result}{@render otherRealm({ target: result.target, realm: result.request.realm }, !!result.realms)}{/if}
           {#if cancelled}
             <Banner variant="info" lead="Cancelled.">
               These builds are not final: they were not yet checked on fresh fights.
@@ -618,6 +626,7 @@
           {#if view}
             <div class="headline" role="status">
               <h3>{result.headline.text}</h3>
+              {#if result.realms}<p class="realms" data-testid="headline-realms">{realmText(result.realms, result.objective.unit, view?.window)}</p>{/if}
               {#if liveTries}<p data-testid="headline-tries">Best win rate: {liveTries}.</p>{/if}
               {#if result.headline.worseHidden > 0}<p>{result.headline.worseHidden} build{result.headline.worseHidden === 1 ? '' : 's'} measured worse and {result.headline.worseHidden === 1 ? 'is' : 'are'} hidden.</p>{/if}
             </div>
@@ -719,6 +728,7 @@
   .meta { color: var(--text-soft); font-size: var(--fs-12); }
   .headline h3 { margin: 0; font-family: var(--font-display); font-size: var(--fs-20); }
   .headline p { margin: var(--sp-1) 0 0; color: var(--text-soft); font-size: var(--fs-13); }
+  .headline .realms { color: var(--text-ink); font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; }
   .violations { margin: 0; padding-left: var(--sp-5); color: var(--text-soft); font-size: var(--fs-13); }
   .rung-steps { margin: 0; padding-left: var(--sp-5); display: grid; gap: 2px; color: var(--text-muted); font-size: var(--fs-12); max-height: calc(var(--sp-5) * 8); overflow-y: auto; }
   .rung-steps .current { color: var(--text-ink); }

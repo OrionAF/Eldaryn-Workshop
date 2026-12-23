@@ -3,7 +3,7 @@
 // domain, maps phases to progress segments, prints the effort plan and turns a row's write groups into
 // an Apply plan. No store, no DOM.
 import { forestDomain } from './forestScale.js';
-import { fmtCount, fmtEstimate, fmtContrast, fmtContrastCi, verdictText } from './statsFormat.js';
+import { fmtCount, fmtScalar, fmtSigned, fmtEstimate, fmtContrast, fmtContrastCi, verdictText } from './statsFormat.js';
 import { formatFlat, formatRate } from '../format.js';
 import { resolveEffort } from '../search/search.js';
 import { SCOPES } from '../search/patch.js';
@@ -222,6 +222,40 @@ export function legacyRows(detail, unit) {
   return { baseline: detail?.baseline ? row(detail.baseline) : null, rows: (detail?.results ?? []).filter((e) => !e.isBaseline).map(row) };
 }
 
+const REALM_NAME = { base: 'Base gear', oblivion: 'Oblivion gear' };
+
+/**
+ * The gear realm verdict in words (search.js compareRealms, or a saved run's `headline.realms`): which realm's gear
+ * did better, by how much, and both values. '' when the run did not try both. `window`: the view's fight length
+ * (viewResult), so damage reads per fight as in the results below it.
+ */
+export function realmText(realms, unit, window = null) {
+  const c = realms?.contrast;
+  if (!c || !realms.base || !realms.oblivion) return '';
+  const shown = (realm) => {
+    const est = realms[realm].value?.est;
+    if (unit !== 'dps') return fmtScalar(unit, est);
+    return window > 0 && finite(est) ? fmtScalar('damage', est * window) : fmtScalar(unit, est);
+  };
+  const values = (first) => {
+    const second = first === 'base' ? 'oblivion' : 'base';
+    const what = unit !== 'dps' ? '' : window > 0 ? ` damage in ${window} s` : ' damage per second';
+    return `${REALM_NAME[first]} ${shown(first)}${what}, ${REALM_NAME[second]} ${shown(second)}`;
+  };
+  if (c.verdict !== 'better' && c.verdict !== 'worse') {
+    const word = c.verdict === 'equivalent' ? 'about the same' : `too close to call after ${fmtCount(c.n)} fights`;
+    return `Base and Oblivion gear are ${word}: ${values(realms.current === 'oblivion' ? 'oblivion' : 'base')}.`;
+  }
+  const won = c.verdict === 'better' ? 'oblivion' : 'base';
+  // no build of either realm wins often enough to tell them apart: the comparison went by how far the fights got
+  if (c.basis === 'margin') return `${REALM_NAME[won]} gets further in the fight, but neither realm's win rate is shown to be higher: ${values(won)}.`;
+  const base = realms[won === 'oblivion' ? 'base' : 'oblivion'].value?.est;
+  const gap = finite(c.delta) ? Math.abs(c.delta) : null;
+  if (gap == null) return `${REALM_NAME[won]} is better: ${values(won)}.`;
+  const gain = unit === 'dps' && base > 0 ? `${((gap / base) * 100).toFixed(1)}%` : fmtSigned(c.basis === 'winRate' ? 'p' : unit, gap).replace(/^\+/, '');
+  return `${REALM_NAME[won]} is better by ${gain}: ${values(won)}.`;
+}
+
 /** The same view over a saved run: schema 2 rows as recorded, schema 1 entries adapted. */
 export function viewRun(run) {
   const unit = run.headline?.unit || run.objective?.unit || 'dps';
@@ -276,7 +310,7 @@ export const DIMENSION_LABEL = Object.freeze({
   stones: 'Stone assignment', forge: 'Gems, seals and kits',
   relicUpgrades: 'Relic upgrades', relicPurchases: 'Relic purchases',
   boardAllocation: 'Board allocation', boardGlyphs: 'Board glyphs', awakening: 'Awakening',
-  equipmentSet: 'Gear set', spec: 'Talent set', talents: 'Talents', pet: 'Pet', mount: 'Mount', relics: 'Relics', sigils: 'Sigils',
+  realm: 'Gear realm', equipmentSet: 'Gear set', spec: 'Talent set', talents: 'Talents', pet: 'Pet', mount: 'Mount', relics: 'Relics', sigils: 'Sigils',
   utility: 'Utility sigil', ancient: 'Ancient sigil', transcendence: 'Transcendence', conditions: 'Sigil conditions',
   minorGlyphs: 'Minor glyphs', majorGlyphs: 'Major glyphs', mythicGlyphs: 'Mythic glyphs',
 });
@@ -444,7 +478,7 @@ export function effortPlan(level, objective, target) {
 
 /** The space toggles in the order of the four step groups (ia.md §3.3; keys are search/space.js BLOCKS). */
 export const SPACE_GROUPS = Object.freeze([
-  { id: 'gear', label: 'Gear', items: [['equipmentSet', 'Gear set'], ['stones', 'Re-slot owned stones'], ['forge', 'Get gems, seals and kits']] },
+  { id: 'gear', label: 'Gear', items: [['realm', 'Base or Oblivion gear'], ['equipmentSet', 'Gear set'], ['stones', 'Re-slot owned stones'], ['forge', 'Get gems, seals and kits']] },
   { id: 'talents', label: 'Talents', items: [['spec', 'Talent set'], ['talents', 'Talent points']] },
   { id: 'companions', label: 'Companions', items: [['pet', 'Pet'], ['mount', 'Mount'], ['minorGlyphs', 'Minor glyphs'], ['majorGlyphs', 'Major and mythic glyphs']] },
   { id: 'relics', label: 'Relics', items: [['relics', 'Owned relic selection'], ['relicUpgrades', 'Upgrade relics'], ['relicPurchases', 'Buy relics']] },
@@ -490,6 +524,7 @@ export function applyPlan(row, excluded = []) {
     else if (g.changeIds.some((id) => id.startsWith('board:'))) delete cand.boardAllocation;
     else if (g.changeIds.some((id) => id.startsWith('boardGlyphs:'))) delete cand.boardGlyphs;
     else if (g.changeIds.includes('awakening')) delete cand.awakening;
+    else if (g.changeIds.includes('realm')) delete cand.realm;
     else if (g.changeIds.some((id) => id.startsWith('relicLevel:'))) {
       for (const id of g.changeIds) if (id.startsWith('relicLevel:')) delete cand.relicLevels?.[id.slice(11)];
       if (cand.relicLevels && !Object.keys(cand.relicLevels).length) delete cand.relicLevels;

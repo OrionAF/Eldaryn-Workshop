@@ -104,6 +104,7 @@
           {/if}
           <span class="meta num">{when(run.at)}</span>
           {#if run.realm === 'oblivion'}<span class="tag rift">Oblivion gear</span>{/if}
+          {#if h.realms}<span class="tag">both realms</span>{/if}
           {#if run.pinned}<span class="tag">pinned</span>{/if}
           {#if run.applied}<span class="tag">applied</span>{/if}
           {#if run.schema !== 2}<span class="tag">older run</span>{/if}

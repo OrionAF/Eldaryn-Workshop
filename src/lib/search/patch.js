@@ -5,7 +5,7 @@
 //
 // A candidate's writes fall in three scopes (data-model.md §2):
 //   preset     the preset's own choices (gear set, talent set, pet, mount, relics, sigils, board link)
-//   character  a board's nodes and glyphs, the gear sets' stones and Forge pieces, the chosen talent set's allocation and the activation conditions (one per owned sigil)
+//   character  the realm the character is in, a board's nodes and glyphs, the gear sets' stones and Forge pieces, the chosen talent set's allocation and the activation conditions (one per owned sigil)
 //   mount      the sockets of the candidate's mount
 // The Candidate shape: docs/Reference/simulation.md §Build space.
 import { DEFAULT_CONDITION, withBoardAncients } from '../model/sigils.js';
@@ -47,6 +47,7 @@ export function candidateWrites(character, presetId, cand) {
       transcendencePresetId: link,
     },
     character: {
+      ...(cand.realm ? { realm: cand.realm } : {}),
       ...(cand.boardAllocation ? { boardAllocation: { boardId: cand.boardAllocation.boardId, allocatedNodeIds: [...cand.boardAllocation.allocatedNodeIds] } } : {}),
       ...(cand.boardGlyphs ? { boardGlyphs: JSON.parse(JSON.stringify(cand.boardGlyphs)) } : {}),
       ...(cand.awakening ? { awakening: { ...cand.awakening } } : {}),
@@ -76,6 +77,7 @@ export function applyCandidate(character, presetId, cand, { include = SCOPES } =
     out.presets = character.presets.map((p) => (p.id === presetId ? { ...p, ...w.preset } : p));
   }
   if (on.has('character')) {
+    if (w.character.realm) out.oblivion = { ...character.oblivion, activeRealm: w.character.realm };
     if (w.character.awakening) out.awakening = w.character.awakening;
     const board = w.character.boardAllocation;
     if (board) out.transcendence = { ...character.transcendence, presets: character.transcendence.presets.map((p) =>

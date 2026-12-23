@@ -17,6 +17,7 @@ import { relicLevelViolations } from './relicProgression.js';
 import { boardAllocationViolations } from './boardAllocation.js';
 import { boardGlyphViolations } from './boardGlyphs.js';
 import { awakeningViolations } from './awakeningChoices.js';
+import { activeRealmOf } from '../model/oblivion.js';
 
 const CONDITIONS = new Set([DEFAULT_CONDITION, ...ENEMY_CONDITIONS, ...SELF_CONDITIONS]);
 // advisory checkPreset entries that are hard gates for a candidate: the optimiser never suggests an
@@ -38,6 +39,8 @@ function structural(character, presetId, cand, add) {
   for (const message of boardGlyphViolations(character, cand)) add('boardGlyphs', 'boardGlyphs', message);
   for (const message of awakeningViolations(character, cand)) add('awakening', 'awakening', message);
   if (cand.equipmentSet !== 1 && cand.equipmentSet !== 2) add('structural', 'equipmentSet', 'Must be 1 or 2');
+  if (cand.realm != null && cand.realm !== 'base' && cand.realm !== 'oblivion') add('structural', 'realm', 'Must be base or oblivion');
+  else if (cand.realm === 'oblivion' && character.oblivion?.unlocked !== true) add('realm', 'realm', 'The Oblivion realm is not unlocked');
   if (cand.talentSet !== 0 && cand.talentSet !== 1) add('structural', 'talentSet', 'Must be 0 or 1');
   for (const f of ['petId', 'mountId', 'utilitySigilSpecies', 'ancientSigilSpecies', 'transcendencePresetId']) {
     if (!isStrOrNull(cand[f] ?? null)) add('structural', f, 'Must be an id or null');
@@ -104,7 +107,7 @@ export function legalityOf(character, presetId, cand, { roundTrip = true } = {})
   const X = materialise(character, presetId, cand);
   if (roundTrip) {
     const N = normaliseCharacter(X);
-    const got = candidateOf(N, presetId);
+    const got = { ...candidateOf(N, presetId), ...(cand.realm ? { realm: activeRealmOf(N) } : {}) };
     const want = canonical(N, presetId, cand);
     const diff = firstDiff(got, want);
     if (diff) add('roundtrip', diff.split(':')[0], `Normalisation changes the candidate: ${diff}`);

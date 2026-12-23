@@ -4,6 +4,7 @@
    * groups with all/none per group and "Reset to defaults". `space` is a bindable full toggle map (an
    * unticked box is an explicit false in the request). The relic cap is not a choice: it is
    * model/legality.js relicSlotCap for the character's level and purchased slots, printed beside Relics.
+   * `realmBlock`: why this fight cannot try the other realm's gear ('' when it can).
    */
   import Chip from '../Chip.svelte';
   import Button from '../ui/Button.svelte';
@@ -17,17 +18,18 @@
   import { normaliseIchorBudget } from '../../lib/search/boardAllocation.js';
   import { formatFlat } from '../../lib/format.js';
 
-  let { space = $bindable(), relicCap = 0, relicBudget = $bindable(normaliseRelicBudget(null)), boardIchorBudget = $bindable(null), forgeLimit = $bindable(normaliseForgeLimit(null)), ichorEarned = null } = $props();
+  let { space = $bindable(), relicCap = 0, relicBudget = $bindable(normaliseRelicBudget(null)), boardIchorBudget = $bindable(null), forgeLimit = $bindable(normaliseForgeLimit(null)), ichorEarned = null, realmBlock = '' } = $props();
 
   const titleCase = (r) => r.charAt(0) + r.slice(1).toLowerCase();
   const flip = (key) => (space = { ...space, [key]: !space[key] });
+  const blocked = (key) => (key === 'realm' ? realmBlock : '');
   const groupOn = (g) => g.items.every(([k]) => space[k]);
   const groupOff = (g) => g.items.every(([k]) => !space[k]);
 </script>
 
 <div class="space" data-testid="space-picker">
   <div class="head">
-    <span class="count"><span class="num">{enabledCount(space)}</span> of <span class="num">{toggleTotal}</span> parts may change</span>
+    <span class="count"><span class="num">{enabledCount(realmBlock ? { ...space, realm: false } : space)}</span> of <span class="num">{toggleTotal}</span> parts may change</span>
     <Button variant="ghost" size="small" onclick={() => (space = { ...SPACE_DEFAULTS })}>Reset to defaults</Button>
     <Button variant="ghost" size="small" onclick={() => (space = setGroup(space, null, true))}>All</Button>
     <Button variant="ghost" size="small" onclick={() => (space = setGroup(space, null, false))}>None</Button>
@@ -37,7 +39,7 @@
       <span class="cap-label">{g.label}</span>
       <div class="chips">
         {#each g.items as [key, label] (key)}
-          <Chip {label} selected={space[key]} onClick={() => flip(key)} />
+          <Chip {label} selected={space[key] && !blocked(key)} disabled={!!blocked(key)} reason={blocked(key)} onClick={() => flip(key)} />
         {/each}
         {#if g.items.length > 1}
           <button type="button" class="link" disabled={groupOn(g)} onclick={() => (space = setGroup(space, g.id, true))}>all</button>
@@ -51,6 +53,9 @@
       {/if}
     </div>
   {/each}
+  {#if space.realm && !realmBlock}
+    <p class="note" data-testid="realm-note">Fights with your base gear and your Oblivion gear, and says which does better. Only gear, stones and gems differ between the realms; everything else on the build is shared. {space.stones ? 'Each realm first gets its own stones re-slotted for this fight' : "Turn on Re-slot owned stones to also try each realm's own stones in other sockets"}{space.stones && space.forge ? ', and its own gems, seals and kits' : ''}. Takes up to about twice as long.</p>
+  {/if}
   {#if space.forge}
     <div class="group" data-testid="forge-limit">
       <span class="cap-label">Gems, seals and kits you could get</span>
