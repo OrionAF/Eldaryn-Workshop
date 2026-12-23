@@ -250,7 +250,7 @@ it('Allowed to change toggles by group, resets, and prints the relic cap', () =>
 
 it('counts the blocks that may change', () => {
   mounted = setup(SpaceGroups, { space: { ...SPACE_DEFAULTS, sigils: false, utility: false, ancient: false, conditions: false }, relicCap: 2 });
-  expect(mounted.q('.count').textContent).toMatch(/11 of 19 parts may change/);
+  expect(mounted.q('.count').textContent).toMatch(/12 of 20 parts may change/);
 });
 
 it('edits explicit Ichor capacity and explains saved capacity and unknown Awakening prices', () => {
@@ -466,7 +466,7 @@ it('Show full build draws the board\'s glyphs: awake, asleep, and the nodes they
   expect(tree.querySelectorAll('.tnode.socket.filled')).toHaveLength(2);
   expect(tree.querySelectorAll('.tnode.socket.sleeping')).toHaveLength(1);
   expect(tree.querySelectorAll('.tnode .boost')).toHaveLength(1);
-  expect(tree.querySelector('[data-testid="tree-glyphs"]').textContent).toMatch(/^2 glyphs, 1 asleep in this tree\. /);
+  expect(tree.querySelector('[data-testid="tree-glyphs"]').textContent).toMatch(/^2 glyphs, 1 asleep in this tree$/);
   const old = open({});
   expect(old.querySelectorAll('.tnode.socket.filled')).toHaveLength(0);
   expect(old.querySelector('[data-testid="tree-glyphs"]').textContent).toBe('Glyphs were not recorded in this run');

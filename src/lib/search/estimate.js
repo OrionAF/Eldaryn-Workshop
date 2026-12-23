@@ -70,7 +70,7 @@ export function sweepBuilds(domains, family) {
 }
 
 
-const enabledIds = (space) => BLOCKS.filter((id) => ['stones', 'forge', 'relicUpgrades', 'relicPurchases', 'boardAllocation', 'awakening'].includes(id) ? space?.[id] === true : space?.[id] !== false).sort().join(',');
+const enabledIds = (space) => BLOCKS.filter((id) => ['stones', 'forge', 'relicUpgrades', 'relicPurchases', 'boardAllocation', 'boardGlyphs', 'awakening'].includes(id) ? space?.[id] === true : space?.[id] !== false).sort().join(',');
 
 const isPushRun = (r) => r?.objective?.kind === 'push' || isObj(r?.headline?.push);
 
@@ -289,7 +289,7 @@ export function estimateRun(request, { calibration = null, history = [] } = {}) 
   for (const id of enabled) jointSize *= sizes[id] ?? 1;
   const talentsLocal = enabled.has('talents') && (sizes.talents ?? 1) > 1;
   const stonesLocal = enabled.has('stones') && (sizes.stones ?? 1) > 1;
-  const relicsLocal = enabled.has('relicUpgrades') || enabled.has('relicPurchases') || enabled.has('boardAllocation') || (enabled.has('forge') && (sizes.forge ?? 1) > 1);
+  const relicsLocal = enabled.has('relicUpgrades') || enabled.has('relicPurchases') || enabled.has('boardAllocation') || space.searchesGlyphs || (enabled.has('forge') && (sizes.forge ?? 1) > 1);
   // one sweep from one start: the current build plus every other value of each allowed block
   const sweep = 1 + [...enabled].reduce((s, id) => s + Math.max(0, (sizes[id] ?? 1) - 1), 0);
 

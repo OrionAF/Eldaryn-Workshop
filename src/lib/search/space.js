@@ -30,13 +30,14 @@ import { canonicalStoneAssignment, stoneAssignmentNeighbours, stoneSetKey } from
 import { canonicalForgePieces, emptyForgeSockets, forgePieceNeighbours, forgePiecesAllowed, normaliseForgeLimit, unstackForgePieces } from './forgePieces.js';
 import { canonicalRelicLevels, normaliseRelicBudget, relicLevel, relicProgressionAllowed, relicProgressionNeighbours } from './relicProgression.js';
 import { canonicalBoardAllocation, boardAllocationNeighbours, boardAllocationAllowed, normaliseIchorBudget, boardKeyOf } from './boardAllocation.js';
+import { canonicalBoardGlyphs, boardGlyphViolations, glyphNeighbours, hasBoardGlyphs, GLYPH_LAYOUTS_MAX } from './boardGlyphs.js';
 import { canonicalAwakening, awakeningNeighbours, awakeningViolations } from './awakeningChoices.js';
 import { canRemoveNode, canAllocateNode } from '../transcendence.js';
 
 /** Search blocks in their fixed order (A.3). */
 export const BLOCKS = Object.freeze([
   'spec', 'equipmentSet', 'sigils', 'utility', 'ancient', 'conditions', 'relics', 'pet', 'mount',
-  'transcendence', 'minorGlyphs', 'majorGlyphs', 'talents', 'stones', 'forge', 'relicUpgrades', 'relicPurchases', 'boardAllocation', 'awakening',
+  'transcendence', 'minorGlyphs', 'majorGlyphs', 'talents', 'stones', 'forge', 'relicUpgrades', 'relicPurchases', 'boardAllocation', 'boardGlyphs', 'awakening',
 ]);
 
 /** Blocks whose values the stat-dominance filter prunes (simulation.md §Build space, Dominance). */
@@ -68,7 +69,7 @@ export const BLOCK_SCOPE = Object.freeze({
   conditions: 'character', relics: 'preset', pet: 'preset', mount: 'preset', transcendence: 'preset',
   minorGlyphs: 'mount', majorGlyphs: 'mount', talents: 'character', stones: 'character', forge: 'character',
   relicUpgrades: 'character', relicPurchases: 'character',
-  boardAllocation: 'character', awakening: 'character',
+  boardAllocation: 'character', boardGlyphs: 'character', awakening: 'character',
 });
 
 export { candidateWrites as candidatePatch };
@@ -162,16 +163,24 @@ export function savedSockets(character, mountId) {
   return (character.mounts ?? []).find((m) => m.id === mountId)?.glyphs ?? emptyMountSockets();
 }
 
+/** A saved board with the candidate's own nodes and glyphs on it. */
+function withOverrides(board, cand) {
+  if (!board) return board;
+  const nodes = cand.boardAllocation?.boardId === board.id;
+  const glyphs = cand.boardGlyphs?.boardId === board.id;
+  return nodes || glyphs ? {
+    ...board, ...(nodes ? { allocatedNodeIds: cand.boardAllocation.allocatedNodeIds } : {}), ...(glyphs ? { glyphs: cand.boardGlyphs.glyphs } : {}),
+  } : board;
+}
+
 /** The board a candidate stands for (a transcendence preset object, or null). */
 export function boardOf(character, cand) {
-  const board = resolveTranscendencePreset(character, { transcendencePresetId: cand.transcendencePresetId ?? null });
-  return board && cand.boardAllocation?.boardId === board.id ? { ...board, allocatedNodeIds: cand.boardAllocation.allocatedNodeIds } : board;
+  return withOverrides(resolveTranscendencePreset(character, { transcendencePresetId: cand.transcendencePresetId ?? null }), cand);
 }
 
 /** The board a candidate's stats run on: boardOf with the level gates applied, as the build does. */
 export function runningBoardOf(character, cand) {
-  const board = effectiveTranscendencePreset(character, { transcendencePresetId: cand.transcendencePresetId ?? null });
-  return board && cand.boardAllocation?.boardId === board.id ? { ...board, allocatedNodeIds: cand.boardAllocation.allocatedNodeIds } : board;
+  return withOverrides(effectiveTranscendencePreset(character, { transcendencePresetId: cand.transcendencePresetId ?? null }), cand);
 }
 
 /** The character-wide condition of a sigil (ON_COOLDOWN when none is stored). */
@@ -247,6 +256,8 @@ export function canonical(character, presetOrId, cand) {
   const equipped = new Set(equippedOf(out));
   const boardAllocation = canonicalBoardAllocation(character, cand.boardAllocation);
   if (boardAllocation) out.boardAllocation = boardAllocation;
+  const boardGlyphs = canonicalBoardGlyphs(character, cand.boardGlyphs);
+  if (boardGlyphs) out.boardGlyphs = boardGlyphs;
   const awakening = canonicalAwakening(character, cand.awakening);
   if (awakening) out.awakening = awakening;
   const relicLevels = canonicalRelicLevels(character, cand.relicLevels);
@@ -328,6 +339,7 @@ export function createBuildSpace(character, presetOrId, {
   const forge = normaliseForgeLimit(forgeLimit);
   const progressionAllowed = (c) => relicProgressionAllowed(character, c, on, medals)
     && boardAllocationAllowed(character, c, on.boardAllocation, ichor)
+    && (!c.boardGlyphs || (on.boardGlyphs && !boardGlyphViolations(character, c).length))
     && forgePiecesAllowed(c, on.forge, forge)
     && (!c.awakening || (on.awakening && !awakeningViolations(character, c).length));
   for (const b of BLOCKS) if (toggles && b in toggles) on[b] = !!toggles[b];
@@ -451,6 +463,7 @@ export function createBuildSpace(character, presetOrId, {
   function legalise(c0) {
     const c = canon(c0);
     if (c.boardAllocation && c.boardAllocation.boardId !== runningBoardOf(character, { ...c, boardAllocation: undefined })?.id) delete c.boardAllocation;
+    if (c.boardGlyphs && c.boardGlyphs.boardId !== runningBoardOf(character, c)?.id) delete c.boardGlyphs;
     if (c.stoneAssignment && c.stoneAssignment.setKey !== stoneSetKey(c, realm)) delete c.stoneAssignment;
     if (c.forgePieces) {
       // pieces go with the set worn; reverting some of them can bring back a stat the others already stack
@@ -589,6 +602,13 @@ export function createBuildSpace(character, presetOrId, {
         }
       }
       return [...out, ...joint].map(legalise);
+    },
+    // the search races whole layouts instead (boardProposals.js proposeGlyphs); these are the one-change ones
+    boardGlyphs(c) {
+      const board = runningBoardOf(character, c);
+      if (!board) return [];
+      return glyphNeighbours({ boardKey: boardKeyOf(character, c), ids: board.allocatedNodeIds ?? [], glyphs: board.glyphs })
+        .map((glyphs) => legalise({ ...c, boardGlyphs: { boardId: board.id, glyphs } }));
     },
     awakening(c) { return awakeningNeighbours(character, c).map(legalise); },
     relicUpgrades(c) {
@@ -843,6 +863,8 @@ export function createBuildSpace(character, presetOrId, {
     legalise,
     specOf,
     heldSigilNodes,
+    /** Whether the board glyphs may change and some board has one: the search then runs locally. */
+    searchesGlyphs: on.boardGlyphs && hasBoardGlyphs(character),
     ancientScenarios,
     fighterOf,
     describeArgs,
@@ -872,7 +894,8 @@ export function createBuildSpace(character, presetOrId, {
       return on[blockId] && DOMINANCE_BLOCKS.includes(blockId) ? visit(blockId, c).pruned : [];
     },
     /** Per enabled block, the number of values (the current one included) given `c`. Mount stats do not depend on realm. */
-    domainSizes: (c) => Object.fromEntries(blocks.filter((b) => b.enabled).map((b) => [b.id, b.domain(c).length + 1])),
+    // the glyph step races at most GLYPH_LAYOUTS_MAX layouts a visit, however many are one change away
+    domainSizes: (c) => Object.fromEntries(blocks.filter((b) => b.enabled).map((b) => [b.id, Math.min(b.domain(c).length, b.id === 'boardGlyphs' ? GLYPH_LAYOUTS_MAX : Infinity) + 1])),
   };
 }
 

@@ -177,7 +177,7 @@ export function collapseBoardRows(rows, tierOf) {
   const best = new Map();
   const groupOf = (r) => {
     const tier = tierOf(r);
-    return tier == null ? null : `${tier}|${[...new Set(r.changes.map((c) => c.dimension))].sort().join(',')}`;
+    return tier == null ? null : `${tier}|${[...new Set(r.changes.map((c) => c.dimension).filter((d) => d !== 'boardGlyphs'))].sort().join(',')}`;
   };
   const wins = (a, b) => a._score > b._score || (a._score === b._score && (a._dist < b._dist || (a._dist === b._dist && a.key < b.key)));
   for (const r of rows) {

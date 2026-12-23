@@ -6,6 +6,7 @@ import { candidateOf, savedSockets, conditionOf, boardOf, sameAlloc } from './sp
 import { stoneSlots } from './stoneAssignments.js';
 import { canonicalForgePieces, forgeUnits, unitsToSlots } from './forgePieces.js';
 import { allocationOf } from './boardAllocation.js';
+import { glyphsOf, sameLayout } from './boardGlyphs.js';
 import { awakeningOf } from './awakeningChoices.js';
 import { relicLevel } from './relicProgression.js';
 import { socketSlots, slotDisplayName } from '../game/gear.js';
@@ -25,6 +26,7 @@ function samePart(character, L, X, id) {
   if (id === 'transcendence') return (boardOf(character, X)?.id ?? null) === (boardOf(character, L)?.id ?? null);
   const [kind, ...rest] = id.split(':');
   if (kind === 'board') return sameSet(allocationOf(character, X, rest[0]), allocationOf(character, L, rest[0]));
+  if (kind === 'boardGlyphs') return sameLayout(glyphsOf(character, X, rest[0]), glyphsOf(character, L, rest[0]));
   // a relic levelled past the suggestion has it too
   if (kind === 'relicLevel') return relicLevel(character, L, rest[0]) >= relicLevel(character, X, rest[0]);
   if (kind === 'forge') {

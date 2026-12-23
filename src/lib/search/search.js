@@ -21,7 +21,7 @@ import { formatFlat } from '../format.js';
 import { BLOCKS, DOMINANCE_BLOCKS, createBuildSpace, normalisePowerFloor } from './space.js';
 import { dominanceContextOf } from './dominance.js';
 import { candidateEngineKey, changesOf, canonicalise, mergeByEngine, writesOf, changeSize } from './effect.js';
-import { proposeBoards, BOARD_TIERS } from './boardProposals.js';
+import { proposeGlyphs, proposeBoards, BOARD_TIERS } from './boardProposals.js';
 import { savedBoard } from './boardAllocation.js';
 import { legalityOf } from './legality.js';
 import { resolveTarget, makeObjective, residualFor, meetsTarget, isWinRateKind } from './objectives.js';
@@ -116,6 +116,7 @@ function togglesOf(raw) {
   const t = { ...raw };
   // A saved permission map predating board writes must not silently gain that permission.
   if (!Object.hasOwn(t, 'boardAllocation')) t.boardAllocation = false;
+  if (!Object.hasOwn(t, 'boardGlyphs')) t.boardGlyphs = false;
   if ('talentSet' in t && !('spec' in t)) t.spec = !!t.talentSet;
   if ('glyphs' in t) {
     if (!('minorGlyphs' in t)) t.minorGlyphs = !!t.glyphs;
@@ -604,7 +605,7 @@ function createRun(prep, hooks) {
 export function enumerateJoint(space, base, enabled) {
   if (enabled.has('stones') && (space.domainSizes(base).stones ?? 1) > 1) return null;
   if (enabled.has('relicUpgrades') || enabled.has('relicPurchases')) return null;
-  if (enabled.has('boardAllocation')) return null;
+  if (enabled.has('boardAllocation') || (enabled.has('boardGlyphs') && space.searchesGlyphs)) return null;
   if (enabled.has('forge') && (space.domainSizes(base).forge ?? 1) > 1) return null;
   const ids = BLOCKS.filter((id) => enabled.has(id));
   const blockById = new Map(space.blocks.map((b) => [b.id, b]));
@@ -760,7 +761,7 @@ async function searchPhase(prep, run) {
   }
   const talentsLocal = enabled.has('talents') && (sizes.talents ?? 1) > 1;
   const stonesLocal = enabled.has('stones') && (sizes.stones ?? 1) > 1;
-  const relicsLocal = enabled.has('relicUpgrades') || enabled.has('relicPurchases') || enabled.has('boardAllocation');
+  const relicsLocal = enabled.has('relicUpgrades') || enabled.has('relicPurchases') || enabled.has('boardAllocation') || space.searchesGlyphs;
   const forgeLocal = enabled.has('forge') && (sizes.forge ?? 1) > 1;
 
   /** Canonical (inert changes reverted, A.5) arm of a candidate. */
@@ -854,6 +855,8 @@ async function searchPhase(prep, run) {
       const p = await boardProposals(x);
       vals = p.candidates.map(armOf);
       boardTiers = p.tiers.map((group) => group.map(armOf));
+    } else if (id === 'boardGlyphs') {
+      vals = (await proposeGlyphs({ space, objective, cand: x.cand, measure: boardMeasure(x) })).map(armOf);
     }
     return prepareArms([x, ...vals]);
   }
@@ -863,13 +866,12 @@ async function searchPhase(prep, run) {
   const boardProbeN = Math.min(effort.maxN, Math.max(256, 8 * effort.n0));
   const boardMemo = new Map();
   let boardTiers = [];
+  /** Fights of a probe build. One that cannot fight says nothing about its stat: it reads as the incumbent. */
+  const boardMeasure = (x) => (c) => run.getSet(ekOf(armOf(c)) == null ? x : armOf(c), S1, boardProbeN);
   /** The solver's boards for incumbent `x`, once per build (a revisit costs nothing). */
   async function boardProposals(x) {
     if (!boardMemo.has(x.key)) {
-      const base = () => run.getSet(x, S1, boardProbeN);
-      // a probe that cannot fight says nothing about its stat: it reads as the incumbent
-      const measure = (c) => { const a = armOf(c); return ekOf(a) == null ? base() : run.getSet(a, S1, boardProbeN); };
-      boardMemo.set(x.key, await proposeBoards({ space, objective, cand: x.cand, measure }));
+      boardMemo.set(x.key, await proposeBoards({ space, objective, cand: x.cand, measure: boardMeasure(x) }));
     }
     return boardMemo.get(x.key);
   }
@@ -929,7 +931,7 @@ async function searchPhase(prep, run) {
             racedHere.push({ id, unresolved: open.length > 0 });
             // boards that tie the leader are near-copies of it (one or two nodes apart), not other ideas: they
             // would only fill the result, so the board step keeps its tiers instead (below)
-            if (id !== 'boardAllocation') contenders.push(...r.ties.map((i) => arms[i]), ...open.map((u) => arms[u.i]));
+            if (id !== 'boardAllocation' && id !== 'boardGlyphs') contenders.push(...r.ties.map((i) => arms[i]), ...open.map((u) => arms[u.i]));
             for (const u of open) unresolved.push({ fromKey: arms[0].key, toKey: arms[u.i].key, change: labelOf(arms[0], arms[u.i]), contrast: contrastOut(u.contrast) });
             const W = await acceptable(arms, r, visited);
             // the smaller board changes stay candidates for rows of their own, next to the full one: per tier the
@@ -1058,7 +1060,7 @@ async function searchPhase(prep, run) {
         continue;
       }
       // the board is solved, not walked: a random one-node change would only be a worse place to solve from
-      if (id === 'boardAllocation') continue;
+      if (id === 'boardAllocation' || id === 'boardGlyphs') continue;
       if (id === 'forge') {
         c = forgeFill(c, (plus) => plus[Math.floor(rng() * plus.length)]);
         continue;

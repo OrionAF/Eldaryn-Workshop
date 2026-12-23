@@ -70,6 +70,9 @@
       <p class="note" data-testid="board-budget-note">{#if ichorEarned != null}Blank uses the <span class="num">{formatFlat(ichorEarned)}</span> Ichor your last game profile says you have earned. Enter another total to override it.{:else}Leave blank to reuse each saved board's current Ichor allocation. Enter your total earned capacity to allow more.{/if} Boards share capacity, not spending. Equipped Ancient nodes stay allocated. No new board is purchased; any live reset charge is unknown.</p>
     </div>
   {/if}
+  {#if space.boardGlyphs}
+    <p class="note" data-testid="board-glyphs-note">Board glyphs: only the glyphs already on the board, moved to another socket or set to other stats. Both are free in the game. No glyph is added and no rarity is raised.</p>
+  {/if}
   {#if space.awakening}
     <p class="note" data-testid="awakening-cost-warning">Path changes affect every preset. The gem price for a path reset is unknown; check in-game. Levels use earned Awakening points, including the initial path level. Apply changes your local character only.</p>
   {/if}
