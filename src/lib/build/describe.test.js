@@ -119,7 +119,15 @@ describe('describeBoard', () => {
     const b = describeBoard(c, 'p1');
     expect(b).toMatchObject({ boardKey: 'WARRIOR', name: 'Default' });
     expect(b.allocatedNodeIds).toHaveLength(77);
+    expect(b.glyphs).toEqual({});
     c.transcendence.presets[0].allocatedNodeIds.length = 0;
     expect(b.allocatedNodeIds).toHaveLength(77);
+  });
+  it('captures the board\'s glyphs, as a copy', () => {
+    const c = fixtureCharacter('WARRIOR');
+    c.transcendence.presets[0].glyphs = { 'soc_3,-9': { family: 'focus', rarity: 'RARE', stats: ['attackPercent'] } };
+    const b = describeBoard(c, 'p1');
+    c.transcendence.presets[0].glyphs['soc_3,-9'].stats.length = 0;
+    expect(b.glyphs).toEqual({ 'soc_3,-9': { family: 'focus', rarity: 'RARE', stats: ['attackPercent'] } });
   });
 });
