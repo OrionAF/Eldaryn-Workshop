@@ -249,7 +249,7 @@ it('Allowed to change toggles by group, resets, and prints the relic cap', () =>
 
 it('counts the blocks that may change', () => {
   mounted = setup(SpaceGroups, { space: { ...SPACE_DEFAULTS, sigils: false, utility: false, ancient: false, conditions: false }, relicCap: 2 });
-  expect(mounted.q('.count').textContent).toMatch(/11 of 18 parts may change/);
+  expect(mounted.q('.count').textContent).toMatch(/11 of 19 parts may change/);
 });
 
 it('edits explicit Ichor capacity and explains saved capacity and unknown Awakening prices', () => {
@@ -262,6 +262,14 @@ it('edits explicit Ichor capacity and explains saved capacity and unknown Awaken
   expect(state.budget).toBe(123);
   expect(mounted.q('[data-testid="board-budget"]').textContent).toMatch(/reuse each saved board/);
   expect(mounted.q('[data-testid="awakening-cost-warning"]').textContent).toMatch(/gem price.*unknown/);
+});
+
+it('shows the Ichor earned in the game as what a blank capacity stands for', () => {
+  mounted = setup(SpaceGroups, { space: { ...SPACE_DEFAULTS }, boardIchorBudget: null, ichorEarned: 1500 });
+  const input = mounted.q('[data-testid="board-budget"] input');
+  expect(input.value).toBe('');
+  expect(input.placeholder).toBe('1.500');
+  expect(mounted.q('[data-testid="board-budget-note"]').textContent).toMatch(/Blank uses the 1\.500 Ichor your last game profile says you have earned/);
 });
 
 it('keeps board/Awakening cost notes when viewing saved results and Apply review', () => {
@@ -294,6 +302,17 @@ it('shows separate opt-in relic controls and commits medal budgets to the setup'
   type(input, '75'); key(input, 'Enter');
   expect(state.relicBudget).toEqual({ bronze: 75, silver: 0, gold: 0 });
   expect(mounted.q('[data-testid="relic-budget"]').textContent).toMatch(/catalogue estimates/);
+});
+
+it('asks which Forge pieces you could get only when they may change', () => {
+  mounted = setup(SpaceGroups, { space: { ...SPACE_DEFAULTS } });
+  expect(mounted.q('[data-testid="forge-limit"]')).toBeNull();
+  mounted.done();
+  mounted = setup(SpaceGroups, { space: { ...SPACE_DEFAULTS, forge: true }, forgeLimit: { rarity: 'RARE', permanent: true } });
+  expect(mounted.q('[data-testid="forge-limit"]').textContent).not.toMatch(/only gems are searched/);
+  mounted.done();
+  mounted = setup(SpaceGroups, { space: { ...SPACE_DEFAULTS, forge: true }, forgeLimit: { rarity: 'COMMON', permanent: true } });
+  expect(mounted.q('[data-testid="forge-limit"]').textContent).toMatch(/only gems are searched/);
 });
 
 it('renders saved relic cost estimates in expanded results and Apply review', () => {
@@ -456,4 +475,26 @@ it('Copy results says so when the browser blocks it or has no clipboard', async 
   click(ui.qa('button').find((b) => b.textContent.trim() === 'Copy results'));
   expect(notifications.log.at(-1).message).toMatch(/blocked/);
   vi.unstubAllGlobals();
+});
+
+it('a change the character already has is struck through, an enchant-stone change one stone at a time', async () => {
+  const { default: ResultRank } = await import('../ui/ResultRank.svelte');
+  const view = viewResult(richResult());
+  const row = structuredClone(view.rows[0]);
+  row.changes.push({ ...row.changes[0], id: 'stones:set1', dimension: 'stones', label: 'Set 1 stones', bundle: [],
+    toStones: [{ slot: 'Weapon', head: 'Attack stone', lines: ['Attack +5%'] }, { slot: 'Helmet', head: 'Defence stone', lines: [] }] });
+  const first = row.changes[0].id;
+  const props = { row, unit: view.unit, domain: view.domain, presetName: 'Main', expanded: true };
+  mounted = setup(ResultRank, props);
+  expect(mounted.qa('[data-testid="change"][data-done]')).toHaveLength(0);
+  mounted.done();
+  mounted = setup(ResultRank, { ...props, applied: { [first]: { done: true }, 'stones:set1': { done: false, stones: [false, true] } } });
+  const done = mounted.qa('[data-testid="change"][data-done]');
+  expect(done).toHaveLength(1);
+  expect(done[0].textContent).toMatch(/^Done: /);
+  expect(done[0].classList.contains('done')).toBe(true);
+  const stones = mounted.qa('[data-testid="change"]').at(-1);
+  expect(stones.dataset.done).toBeUndefined();
+  expect([...stones.querySelectorAll('.stone-line')].map((l) => l.classList.contains('done'))).toEqual([false, false, true]);
+  expect(stones.querySelector('.stone-line.done').textContent).toBe('Done: Helmet: Defence stone');
 });

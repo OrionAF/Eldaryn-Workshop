@@ -4,9 +4,9 @@ import { calculateAwakeningBonuses, awakeningBonusPerLevel } from './awakening.j
 const nz = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== 0));
 
 describe('calculateAwakeningBonuses', () => {
-  it('returns the 19-key zero bundle with no path or level <= 0', () => {
+  it('returns the 20-key zero bundle with no path or level <= 0', () => {
     const z = calculateAwakeningBonuses({ path: null, level: 10 });
-    expect(Object.keys(z)).toHaveLength(19);
+    expect(Object.keys(z)).toHaveLength(20);
     expect(nz(z)).toEqual({});
     expect(nz(calculateAwakeningBonuses({ path: 'SHADOW', level: 0 }))).toEqual({});
   });
@@ -22,7 +22,8 @@ describe('calculateAwakeningBonuses', () => {
   });
   it('Shadow Necromancer: class override, spec without override falls through to it', () => {
     const r = calculateAwakeningBonuses({ path: 'SHADOW', level: 15 }, 'NECROMANCER', 'NECROMANCER_DEATHLORD');
-    expect(nz(r)).toEqual({ attackPercent: 30, critDamageFlat: 30, spellCritChanceFlat: 7.5, spellVampFlat: 6 });
+    // 3.0.2: Minion Penetration took Spell Vamp's place
+    expect(nz(r)).toEqual({ attackPercent: 30, critDamageFlat: 30, spellCritChanceFlat: 7.5, minionPenetrationFlat: 9 });
   });
   it('Shadow Sentinel uses the path default (no class override)', () => {
     expect(awakeningBonusPerLevel('SHADOW', 'SENTINEL', 'SENTINEL_MARKSMANSHIP').penetrationFlat).toBe(0.6);
@@ -51,6 +52,15 @@ describe('calculateAwakeningBonuses', () => {
     expect(+(withAwk.totalMinionHealth - without.totalMinionHealth).toFixed(1)).toBe(67.5);
     expect(+(withAwk.totalSoulLink - without.totalSoulLink).toFixed(1)).toBe(9);
     expect(withAwk.totalHealthPercent).toBe(without.totalHealthPercent);
+  });
+  it('Shadow Necromancer reaches the totals as minion penetration', async () => {
+    const { calculateTotalStats } = await import('../pipeline/totals.js');
+    const awk = calculateAwakeningBonuses({ path: 'SHADOW', level: 15 }, 'NECROMANCER', 'NECROMANCER_DEATHLORD');
+    const out = calculateTotalStats({ attack: 100, hp: 1000 }, undefined, undefined, undefined, undefined, undefined, awk,
+      undefined, undefined, undefined, undefined, { playerClass: 'NECROMANCER' });
+    expect(out.totalMinionPenetration).toBe(9);
+    expect(out.totalPenetration).toBe(0);
+    expect(out.totalSpellVamp).toBe(0);
   });
   it('base bundles have no spell keys, which read as 0', () => {
     const r = calculateAwakeningBonuses({ path: 'RADIANT', level: 15 });

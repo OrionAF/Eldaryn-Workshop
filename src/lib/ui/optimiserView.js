@@ -7,7 +7,6 @@ import { fmtCount, fmtEstimate, fmtContrast, fmtContrastCi, verdictText } from '
 import { formatFlat, formatRate } from '../format.js';
 import { resolveEffort } from '../search/search.js';
 import { SCOPES } from '../search/patch.js';
-import { arenaRewardConfig } from '../search/arenaRewardObjective.js';
 
 /**
  * Measured cost of the Quick level on the Warrior fixture (simulation.md §Cost: measured before the A5
@@ -40,7 +39,9 @@ export const OBJECTIVE_LABEL = Object.freeze({
   push: 'Push (deepest step)',
   'fastest-clear': 'Fastest clear (rankings)',
   stones: 'Expected enchant stones per run',
+  'hold-time': 'Hold the line (tank, no partner)',
   'pvp-winrate': 'PVP win rate',
+  // retired 2026-11-26 (game 2.9.9: Arena rank no longer comes from Influence); the label stays for saved runs and goals
   'arena-reward': 'Arena Influence from wins',
 });
 
@@ -272,7 +273,7 @@ export function pushStopText(push) {
 
 /** What each change dimension (effect.js `changesOf`) is called on screen. */
 export const DIMENSION_LABEL = Object.freeze({
-  stones: 'Stone assignment',
+  stones: 'Stone assignment', forge: 'Gems, seals and kits',
   relicUpgrades: 'Relic upgrades', relicPurchases: 'Relic purchases',
   boardAllocation: 'Board allocation', awakening: 'Awakening',
   equipmentSet: 'Gear set', spec: 'Talent set', talents: 'Talents', pet: 'Pet', mount: 'Mount', relics: 'Relics', sigils: 'Sigils',
@@ -431,15 +432,9 @@ export function bestLine(progress) {
 /** The numbers an effort level means for an objective, as printed on the Effort control. */
 export function effortPlan(level, objective, target) {
   // the objectives whose deltaKind is 'relative' (objectives.js makeObjective)
-  const relative = objective?.kind === 'dps' || objective?.kind === 'fastest-clear';
-  let deltaScale;
-  if (objective?.kind === 'arena-reward') {
-    try { deltaScale = arenaRewardConfig(objective, target).scale; } catch { /* incomplete form */ }
-  }
-  const e = resolveEffort(level, { deltaKind: relative ? 'relative' : 'absolute', deltaScale });
-  const zone = objective?.kind === 'arena-reward'
-    ? deltaScale == null ? 'a reward difference (enter Arena positions)' : `${+e.delta.toFixed(3)} Influence per attack`
-    : relative ? `${+(e.delta * 100).toFixed(2)}%`
+  const relative = objective?.kind === 'dps' || objective?.kind === 'fastest-clear' || objective?.kind === 'hold-time';
+  const e = resolveEffort(level, { deltaKind: relative ? 'relative' : 'absolute' });
+  const zone = relative ? `${+(e.delta * 100).toFixed(2)}%`
     // the stones objective's absolute zone is in stones per run, not in probability points
     : objective?.kind === 'stones' ? `${+e.delta.toFixed(4)} stones` : `${+(e.delta * 100).toFixed(1)} points`;
   return { ...e, zone, relative, sub: `spots ${zone} or more` };
@@ -449,9 +444,9 @@ export function effortPlan(level, objective, target) {
 
 /** The space toggles in the order of the four step groups (ia.md §3.3; keys are search/space.js BLOCKS). */
 export const SPACE_GROUPS = Object.freeze([
-  { id: 'gear', label: 'Gear', items: [['equipmentSet', 'Gear set'], ['stones', 'Re-slot owned stones']] },
+  { id: 'gear', label: 'Gear', items: [['equipmentSet', 'Gear set'], ['stones', 'Re-slot owned stones'], ['forge', 'Get gems, seals and kits']] },
   { id: 'talents', label: 'Talents', items: [['spec', 'Talent set'], ['talents', 'Talent points']] },
-  { id: 'companions', label: 'Companions', items: [['pet', 'Pet'], ['mount', 'Mount'], ['minorGlyphs', 'Minor glyphs'], ['majorGlyphs', 'Major glyphs']] },
+  { id: 'companions', label: 'Companions', items: [['pet', 'Pet'], ['mount', 'Mount'], ['minorGlyphs', 'Minor glyphs'], ['majorGlyphs', 'Major and mythic glyphs']] },
   { id: 'relics', label: 'Relics', items: [['relics', 'Owned relic selection'], ['relicUpgrades', 'Upgrade relics'], ['relicPurchases', 'Buy relics']] },
   { id: 'sigils', label: 'Sigils', items: [['sigils', 'Sigils'], ['utility', 'Utility sigil'], ['ancient', 'Ancient sigil'], ['conditions', 'Sigil conditions']] },
   { id: 'transcendence', label: 'Transcendence', items: [['transcendence', 'Saved board'], ['boardAllocation', 'Reallocate board']] },
@@ -491,6 +486,7 @@ export function applyPlan(row, excluded = []) {
     if (g.scope !== 'character') return;
     if (g.changeIds.some((id) => id.startsWith('talents:'))) cand.talentAllocation = null;
     else if (g.changeIds.some((id) => id.startsWith('stones:'))) delete cand.stoneAssignment;
+    else if (g.changeIds.some((id) => id.startsWith('forge:'))) delete cand.forgePieces;
     else if (g.changeIds.some((id) => id.startsWith('board:'))) delete cand.boardAllocation;
     else if (g.changeIds.includes('awakening')) delete cand.awakening;
     else if (g.changeIds.some((id) => id.startsWith('relicLevel:'))) {

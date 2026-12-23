@@ -3,7 +3,7 @@ import { simulateArenaPvP, runDuel, fighterDuelArgs, completeDuelStats, NEUTRAL_
 import { applyPvpHpBuff } from './hpBuff.js';
 import { parseEventType, duelEvent, SIDE_EVENT_KINDS } from './events.js';
 import { mulberry32, scripted } from '../rng.js';
-import { LEGACY_PVP_BALANCE, DEFAULT_PVP_BALANCE, FORTRESS_PVP_BALANCE } from './balance.js';
+import { LEGACY_PVP_BALANCE, DEFAULT_PVP_BALANCE } from './balance.js';
 import { getEquippedSummonConfig } from '../core/spellConfig.js';
 import { createMinion } from '../core/minions.js';
 
@@ -77,7 +77,7 @@ describe('simulateArenaPvP: time up (L1457456-1457524)', () => {
     expect(r.ticks.at(-1).type).toBe('attacker_dead');
   });
 
-  it('DEFAULT credits a living demon pact (Dreadguard 0.3 of its base HP, 2.9.8 L1395089-1395098, L1695817-1695866)', () => {
+  it('DEFAULT credits a living demon pact (0.4 of its current HP, 2.9.9 L1400096-1400106, L1117897-1117930)', () => {
     const cfg = getEquippedSummonConfig({ ownedSigils: [{ species: 'DREADGUARDS_PACT', level: 1 }], utilitySlotSpecies: 'DREADGUARDS_PACT' });
     const a = sheet({ totalHp: 980, totalAttack: 0 }); // 7840
     const d = sheet({ totalAttack: 0 }); // 8000, less the demon's 1-damage strikes
@@ -86,15 +86,15 @@ describe('simulateArenaPvP: time up (L1457456-1457524)', () => {
     const legacy = duel(LEGACY_PVP_BALANCE);
     expect(legacy.attackerWon).toBe(false);
     expect(legacy.ticks.find((e) => e.type === 'time_up')).not.toHaveProperty('attackerTieBreakHp');
-    // DEFAULT: 7840 + 0.3 x the untouched demon's max HP beats 7920
+    // DEFAULT: 7840 + 0.4 x the untouched demon's HP beats 7920
     const demonHp = createMinion(cfg, { maxHp: 7840, attack: 0, attackSpeed: 1, critDamage: 1.5 }, a, 'PVP').maxHp;
     const live = duel(DEFAULT_PVP_BALANCE);
     expect(live.attackerWon).toBe(true);
     expect(live.ticks.find((e) => e.type === 'time_up')).toMatchObject({
-      attackerHpAfter: 7840, defenderHpAfter: 7920, attackerTieBreakHp: Math.round(7840 + 0.3 * demonHp), defenderTieBreakHp: 7920,
+      attackerHpAfter: 7840, defenderHpAfter: 7920, attackerTieBreakHp: Math.round(7840 + 0.4 * demonHp), defenderTieBreakHp: 7920,
     });
-    expect(DEFAULT_PVP_BALANCE.minionTieBreakCredit).toEqual({ OVERLORDS_PACT: 0.15, DREADGUARDS_PACT: 0.3 });
-    expect([LEGACY_PVP_BALANCE.minionTieBreakCredit, FORTRESS_PVP_BALANCE.minionTieBreakCredit]).toEqual([null, null]);
+    expect(DEFAULT_PVP_BALANCE.minionTieBreakCredit).toEqual({ OVERLORDS_PACT: 0.4, DREADGUARDS_PACT: 0.4 });
+    expect(LEGACY_PVP_BALANCE.minionTieBreakCredit).toBeNull();
   });
 
   it('reports both x8 pools', () => {
@@ -342,5 +342,67 @@ describe('the neutral-value wording', () => {
     expect(NEUTRAL_VALUE_TEXT.bannerLead).toBe('Blank rows use neutral values.');
     expect(NEUTRAL_VALUE_TEXT.cellHint).toContain('neutral value');
     expect(NEUTRAL_VALUE_TEXT.warning('Rival', ['Crit Chance', 'Lifesteal'])).toBe('Rival: Crit Chance, Lifesteal left blank in its sheet, so neutral values were used.');
+  });
+});
+
+describe('simulateArenaPvP: control hold windows (symmetricControl, combat-pvp.md §4.1)', () => {
+  const para = sheet({ totalParalyzeChance: 100 });
+  const first = (balance) => bare(para, sheet(), { rng: () => 0.5, balance }).ticks.filter((e) => e.timestamp === 1000).map((e) => e.type);
+
+  it('off (LEGACY): the attacker\'s paralyze takes the defender\'s swing due in the same tick', () => {
+    expect(first({ ...LEGACY_PVP_BALANCE })).toEqual(['attacker_hit', 'defender_paralyzed', 'defender_paralyze']);
+  });
+
+  it('on: the defender keeps that swing, and is paralyzed from the next tick', () => {
+    const on = { ...LEGACY_PVP_BALANCE, symmetricControl: true };
+    expect(first(on)).toEqual(['attacker_hit', 'defender_paralyzed', 'defender_hit']);
+    // equal speeds: the 1000 ms paralyze has run out when both swing again, and the new one is held again,
+    // so the defender never loses a swing
+    const even = bare(para, sheet({ totalAttack: 0 }), { rng: () => 0.5, balance: on });
+    expect(even.ticks.filter((e) => e.type === 'defender_hit')).toHaveLength(60);
+    expect(even.ticks.some((e) => e.type === 'defender_paralyze')).toBe(false);
+    // a defender swinging every 500 ms keeps the swing at t=1000 and loses the one at t=1500
+    const fast = bare(para, sheet({ totalAttack: 0, totalAttackSpeed: 2 }), { rng: () => 0.5, balance: on });
+    const dRows = fast.ticks.filter((e) => e.timestamp <= 1500 && (e.type === 'defender_hit' || e.type === 'defender_paralyze'));
+    expect(dRows.map((e) => [e.timestamp, e.type])).toEqual([[500, 'defender_hit'], [1000, 'defender_hit'], [1500, 'defender_paralyze']]);
+  });
+
+  it('on: a blind is held too, and costs the defender its next swing instead', () => {
+    const blind = sheet({ totalBlindChance: 100 });
+    const on = { ...LEGACY_PVP_BALANCE, symmetricControl: true };
+    const at = (r, t) => r.ticks.filter((e) => e.timestamp === t && e.type.startsWith('defender_') && !e.type.endsWith('_blinded')).map((e) => e.type);
+    const off = bare(blind, sheet(), { rng: () => 0.5, balance: { ...LEGACY_PVP_BALANCE } });
+    const held = bare(blind, sheet(), { rng: () => 0.5, balance: on });
+    expect(at(off, 1000)).toEqual(['defender_blind']);
+    expect(at(held, 1000)).toEqual(['defender_hit']);
+    expect(at(held, 2000)).toEqual(['defender_blind']);
+  });
+
+  it('DEFAULT has it on; a config with cc diminishing is refused', () => {
+    expect(DEFAULT_PVP_BALANCE.symmetricControl).toBe(true);
+    expect(LEGACY_PVP_BALANCE.symmetricControl).toBe(false);
+    expect(() => bare(sheet(), sheet(), { rng: noCrit, balance: { ...LEGACY_PVP_BALANCE, ccDiminishing: {} } })).toThrow(/ccDiminishing/);
+  });
+});
+
+describe('PVP minion HP cap (balance.minionHpMultiplierCap, combat-pvp.md §3; game 2.10.1)', () => {
+  const summonRow = (balance) => runDuel({ attacker: necro, defender: warrior, rng: mulberry32(7), log: true, balance })
+    .log.find((e) => e.type === 'attacker_minion_summoned');
+
+  it('DEFAULT caps it at 12, LEGACY has none', () => {
+    expect(DEFAULT_PVP_BALANCE.minionHpMultiplierCap).toBe(12);
+    expect(LEGACY_PVP_BALANCE.minionHpMultiplierCap).toBeNull();
+  });
+
+  it('a minion of an owner on the x24 pool has the HP of a x12 pool', () => {
+    const capped = summonRow(DEFAULT_PVP_BALANCE).minionMaxHp;
+    const free = summonRow({ ...DEFAULT_PVP_BALANCE, minionHpMultiplierCap: null }).minionMaxHp;
+    expect(capped).toBeGreaterThan(0);
+    expect(Math.abs(capped * 2 - free)).toBeLessThanOrEqual(1); // each is floored once
+  });
+
+  it('a pool at or under the cap is left alone (flat x8)', () => {
+    const flat = { ...DEFAULT_PVP_BALANCE, hpMultiplier: { kind: 'flat', value: 8 } };
+    expect(summonRow(flat).minionMaxHp).toBe(summonRow({ ...flat, minionHpMultiplierCap: null }).minionMaxHp);
   });
 });

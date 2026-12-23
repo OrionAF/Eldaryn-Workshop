@@ -8,11 +8,19 @@
    * - Major glyphs carry no stat. They retune one sigil, so the card says which sigil, and warns when no preset
    *   equips it (the glyph is inert unless the sigil is equipped and the glyph is on the ridden mount, §10).
    * - `score` (features/glyphScore.js, scored for `specName`) grades a minor glyph's roll and stat.
+   * - `verdict` (features/glyphVerdict.js) marks a glyph no build can use: free to ascend or reforge away.
+   * - `usage` ({picked, results}, each {all, pvp, pve}; glyphVerdict.js glyphUsage) says in how many saved Optimiser
+   *   results the best build used this glyph. Counts only results whose search had it; null when none had.
+   * - The Artificer's Glyph (§11) has a property picked here, a rarity and an optional stat of its own short list.
    * The stat and value controls carry no visible label (the select names the stat, the box shows the value); a
    * meter shows where the value sits in the stat's full range. Mark sealed and Remove are a footer pinned to the
    * card's bottom, so the cards in a row end level.
    */
-  import { glyphTypeInfo, glyphSecondaryDef, glyphSecondaryQuality, glyphSecondaryValue, glyphQualityBand, GLYPH_SECONDARY_STATS } from '../../lib/model/glyphs.js';
+  import {
+    glyphTypeInfo, glyphSecondaryDef, glyphSecondaryQuality, glyphSecondaryValue, glyphQualityBand, glyphPropertiesFor, glyphRarityOptions, hasGlyphProperty,
+    GLYPH_SECONDARY_STATS, PROPERTY_GLYPH_STATS,
+  } from '../../lib/model/glyphs.js';
+  import { propertyText } from '../../lib/build/effectText.js';
   import { glyphImage } from '../../lib/assets/glyphs.js';
   import { orderStats } from '../../lib/ui/statOrder.js';
   import ConfirmButton from '../ConfirmButton.svelte';
@@ -22,7 +30,7 @@
   import RangeMeter from '../ui/RangeMeter.svelte';
   import { TIER_LABELS, glyphText, majorText, rarityClass, secondaryUnit, secondaryDisplayValue, secondaryInputValue, statLabel } from './mountsView.js';
 
-  let { glyph, playerClass = null, mountName = null, inertIn = [], score = null, specName = '', onUpdate, onRemove } = $props();
+  let { glyph, playerClass = null, mountName = null, inertIn = [], score = null, verdict = null, usage = null, specName = '', onUpdate, onRemove } = $props();
   const pct = (f) => formatRate(f, 0);
   const scoreTitle = $derived(
     !score
@@ -32,7 +40,31 @@
         : `Where the roll sits in the ${glyph.rarity} roll band. No stat priorities for this class, so no score.`,
   );
 
+  const verdictText = $derived(
+    !verdict
+      ? ''
+      : verdict.tier === 'minor'
+        ? `${verdict.ahead} ${statLabel(verdict.stat)} glyphs are as strong or stronger`
+        : 'A copy of the same or higher rarity is owned',
+  );
+  const verdictTitle = $derived(
+    !verdict
+      ? ''
+      : verdict.tier === 'minor'
+        ? 'No build can use this glyph: a mount has three minor sockets, a row uses the strongest glyphs of a stat, and one glyph can sit on every mount. It is free to ascend or reforge away.'
+        : 'No build can use this glyph: only the highest rarity of a major glyph is active, and one glyph can sit on every mount. It is free to ascend or reforge away.',
+  );
+
+  const usageTitle = $derived(
+    !usage
+      ? ''
+      : `In the best build of ${usage.picked.pvp} of ${usage.results.pvp} PVP results and ${usage.picked.pve} of ${usage.results.pve} PVE results. Counted from saved Optimiser results that searched these glyphs; it only covers the targets you have run.`,
+  );
+
   const info = $derived(glyphTypeInfo(glyph.glyphType));
+  const crafted = $derived(hasGlyphProperty(glyph.glyphType));
+  const propertyOptions = $derived(crafted ? [{ value: '', label: 'None entered' }, ...glyphPropertiesFor(playerClass).map((p) => ({ value: p.id, label: p.name }))] : []);
+  const rarityOptions = $derived(crafted ? glyphRarityOptions(glyph.glyphType).map((r) => ({ value: r, label: r })) : []);
   const art = $derived(glyphImage(info?.tier, glyph.rarity));
   const stat = $derived(glyph.secondary?.stat ?? '');
   const value = $derived(glyph.secondary ? glyphSecondaryValue(glyph.secondary) : '');
@@ -43,7 +75,7 @@
     return def && top > 1 ? glyphSecondaryValue({ stat, quality: top }) : def?.maxValue;
   });
 
-  const statOptions = $derived([{ value: '', label: 'None entered' }, ...orderStats(GLYPH_SECONDARY_STATS, playerClass).map((s) => ({ value: s, label: statLabel(s) }))]);
+  const statOptions = $derived([{ value: '', label: 'None entered' }, ...orderStats(crafted ? PROPERTY_GLYPH_STATS : GLYPH_SECONDARY_STATS, playerClass).map((s) => ({ value: s, label: statLabel(s) }))]);
 
   function setStat(next) {
     onUpdate({ secondary: next ? { stat: next, quality: glyphSecondaryQuality(next, value === '' ? 0 : value) } : null });
@@ -52,6 +84,25 @@
     if (stat && Number.isFinite(n)) onUpdate({ secondary: { stat, quality: glyphSecondaryQuality(stat, secondaryInputValue(stat, n)) } });
   }
 </script>
+
+{#snippet secondaryFields()}
+  <div class="field">
+    <Select label="Secondary stat" hideLabel options={statOptions} value={stat} onchange={setStat} />
+  </div>
+  {#if def}
+    <div class="field">
+      <NumberField label="Secondary value" hideLabel unit={secondaryUnit(stat)} value={secondaryDisplayValue(stat, value)} onchange={setValue} />
+      <RangeMeter
+        min={secondaryDisplayValue(stat, def.minValue)}
+        max={secondaryDisplayValue(stat, rangeMax)}
+        value={secondaryDisplayValue(stat, value)}
+        unit={secondaryUnit(stat)}
+        showPct={false}
+        label="{statLabel(stat)} in its range"
+      />
+    </div>
+  {/if}
+{/snippet}
 
 <div class="glyph-card rarity-card {rarityClass(glyph.rarity)}" class:inert={info?.tier === 'major' && inertIn.length > 0} data-glyph-id={glyph.id}>
   <span class="badge">{glyph.rarity}</span>
@@ -62,22 +113,7 @@
     <p class="effect sealed">Sealed</p>
     <Button variant="ghost" size="small" onclick={() => onUpdate({ sealed: false })}>Unlock</Button>
   {:else if info?.tier === 'minor'}
-    <div class="field">
-      <Select label="Secondary stat" hideLabel options={statOptions} value={stat} onchange={setStat} />
-    </div>
-    {#if def}
-      <div class="field">
-        <NumberField label="Secondary value" hideLabel unit={secondaryUnit(stat)} value={secondaryDisplayValue(stat, value)} onchange={setValue} />
-        <RangeMeter
-          min={secondaryDisplayValue(stat, def.minValue)}
-          max={secondaryDisplayValue(stat, rangeMax)}
-          value={secondaryDisplayValue(stat, value)}
-          unit={secondaryUnit(stat)}
-          showPct={false}
-          label="{statLabel(stat)} in its range"
-        />
-      </div>
-    {/if}
+    {@render secondaryFields()}
     {#if score}
       <p class="glyph-score" title={scoreTitle} data-testid="glyph-score">
         {#if score.grade}
@@ -90,13 +126,29 @@
   {:else if info?.tier === 'major'}
     <p class="effect">{majorText(glyph.glyphType, glyph.rarity)}</p>
     {#if inertIn.length}<p class="warn" data-testid="glyph-inert">Does nothing in {inertIn.join(', ')}: its sigil is not equipped</p>{/if}
+  {:else if crafted}
+    <div class="field">
+      <Select label="Property" hideLabel options={propertyOptions} value={glyph.property ?? ''} onchange={(v) => onUpdate({ property: v || null })} />
+      <Select label="Glyph rarity" hideLabel options={rarityOptions} value={glyph.rarity} onchange={(v) => onUpdate({ rarity: v })} />
+    </div>
+    {#if glyph.property}<p class="effect" data-testid="glyph-property">{propertyText(glyph.property, glyph.rarity, playerClass)}</p>{/if}
+    {@render secondaryFields()}
   {:else}
     <p class="effect">{glyphText(glyph)}</p>
   {/if}
 
+  {#if verdict}
+    <p class="verdict" title={verdictTitle} data-testid="glyph-verdict"><span class="verdict-tag">Surplus</span> {verdictText}</p>
+  {/if}
+  {#if usage}
+    <p class="usage" class:never={usage.picked.all === 0} title={usageTitle} data-testid="glyph-usage">
+      {#if usage.picked.all === 0}Never picked in{:else}Picked in <span class="num">{usage.picked.all}</span> of{/if}
+      <span class="num">{usage.results.all}</span> {usage.results.all === 1 ? 'result' : 'results'}
+    </p>
+  {/if}
   {#if mountName}<p class="where">On {mountName}</p>{/if}
   <div class="card-foot">
-    {#if (info?.tier === 'minor' || info?.tier === 'major') && !glyph.sealed}
+    {#if (info?.tier === 'minor' || info?.tier === 'major' || crafted) && !glyph.sealed}
       <Button variant="quiet" size="small" onclick={() => onUpdate({ sealed: true })}>Mark sealed</Button>
     {/if}
     <ConfirmButton variant="danger" size="small" label="Remove" confirmLabel="Confirm remove" onConfirm={onRemove} />
@@ -130,6 +182,18 @@
   .effect { margin: 0; font-size: var(--fs-12); color: var(--text-soft); }
   .sealed { color: var(--status-warn); }
   .warn { margin: 0; font-size: var(--fs-11); color: var(--status-warn); }
+  .verdict { margin: 0; font-size: var(--fs-11); color: var(--text-muted); }
+  .verdict-tag {
+    padding: 0 var(--sp-1);
+    border: 1px solid var(--line-control);
+    border-radius: var(--r-pill);
+    color: var(--status-warn);
+    font-weight: var(--fw-bold);
+    letter-spacing: var(--track-label);
+    text-transform: uppercase;
+  }
+  .usage { margin: 0; font-size: var(--fs-11); color: var(--text-muted); }
+  .usage.never { color: var(--status-warn); }
   .where { margin: 0; font-size: var(--fs-11); color: var(--text-muted); }
   .glyph-score { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-11); color: var(--text-muted); }
   .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; color: var(--text-ink); }

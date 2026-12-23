@@ -86,6 +86,7 @@ const STAT_LABELS = {
   SPELL_RESIST: 'Spell Resist', SPELL_CRIT_CHANCE: 'Spell Crit', SPELL_VAMP: 'Spell Vamp', DISRUPTION_CHANCE: 'Disruption Chance',
   FEAR_CHANCE: 'Fear Chance', MINION_ATTACK: 'Minion Attack', MINION_HEALTH: 'Minion Health', MINION_CRIT_CHANCE: 'Minion Crit',
   MINION_LIFESTEAL: 'Minion Lifesteal', SOUL_LINK: 'Soul Link', MINION_ATTACK_SPEED: 'Minion Attack Speed',
+  MINION_PENETRATION: 'Minion Penetration',
 };
 export const relicStatLabel = (stat) => STAT_LABELS[stat] ?? stat;
 

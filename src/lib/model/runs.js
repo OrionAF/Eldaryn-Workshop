@@ -1,7 +1,12 @@
-// model/runs.js - persisted `runs` (rebuild-plan §3), owned by F2a. Pure; imports only model/debugLog.js.
+// model/runs.js - persisted `runs` (rebuild-plan §3), owned by F2a, and `ownedSince`. Pure; imports L1 and model files only.
 //
 // Domain contract (§3 "Normalisation layout"): every function deals in a PARTIAL CHARACTER.
 //   defaultRuns() / normaliseRuns(rawCharacter, ctx) / migrateRunsFromV1(v1Character) / reconcileRuns(character)
+//
+// `ownedSince` is {glyph or stone id: ms time of the first saved result whose search had it} (withOwnedSince), or 0 for
+// one owned when the record started (seedOwnedSince: every earlier result counts), so the inventories count only
+// results a thing was part of (features/resultUsage.js). It is no search input: it stays out
+// of the characterKey (ui/optimiserSetup.js searchCharacter, features/dropBatch.js goalCharacter).
 //
 // An OptimiserRun is the saved outcome of one optimiser run (search/search.js OptimiserResult), plain data
 // only: every name is resolved to text when the run is recorded (build/describe.js lines), so a run keeps
@@ -30,6 +35,14 @@
 //     check (no search). A Push run's is its first optimised rung's search (`rung`, `evaluated` = its builds)
 //   debug: {level, phases, blocks, totals}   optional: the debug log's summary (model/debugLog.js); only on a
 //     run made with the debug log on (simulation.md §Debug log)
+//   glyphsUsed: {minor: id[]|null, major: id[]|null}   optional: the glyphs socketed in the best build's ridden
+//     mount, per tier the run searched (null: that tier was not searched). Recorded when the run is saved
+//     (glyphsUsedOf); the glyph inventory counts them (features/glyphVerdict.js glyphUsage). A run saved before the
+//     field existed gets it on load when its best row set the sockets itself (candidate.mountGlyphs); else absent
+//   stonesUsed: {pool: 'base'|'oblivion', ids: id[]}   optional: the stones socketed in the best build, on a run
+//     that searched stone assignments (space.stones). Recorded when the run is saved (stonesUsedOf); the stone
+//     inventory counts them (features/stoneVerdict.js stoneUsage). A run saved before the field existed gets it on
+//     load when its best row set the sockets itself (candidate.stoneAssignment); else absent
 //   RunEntry = {rank, isBaseline, key, candidate, value, lo, hi, n, score, vsBaseline, changes, lines}
 //
 // Schema 2 (`schema: 2`, redesign plan U8) records an 'optimiser-result/2' result (docs/Reference/simulation.md
@@ -48,7 +61,9 @@
 // RUN_MAX_ROWS (pinned runs are exempt from both). storage.js saveRoster applies the roster-wide
 // ROSTER_RUN_BYTE_BUDGET across every character with enforceRosterRunsBudget.
 
+import { FORGE_RARITIES } from '../game/forge.js';
 import { normaliseDebugSummary } from './debugLog.js';
+import { glyphTier } from './glyphs.js';
 import { transcendenceBoard } from '../game/transcendence.js';
 
 /** Historical display data, never an Apply input; reject incomplete or unknown trees. */
@@ -129,6 +144,8 @@ function normaliseChange(c) {
     ...(c.free === true ? { free: true } : {}),
     ...(typeof c.moved === 'string' && c.moved ? { moved: c.moved } : {}),
     ...(Array.isArray(c.toLines) && c.toLines.length && c.toLines.every((l) => typeof l === 'string') ? { toLines: [...c.toLines] } : {}),
+    ...(Array.isArray(c.toStones) && c.toStones.length && c.toStones.every((s) => isObj(s) && typeof s.slot === 'string' && typeof s.head === 'string')
+      ? { toStones: c.toStones.map((s) => ({ slot: s.slot, head: s.head, lines: (Array.isArray(s.lines) ? s.lines : []).filter((l) => typeof l === 'string') })) } : {}),
     ...(typeof c.costNote === 'string' && c.costNote ? { costNote: c.costNote } : {}),
     ...(isObj(c.medalCost) && ['bronze', 'silver', 'gold'].includes(c.medalCost.tier) && Number.isSafeInteger(c.medalCost.amount) && c.medalCost.amount >= 0
       ? { medalCost: { tier: c.medalCost.tier, amount: c.medalCost.amount, estimated: true } } : {}),
@@ -303,10 +320,103 @@ function normalisePushDetail(p) {
   return { rungs: p.rungs.filter(isObj).map((r) => ({ index: int(r.index) ?? 0, label: str(r.label), current: outcome(r.current), build: outcome(r.build) })) };
 }
 
+const GLYPH_USE_TIERS = ['minor', 'major'];
+function normaliseGlyphsUsed(g) {
+  if (!isObj(g)) return null;
+  const out = Object.fromEntries(GLYPH_USE_TIERS.map((t) => [t, Array.isArray(g[t]) ? [...new Set(g[t].filter((id) => typeof id === 'string' && id))] : null]));
+  return GLYPH_USE_TIERS.some((t) => out[t]) ? out : null;
+}
+
+/**
+ * The glyphs the best build of an 'optimiser-result/2' result rides with, per tier the run could change (the
+ * mount block searches both rows, simulation.md §Search, compound blocks): `{minor, major}` of glyph ids, a tier
+ * null when the run did not search it; null when it searched neither. The best build is the first row, else the
+ * baseline (nothing beat it). Sockets the build does not set are the mount's own on `character`.
+ */
+export function glyphsUsedOf(character, result) {
+  const space = result?.request?.space ?? {};
+  const searched = { minor: !!(space.mount || space.minorGlyphs), major: !!(space.mount || space.majorGlyphs) };
+  const cand = (result?.rows?.[0] ?? result?.baseline)?.candidate;
+  if (!isObj(cand) || !(searched.minor || searched.major)) return null;
+  const sockets = cand.mountId ? cand.mountGlyphs ?? (character?.mounts ?? []).find((m) => m.id === cand.mountId)?.glyphs ?? {} : {};
+  return normaliseGlyphsUsed(Object.fromEntries(GLYPH_USE_TIERS.map((t) => [t, searched[t] ? (sockets[t] ?? []).filter(Boolean) : null])));
+}
+
+/** A run saved before `glyphsUsed`: readable only when its best row carries its own sockets (no character needed). */
+function glyphsUsedOfSavedRun(raw) {
+  const cand = raw.schema === 2 && isObj(raw.detail) ? raw.detail.rows?.[0]?.candidate : null;
+  return isObj(cand) && cand.mountId && isObj(cand.mountGlyphs) ? glyphsUsedOf(null, { request: { space: raw.space }, rows: [{ candidate: cand }] }) : null;
+}
+
+function normaliseStonesUsed(u) {
+  if (!isObj(u) || !['base', 'oblivion'].includes(u.pool) || !Array.isArray(u.ids)) return null;
+  return { pool: u.pool, ids: [...new Set(u.ids.filter((id) => typeof id === 'string' && id))] };
+}
+
+/**
+ * The stones the best build of an 'optimiser-result/2' result sockets, when the run searched stone assignments
+ * (simulation.md §Stone assignment search): `{pool, ids}`, else null. The best build is the first row, else the
+ * baseline. Its set is the Oblivion one in the Oblivion realm, else the candidate's equipment set; sockets the
+ * build does not set are that set's own on `character`.
+ */
+export function stonesUsedOf(character, result) {
+  const req = result?.request ?? {};
+  const cand = (result?.rows?.[0] ?? result?.baseline)?.candidate;
+  if (!isObj(cand) || !req.space?.stones) return null;
+  const setKey = req.realm === 'oblivion' ? 'oblivion' : `set${cand.equipmentSet === 2 ? 2 : 1}`;
+  const slots = cand.stoneAssignment?.setKey === setKey ? cand.stoneAssignment.slots : character?.equipment?.[setKey]?.enchantSlots;
+  if (!isObj(slots)) return null;
+  return normaliseStonesUsed({ pool: setKey === 'oblivion' ? 'oblivion' : 'base', ids: Object.values(slots).filter(Boolean) });
+}
+
+/** A run saved before `stonesUsed`: readable only when its best row carries its own sockets (no character needed). */
+function stonesUsedOfSavedRun(raw) {
+  const cand = raw.schema === 2 && isObj(raw.detail) ? raw.detail.rows?.[0]?.candidate : null;
+  if (!isObj(cand) || !isObj(cand.stoneAssignment) || !isObj(cand.stoneAssignment.slots) || !raw.space?.stones) return null;
+  return normaliseStonesUsed({ pool: cand.stoneAssignment.setKey === 'oblivion' ? 'oblivion' : 'base', ids: Object.values(cand.stoneAssignment.slots).filter(Boolean) });
+}
+
+/**
+ * The glyphs and stones a run's search could have picked, as ids: for each glyph tier and the stone pool it
+ * searched, what `character` (as the search saw it) owned and could socket. Sealed glyphs, minor glyphs without a
+ * rolled stat and inactive stones are never candidates.
+ */
+export function searchedIdsOf(character, run) {
+  const glyphs = (character?.glyphs ?? []).filter((g) => {
+    const tier = glyphTier(g.glyphType);
+    return !g.sealed && run?.glyphsUsed?.[tier] && (tier !== 'minor' || g.secondary);
+  });
+  const pool = run?.stonesUsed ? character?.[run.stonesUsed.pool === 'oblivion' ? 'oblivionEnchantStones' : 'enchantStones'] : [];
+  return [...glyphs, ...(pool ?? []).filter((s) => s.activated !== false)].map((x) => x.id);
+}
+
+/** `ownedSince` with the ids `run` searched added, each at the earliest result that had it. */
+export function withOwnedSince(ownedSince, character, run) {
+  const at = Date.parse(run?.at) || 0;
+  const out = { ...ownedSince };
+  for (const id of searchedIdsOf(character, run)) out[id] = Math.min(out[id] ?? Infinity, at);
+  return out;
+}
+
+/**
+ * The record for a character whose runs are older than it: nothing says what those searches had, so what can be used
+ * now counts as owned all along (0). Only a thing unlocked later can then be new.
+ */
+function seedOwnedSince(raw) {
+  if (!Array.isArray(raw?.runs) || !raw.runs.length) return {};
+  const everySearch = { glyphsUsed: { minor: [], major: [] } };
+  const list = (k) => (Array.isArray(raw[k]) ? raw[k] : []).filter((x) => isObj(x) && typeof x.id === 'string' && x.id);
+  const c = { glyphs: list('glyphs'), enchantStones: list('enchantStones'), oblivionEnchantStones: list('oblivionEnchantStones') };
+  const ids = ['base', 'oblivion'].flatMap((pool) => searchedIdsOf(c, { ...everySearch, stonesUsed: { pool } }));
+  return Object.fromEntries(ids.map((id) => [id, 0]));
+}
+
 /** One raw run -> a valid run, or null when it has no usable id. */
 export function normaliseRun(raw) {
   if (!isObj(raw) || typeof raw.id !== 'string' || !raw.id) return null;
   const schema = raw.schema === 2 ? 2 : 1;
+  const glyphsUsed = normaliseGlyphsUsed(raw.glyphsUsed) ?? glyphsUsedOfSavedRun(raw);
+  const stonesUsed = normaliseStonesUsed(raw.stonesUsed) ?? stonesUsedOfSavedRun(raw);
   const applied = isObj(raw.applied) && str(raw.applied.at) ? { at: str(raw.applied.at), rank: num(raw.applied.rank) } : null;
   return {
     id: raw.id,
@@ -324,6 +434,7 @@ export function normaliseRun(raw) {
     seed: num(raw.seed) ?? 1,
     space: plain(raw.space),
     ...(Number.isSafeInteger(raw.boardIchorBudget) && raw.boardIchorBudget >= 0 ? { boardIchorBudget: raw.boardIchorBudget } : {}),
+    ...(isObj(raw.forgeLimit) && FORGE_RARITIES.includes(raw.forgeLimit.rarity) ? { forgeLimit: { rarity: raw.forgeLimit.rarity, permanent: raw.forgeLimit.permanent === true } } : {}),
     ...(isObj(raw.relicBudget) ? { relicBudget: Object.fromEntries(['bronze', 'silver', 'gold'].map((tier) => [tier,
       Number.isSafeInteger(raw.relicBudget[tier]) && raw.relicBudget[tier] >= 0 ? raw.relicBudget[tier] : 0])) } : {}),
     ...(powerFloorOf(raw.powerFloor) != null ? { powerFloor: powerFloorOf(raw.powerFloor) } : {}),
@@ -333,6 +444,8 @@ export function normaliseRun(raw) {
     headline: normaliseHeadline(raw.headline),
     ...(normaliseSteps(raw.steps) ? { steps: normaliseSteps(raw.steps) } : {}),
     ...(normaliseCost(raw.cost) ? { cost: normaliseCost(raw.cost) } : {}),
+    ...(glyphsUsed ? { glyphsUsed } : {}),
+    ...(stonesUsed ? { stonesUsed } : {}),
     // a run made with the debug log on keeps its per-phase / per-block summary, never its rows
     ...(normaliseDebugSummary(raw.debug) ? { debug: normaliseDebugSummary(raw.debug) } : {}),
     detail: normaliseDetail(raw.detail, schema),
@@ -402,12 +515,15 @@ function runFromResultV2(result, fields) {
     space: req.space,
     relicBudget: req.relicBudget,
     boardIchorBudget: req.boardIchorBudget,
+    forgeLimit: req.forgeLimit,
     powerFloor: req.powerFloor ?? null,
     budget: req.effort,
     characterKey: req.characterKey,
     applied: fields.applied ?? null,
     steps: result.search?.steps ?? null,
     cost: costOf(result),
+    glyphsUsed: fields.glyphsUsed ?? null,
+    stonesUsed: fields.stonesUsed ?? null,
     debug: result.debug?.summary ?? null,
     headline: {
       unit, higherIsBetter: result.objective?.higherIsBetter, tier: 2, aborted: false,
@@ -503,7 +619,7 @@ export function enforceRosterRunsBudget(characters, { byteBudget = ROSTER_RUN_BY
 // --- domain contract -----------------------------------------------------------------------
 
 export function defaultRuns() {
-  return { runs: [] };
+  return { runs: [], ownedSince: {} };
 }
 
 // eslint-disable-next-line no-unused-vars
@@ -516,7 +632,9 @@ export function normaliseRuns(rawCharacter, ctx) {
     seen.add(r.id);
     runs.push(r);
   }
-  return { runs: enforceRunsBudget(compactRuns(sortRuns(runs))) };
+  const ownedSince = Object.fromEntries(Object.entries(isObj(rawCharacter?.ownedSince) ? rawCharacter.ownedSince : seedOwnedSince(rawCharacter))
+    .filter(([id, at]) => id && typeof at === 'number' && Number.isFinite(at) && at >= 0));
+  return { runs: enforceRunsBudget(compactRuns(sortRuns(runs))), ownedSince };
 }
 
 // v1 run history (sim, pvp and goal records) has no v2 meaning: dropped (rebuild-plan §3 table).
@@ -525,6 +643,10 @@ export function migrateRunsFromV1(v1Character) {
   return { value: defaultRuns(), idMap: {} };
 }
 
-// A run's presetId is a snapshot: it may outlive its preset on purpose, so nothing is reconciled.
-// eslint-disable-next-line no-unused-vars
-export function reconcileRuns(character) {}
+// A run's presetId is a snapshot: it may outlive its preset on purpose, so the runs are left alone. `ownedSince`
+// keeps only glyphs and stones still owned.
+export function reconcileRuns(character) {
+  const owned = new Set(['glyphs', 'enchantStones', 'oblivionEnchantStones'].flatMap((k) => (character[k] ?? []).map((x) => x.id)));
+  const kept = Object.entries(character.ownedSince ?? {}).filter(([id]) => owned.has(id));
+  if (kept.length !== Object.keys(character.ownedSince ?? {}).length) character.ownedSince = Object.fromEntries(kept);
+}

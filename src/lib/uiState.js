@@ -26,7 +26,7 @@ export const OPPONENT_ORDERS = ['added', 'newest', 'name', 'ready'];
  */
 export const defaultPrefs = () => ({ density: 'comfortable', reduceMotion: false, defaultEffort: 'standard', cpuProfile: DEFAULT_CPU_PROFILE, calibration: null, dropSets: 'all', dropCombine: true, dropQuality100: true, debugLog: 'off', showImport: false });
 
-const defaults = () => ({ v: 1, lastHash: null, lastBackupAt: null, areaLast: {}, optimiserSetups: {}, dropSetups: {}, statPriority: { spec: null, range: null }, coreScoreSpec: null, opponents: { order: 'added', selectedId: null }, views: {}, prefs: defaultPrefs() });
+const defaults = () => ({ v: 1, lastHash: null, lastBackupAt: null, areaLast: {}, optimiserSetups: {}, dropSetups: {}, statPriority: { spec: null, range: null }, coreScoreSpec: null, opponents: { order: 'added', selectedId: null }, lastOpponents: {}, views: {}, crafting: null, prefs: defaultPrefs() });
 
 /** Any value -> valid preferences; a field that is missing or not one of the allowed values keeps its default. */
 export function normalisePrefs(raw) {
@@ -46,7 +46,7 @@ export function normalisePrefs(raw) {
   return out;
 }
 
-/** @returns {{v:1, lastHash:string|null, lastBackupAt:number|null, areaLast:Record<string,string>, optimiserSetups:Record<string,object>, dropSetups:Record<string,object>, statPriority:{spec:string|null, range:string|null}, coreScoreSpec:string|null, opponents:{order:'added'|'newest'|'name'|'ready', selectedId:string|null}, views:Record<string,string>, prefs:{density:string, reduceMotion:boolean, defaultEffort:string, cpuProfile:string, calibration:object|null, dropSets:'all'|'set1', dropCombine:boolean, dropQuality100:boolean, debugLog:'off'|'builds'|'fights', showImport:boolean}}} */
+/** @returns {{v:1, lastHash:string|null, lastBackupAt:number|null, areaLast:Record<string,string>, optimiserSetups:Record<string,object>, dropSetups:Record<string,object>, statPriority:{spec:string|null, range:string|null}, coreScoreSpec:string|null, opponents:{order:'added'|'newest'|'name'|'ready', selectedId:string|null}, views:Record<string,string>, crafting:object|null, prefs:{density:string, reduceMotion:boolean, defaultEffort:string, cpuProfile:string, calibration:object|null, dropSets:'all'|'set1', dropCombine:boolean, dropQuality100:boolean, debugLog:'off'|'builds'|'fights', showImport:boolean}}} */
 export function loadUi() {
   const ui = defaults();
   try {
@@ -80,10 +80,16 @@ export function loadUi() {
         if (OPPONENT_ORDERS.includes(op.order)) ui.opponents.order = op.order;
         if (typeof op.selectedId === 'string') ui.opponents.selectedId = op.selectedId;
       }
+      // the PVP opponent last viewed, per character id, and when, and whether the Optimiser has applied it (ui/lastOpponent.js)
+      if (raw.lastOpponents && typeof raw.lastOpponents === 'object') {
+        for (const [k, v] of Object.entries(raw.lastOpponents)) if (typeof v?.id === 'string') ui.lastOpponents[k] = { id: v.id, at: Number.isFinite(v.at) ? v.at : 0, applied: v.applied === true };
+      }
       // small per-page view choices (e.g. sigilEffects: 'shown' | 'hidden'); each page checks its own value
       if (raw.views && typeof raw.views === 'object') {
         for (const [k, v] of Object.entries(raw.views)) if (typeof v === 'string') ui.views[k] = v;
       }
+      // Professions: the path viewed, goal, prices, and a visitor's own setup (features/crafting/setup.js validates it on read)
+      if (raw.crafting && typeof raw.crafting === 'object') ui.crafting = raw.crafting;
       ui.prefs = normalisePrefs(raw.prefs);
     }
   } catch {
@@ -96,7 +102,7 @@ export function loadUi() {
 export function saveUi(patch) {
   try {
     const cur = loadUi();
-    const next = { ...cur, ...patch, areaLast: { ...cur.areaLast, ...(patch.areaLast ?? {}) }, optimiserSetups: { ...cur.optimiserSetups, ...(patch.optimiserSetups ?? {}) }, dropSetups: { ...cur.dropSetups, ...(patch.dropSetups ?? {}) }, opponents: { ...cur.opponents, ...(patch.opponents ?? {}) }, views: { ...cur.views, ...(patch.views ?? {}) }, prefs: normalisePrefs({ ...cur.prefs, ...(patch.prefs ?? {}) }), v: 1 };
+    const next = { ...cur, ...patch, areaLast: { ...cur.areaLast, ...(patch.areaLast ?? {}) }, optimiserSetups: { ...cur.optimiserSetups, ...(patch.optimiserSetups ?? {}) }, dropSetups: { ...cur.dropSetups, ...(patch.dropSetups ?? {}) }, opponents: { ...cur.opponents, ...(patch.opponents ?? {}) }, lastOpponents: { ...cur.lastOpponents, ...(patch.lastOpponents ?? {}) }, views: { ...cur.views, ...(patch.views ?? {}) }, prefs: normalisePrefs({ ...cur.prefs, ...(patch.prefs ?? {}) }), v: 1 };
     localStorage.setItem(UI_KEY, JSON.stringify(next));
     return true;
   } catch {

@@ -3,10 +3,11 @@
 import { describe, it, expect } from 'vitest';
 import {
   simulateCelestial, celestialBossStats, celestialAddStats, celestialRolls, celestialMaxHoldCount,
-  defaultTankIndex, CELESTIAL_ASSUMPTIONS,
+  defaultTankIndex, CELESTIAL_ASSUMPTIONS, celestialHolderSwings, celestialAutoHoldCount, celestialHolderBody,
   celestialFuryPowerMultiplier, celestialHolderFuryShare, celestialMythicLevel, celestialRankScore,
 } from './celestial.js';
 import { laneRng } from '../rng.js';
+import { celestialDifficulty, CELESTIAL_TACTICS } from '../../game/celestial.js';
 
 const sheet = (o = {}) => ({
   totalHp: 1_000_000, totalAttack: 1000, totalAttackSpeed: 1, totalDoubleHit: 0, totalCritChance: 0,
@@ -82,12 +83,12 @@ describe('boss and add scaling', () => {
     expect(() => run({ party: [tank({})], difficulty: 'MYTHIC' })).toThrow(/not simulated/);
   });
 
-  it('2.9.4 MYTHIC: boss from 3e10 HP with bands at 2/45/61, adds on their own HP curve', () => {
+  it('MYTHIC: boss from 3e10 HP with bands at 2/45/61 (2.9.10 growth 0.05, 0.1, 0.06), adds on their own HP curve', () => {
     expect(celestialBossStats(1, 'MYTHIC')).toEqual({ hp: 30000000000, attack: 75000, attackSpeed: 1.9, spellResist: 45 });
     expect(celestialBossStats(44, 'MYTHIC')).toMatchObject({ hp: 244490007986, attack: 175739 });
-    expect(celestialBossStats(45, 'MYTHIC')).toMatchObject({ hp: 275051258984, attack: 179254 });
-    expect(celestialBossStats(61, 'MYTHIC')).toMatchObject({ hp: 1770492775848, attack: 246077 });
-    expect(celestialBossStats(100, 'MYTHIC')).toMatchObject({ hp: 72846531839721, attack: 532695 });
+    expect(celestialBossStats(45, 'MYTHIC')).toMatchObject({ hp: 268939008785, attack: 179254 });
+    expect(celestialBossStats(61, 'MYTHIC')).toMatchObject({ hp: 1190830481059, attack: 246077 });
+    expect(celestialBossStats(100, 'MYTHIC')).toMatchObject({ hp: 11555232489719, attack: 532695 });
     // addHpCurve: 625e6 * 1.04^(L-1), independent of the boss HP; attack stays 0.2 of the boss's
     expect(celestialAddStats(1, 'MYTHIC')).toMatchObject({ hp: 625000000, attack: 15000, attackSpeed: 1 });
     expect(celestialAddStats(100, 'MYTHIC')).toMatchObject({ hp: 30351531361, attack: 106539 });
@@ -186,7 +187,14 @@ describe('HARD Block Fury', () => {
   it('avoids by a player who is not the tank pay no Fury', () => {
     const rolls = scripted({ avoid: () => true });
     const r = run({ party: [fighter({ totalMissChance: 50 })], tankIndex: 0, rolls });
-    expect(r.log.find((t) => t.type === 'player_block')).toMatchObject({ playerIndex: 0, blockFuryStacks: 1 });
+    // a dodge is a player_miss row (2.10.1), and pays Fury like a block; the 2.7.3 logs named it player_block
+    expect(r.log.find((t) => t.type === 'player_miss')).toMatchObject({ playerIndex: 0, blockFuryStacks: 1 });
+    expect(r.log.some((t) => t.type === 'player_block')).toBe(false);
+    const old = run({ party: [fighter({ totalMissChance: 50 })], tankIndex: 0, rolls, rules: { missRows: false } });
+    expect(old.log.find((t) => t.type === 'player_block')).toMatchObject({ playerIndex: 0, blockFuryStacks: 1 });
+    expect(old.log.map((t) => (t.type === 'player_block' ? 'player_miss' : t.type))).toEqual(r.log.map((t) => t.type));
+    // an add's avoided swing is add_block for a dodger too
+    expect(r.log.some((t) => t.type === 'add_miss')).toBe(false);
     const solo = run({ party: [fighter({ totalMissChance: 50 }), tank({})], tankIndex: 1, rolls: scripted({ avoid: (p) => p === 0 }) });
     expect(solo.log.every((t) => (t.blockFuryStacks ?? 0) === 0)).toBe(true);
   });
@@ -362,5 +370,218 @@ describe('Chrono Flux by difficulty (celestialChronoFluxEnabled, 2.9.8 L1194096)
       .log.flatMap((t) => t.chronoFlux ?? []));
     expect(flux('HARD')).toBeGreaterThan(0);
     expect(flux('NORMAL')).toBe(0);
+  });
+});
+
+// The Necromancer's demon as the holder: rules and numbers from the Normal server log of 2026-12-01
+// (level 42, Dreadguard's Pact at Dominion 1, Infernal Bastion; combat-pve.md §20).
+describe('a Necromancer tank\'s demon', () => {
+  const necro = (stats = {}, sigils = [{ species: 'INFERNAL_BASTION', level: 1 }]) => fighter(
+    { totalHp: 150000, totalAttack: 1, totalDominion: 1, totalMinionHealth: 5000, ...stats },
+    { class: 'NECROMANCER', spec: 'NECROMANCER_SUMMONER', level: 42, sigils, utility: { species: 'DREADGUARDS_PACT', level: 1 } },
+  );
+  const demonRun = (o = {}) => simulateCelestial({
+    difficulty: 'NORMAL', log: true, level: 42, tankIndex: 0, party: [necro()], rng: laneRng(5),
+    rolls: scripted({ minionBlock: () => false }), tactics: { focus: 'BOSS' }, ...o,
+  });
+  const stacksAt = (r, row) => r.log.filter((t) => t.type === 'burden_update' && t.timestamp <= row.timestamp).at(-1).burdenStacks;
+  const bastionAt = (r, row) => {
+    const b = r.log.filter((t) => /^minion_buff/.test(t.type) && t.spell.species === 'INFERNAL_BASTION' && t.timestamp < row.timestamp).at(-1);
+    return b?.type === 'minion_buff';
+  };
+
+  it('the fight waits out the summon: summoned at 0, the Burden at 2000 ms, the first add 20 s later, a longer limit', () => {
+    const r = demonRun();
+    expect(r.log[0]).toMatchObject({ timestamp: 0, type: 'minion_summoned', summonReadyMs: 1500, playerIndex: 0 });
+    expect(rows(r, 'burden_update')[0].timestamp).toBe(2000);
+    expect(rows(r, 'add_spawn')[0].timestamp).toBe(22000);
+    expect(r.summonWindowMs).toBe(1500);
+    expect(r.playerMinionMaxes[0]).toBeGreaterThan(0);
+    expect(r.log.at(-1).playerMinionHps).toHaveLength(1);
+    // without a clear the run ends 1500 ms later than a party with no minion
+    expect(r.timedOut ? r.timeMs : 241500).toBe(241500);
+  });
+
+  it('every boss, add and Judgment swing lands on the living demon, never on its owner', () => {
+    const r = demonRun();
+    expect(rows(r, 'minion_damaged').length).toBeGreaterThan(50);
+    // (the Burden wears the demon down in the end: the rule holds while it lives)
+    const until = rows(r, 'minion_dead')[0]?.timestamp ?? Infinity;
+    for (const type of ['boss_attack', 'add_attack', 'judgment_strike', 'player_block']) expect(rows(r, type).filter((t) => t.timestamp < until), type).toHaveLength(0);
+    // the owner loses HP only to the Burden's max-HP drain
+    expect(rows(r, 'burden_update').find((t) => t.burdenStacks === 1).playerHpsAfter[0]).toBe(135000);
+  });
+
+  it('the Burden raises the damage it takes and cuts its DR per add, damage taken first: the log\'s values', () => {
+    const r = demonRun();
+    const seen = new Set();
+    for (const row of rows(r, 'minion_damaged')) {
+      const n = stacksAt(r, row);
+      if (n > 2) continue;
+      seen.add(`${row.addId === -1 ? 'boss' : 'add'}:${n}:${bastionAt(r, row) ? 'bastion' : 'bare'}:${row.damage}`);
+    }
+    // boss attack 6578, add attack 1316; Bastion DR 20 %, -13 % of it per add; +20 % damage taken per add
+    for (const want of ['boss:0:bare:6578', 'boss:0:bastion:5262', 'boss:1:bare:7894', 'boss:1:bastion:6520',
+      'boss:2:bare:9209', 'boss:2:bastion:7846', 'add:1:bare:1579', 'add:1:bastion:1304', 'add:2:bare:1842', 'add:2:bastion:1569']) {
+      expect([...seen], want).toContain(want);
+    }
+  });
+
+  it('the Burden drains the demon too: its HP stays under max HP less 10 % per add, the logged max stays whole', () => {
+    const r = demonRun({ party: [necro({}, [])] });
+    const max = r.log[0].minionMaxHp;
+    expect(r.playerMinionMaxes[0]).toBe(max);
+    const first = rows(r, 'burden_update').find((t) => t.burdenStacks === 1);
+    expect(first.playerMinionHps[0]).toBeLessThanOrEqual(Math.round(max * 0.9));
+    for (const row of r.log) {
+      if (row.timestamp < 2000 || !row.playerMinionHps) continue;
+      expect(row.playerMinionHps[0], `at ${row.timestamp}`).toBeLessThanOrEqual(Math.round(max * (1 - 0.1 * stacksAt(r, row))));
+    }
+  });
+
+  it('the Burden cuts the demon\'s heals by 25 % per add, floored: Soul Link from its owner\'s damage', () => {
+    // Soul Link 10 % of the owner's hit that tick, then the cut: none at 0 adds, 25 % at one, 50 % at two
+    const r = demonRun({ party: [necro({ totalAttack: 1000, totalSoulLink: 10 }, [])] });
+    const heals = rows(r, 'minion_heal').filter((t) => !t.spell);
+    expect(heals.length).toBeGreaterThan(20);
+    const seen = new Set();
+    for (const h of heals) {
+      const n = stacksAt(r, h);
+      const hit = r.log.find((t) => t.timestamp === h.timestamp && t.type === 'player_attack');
+      if (!hit || n > 2) continue;
+      // (a heal that tops the demon up to its cap is smaller)
+      expect(h.damage, `at ${h.timestamp}`).toBeLessThanOrEqual(Math.floor(Math.floor(hit.damage / 10) * (1 - 0.25 * n)));
+      if (h.damage === Math.floor(Math.floor(hit.damage / 10) * (1 - 0.25 * n))) seen.add(n);
+    }
+    expect([...seen].sort()).toEqual([0, 1, 2]);
+  });
+
+  it('the demon swings at the party\'s focus: the oldest add on SPAWN, and it can kill it', () => {
+    const boss = demonRun();
+    expect(rows(boss, 'minion_hit').every((t) => t.addId === -1)).toBe(true);
+    const spawn = demonRun({ tactics: { focus: 'SPAWN' }, party: [necro({ totalAttack: 100, totalMinionAttack: 500000 }, [])] });
+    const onAdd = rows(spawn, 'minion_hit').filter((t) => t.addId > 0);
+    expect(onAdd.length).toBeGreaterThan(0);
+    expect(onAdd.every((t) => typeof t.addHpAfter === 'number')).toBe(true);
+    // while an add lives the boss is left alone by both
+    const firstAdd = rows(spawn, 'add_spawn')[0];
+    const death = rows(spawn, 'add_death')[0];
+    expect(death.timestamp).toBeGreaterThan(firstAdd.timestamp);
+    expect(spawn.log.filter((t) => t.timestamp > firstAdd.timestamp && t.timestamp < death.timestamp && t.type === 'minion_hit' && t.addId === -1)).toHaveLength(0);
+    // a demon's killing blow removes the add like its owner's
+    const kill = onAdd.find((t) => t.addHpAfter === 0);
+    expect(kill).toBeTruthy();
+    expect(spawn.log[spawn.log.indexOf(kill) + 1]).toMatchObject({ type: 'add_death', addId: kill.addId, playerIndex: 0 });
+  });
+
+  it('a replay takes the demon\'s crits from its rolls; a run draws them from the minion\'s lane', () => {
+    const scriptedCrit = demonRun({ party: [necro({ totalMinionCritChance: 50 }, [])], rolls: scripted({ minionBlock: () => false, minionCrit: (p, pct, ts) => ts % 1000 === 0 }) });
+    const swings = scriptedCrit.log.filter((t) => t.type === 'minion_hit' || t.type === 'minion_crit');
+    expect(swings.some((t) => t.type === 'minion_crit')).toBe(true);
+    for (const t of swings) expect(t.type, `at ${t.timestamp}`).toBe(t.timestamp % 1000 === 0 ? 'minion_crit' : 'minion_hit');
+  });
+
+  it('a demon block takes no damage; on Hard it pays 1 Block Fury (1.5 until 2.10.2)', () => {
+    const normal = demonRun({ rolls: scripted({ minionBlock: (p, pct) => pct > 0 }) });
+    const blocked = rows(normal, 'minion_damaged').filter((t) => t.minionBlocked);
+    expect(blocked.length).toBeGreaterThan(0);
+    expect(blocked.every((t) => t.damage === 0)).toBe(true);
+    // Judgment Strike cannot be blocked
+    expect(rows(normal, 'minion_damaged').some((t) => !t.minionBlocked && bastionAt(normal, t))).toBe(true);
+    const hard = demonRun({ difficulty: 'HARD', level: 85, party: [necro({ totalHp: 5e9 })], rolls: scripted({ minionBlock: (p, pct) => pct > 0 }) });
+    const first = rows(hard, 'minion_damaged').find((t) => t.minionBlocked);
+    expect(first.blockFuryStacks).toBe(1);
+  });
+
+  it('with the demon dead the owner is hit, and the demon returns after its respawn time', () => {
+    const r = demonRun({ party: [necro({ totalHp: 4000, totalMinionHealth: 0 }, [])] });
+    const dead = rows(r, 'minion_dead')[0];
+    expect(dead).toMatchObject({ minionRespawnMs: 10000 });
+    const hit = r.log.find((t) => t.timestamp > dead.timestamp && (t.type === 'boss_attack' || t.type === 'player_death'));
+    expect(hit.timestamp).toBeLessThan(dead.timestamp + 2000);
+    // the owner dies before the demon is back: its minion stays dead and the run is lost
+    expect(r.won).toBe(false);
+    const sturdy = demonRun({ party: [fighter({ totalHp: 4000, totalDominion: 1, totalAttack: 1, totalMissChance: 100 }, { class: 'NECROMANCER', spec: 'NECROMANCER_SUMMONER', level: 42, sigils: [], utility: { species: 'DREADGUARDS_PACT', level: 1 } })],
+      rolls: scripted({ minionBlock: () => false, avoid: () => true }) });
+    const again = rows(sturdy, 'minion_summoned')[1];
+    expect(again.timestamp).toBe(rows(sturdy, 'minion_dead')[0].timestamp + 10000);
+  });
+
+  it('logging off gives the same result, and a party without a minion keeps the old clock', () => {
+    const { log, ...summary } = demonRun();
+    expect(demonRun({ log: false })).toEqual(summary);
+    const plain = run({ party: [tank({ totalHp: 1e12 })], tankIndex: 0, rng: laneRng(1) });
+    expect(plain.summonWindowMs).toBeUndefined();
+    expect(rows(plain, 'burden_update')[0].timestamp).toBe(500);
+  });
+});
+
+// The game's own hold count (celestialAutoHoldCount, 2.10.1 L1215961): the most adds the holder survives
+// 20 boss swings with, inside the difficulty's bounds.
+describe('automatic hold count', () => {
+  const boss = (d, level = 85) => celestialBossStats(level, d).attack;
+  // a holder with no DR or avoidance that survives exactly `swings` boss hits at `adds` adds
+  const hpFor = (d, swings, adds, level = 85) => {
+    const B = celestialDifficulty(d).spells.GATEKEEPERS_BURDEN;
+    return (swings * boss(d, level) * (1 + B.damageTakenPerAdd * adds)) / Math.max(0.1, 1 - B.hpPerAdd * adds);
+  };
+
+  it('holder swings: HP under the Burden over one boss hit after DR, avoidance (each capped at 95 %) and damage taken', () => {
+    const B = celestialDifficulty('HARD').spells.GATEKEEPERS_BURDEN;
+    const s = { totalHp: 1e9, totalDamageReduction: 40, totalBlockChance: 30, totalMissChance: 10 };
+    const want = (n) => (1e9 * Math.max(0.1, 1 - B.hpPerAdd * n))
+      / (boss('HARD') * (1 - (40 * (1 - B.damageReductionPerAdd * n)) / 100) * (1 - 0.4 * Math.max(0, 1 - B.blockChancePerAdd * n)) * (1 + B.damageTakenPerAdd * n));
+    for (const n of [0, 1, 3]) expect(celestialHolderSwings(s, 85, 'HARD', n)).toBeCloseTo(want(n), 6);
+    // the caps: 95 % avoidance and 95 % DR leave a twentieth each
+    expect(celestialHolderSwings({ totalHp: boss('HARD'), totalBlockChance: 200, totalDamageReduction: 0 }, 85, 'HARD', 0)).toBeCloseTo(20, 6);
+    expect(celestialHolderSwings({ totalHp: boss('HARD'), totalDamageReduction: 99 }, 85, 'HARD', 0)).toBeCloseTo(20, 6);
+    expect(celestialHolderSwings({}, 85, 'HARD', 0)).toBe(0);
+  });
+
+  it('the largest count in the bounds the holder survives 20 swings at: NORMAL 1 to 3, HARD 2 to 4', () => {
+    expect(CELESTIAL_TACTICS.CELESTIAL_AUTO_HOLD_BOUNDS).toEqual({ NORMAL: { min: 1, max: 3 }, HARD: { min: 2, max: 4 } });
+    expect(CELESTIAL_TACTICS.CELESTIAL_AUTO_HOLD_MIN_SWINGS).toBe(20);
+    for (const [d, min, max] of [['NORMAL', 1, 3], ['HARD', 2, 4]]) {
+      expect(celestialAutoHoldCount({ totalHp: 1 }, 85, d), `${d} weakest`).toBe(min);
+      expect(celestialAutoHoldCount({ totalHp: 1e15 }, 85, d), `${d} strongest`).toBe(max);
+      for (let n = min + 1; n <= max; n++) {
+        expect(celestialAutoHoldCount({ totalHp: hpFor(d, 20.01, n) }, 85, d), `${d} just enough for ${n}`).toBe(n);
+        expect(celestialAutoHoldCount({ totalHp: hpFor(d, 19.99, n) }, 85, d), `${d} just short of ${n}`).toBe(n - 1);
+      }
+    }
+    expect(celestialAutoHoldCount({ totalHp: 1e15 }, 85, 'MYTHIC')).toBeNull();
+  });
+
+  it('the holder is the member itself, or a Necromancer\'s demon with Bastion weighted by its uptime', () => {
+    const player = { maxHp: 1000, damageReduction: 12, blockChance: 30, missChance: 5 };
+    expect(celestialHolderBody({ class: 'WARRIOR' }, player, null)).toEqual({ totalHp: 1000, totalDamageReduction: 12, totalBlockChance: 30, totalMissChance: 5 });
+    // a Necromancer without a summon is judged on its own sheet
+    expect(celestialHolderBody({ class: 'NECROMANCER' }, player, null).totalHp).toBe(1000);
+    const demon = { maxHp: 9000, dominion: { blockChance: 8, damageReduction: 8 } };
+    const bastion = { spell: { cooldownMs: 15000, durationMs: 10000, minionBastion: { damageReduction: 20, blockChance: 15 } } };
+    const body = celestialHolderBody({ class: 'NECROMANCER' }, player, demon, [{ spell: {} }, bastion]);
+    expect(body).toMatchObject({ totalHp: 9000, totalMissChance: 0 });
+    expect(body.totalDamageReduction).toBeCloseTo(8 + (20 * 10) / 15, 9);
+    expect(body.totalBlockChance).toBeCloseTo(8 + (15 * 10) / 15, 9);
+    expect(celestialHolderBody({ class: 'NECROMANCER' }, player, { maxHp: 9000 }, [])).toEqual({ totalHp: 9000, totalDamageReduction: 0, totalBlockChance: 0, totalMissChance: 0 });
+    // another class's minion does not hold
+    expect(celestialHolderBody({ class: 'MYSTIC' }, player, demon).totalHp).toBe(1000);
+  });
+
+  it('a fight on "auto" is the fight with that count typed in, picked from the tank of the party', () => {
+    const frail = tank({ totalHp: hpFor('HARD', 19, 3) });
+    const sturdy = tank({ totalHp: hpFor('HARD', 500, 4) });
+    for (const [t, count] of [[frail, 2], [sturdy, 4]]) {
+      const party = [fighter({ totalAttack: 1000 }), t];
+      const auto = simulateCelestial({ difficulty: 'HARD', party, tactics: { focus: 'HOLD', holdCount: 'auto' }, rng: laneRng(9), log: true });
+      const typed = simulateCelestial({ difficulty: 'HARD', party, tactics: { focus: 'HOLD', holdCount: count }, rng: laneRng(9), log: true });
+      expect(auto, `count ${count}`).toEqual(typed);
+    }
+    // (and the count matters: the sturdy party holding 2 fights another fight)
+    const at = (holdCount) => simulateCelestial({ difficulty: 'HARD', party: [fighter({ totalAttack: 1000 }), sturdy], tactics: { focus: 'HOLD', holdCount }, rng: laneRng(9), log: true }).log;
+    expect(at(2)).not.toEqual(at('auto'));
+    // the tank decides, not the damage dealer
+    const swapped = simulateCelestial({ difficulty: 'HARD', party: [sturdy, fighter({ totalAttack: 1000 })], tankIndex: 0, tactics: { focus: 'HOLD', holdCount: 'auto' }, rng: laneRng(9) });
+    expect(swapped).toEqual(simulateCelestial({ difficulty: 'HARD', party: [sturdy, fighter({ totalAttack: 1000 })], tankIndex: 0, tactics: { focus: 'HOLD', holdCount: 4 }, rng: laneRng(9) }));
   });
 });

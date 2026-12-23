@@ -36,9 +36,15 @@ export const SLOTS_BY_REALM = {
 export function slotsForRealm(realm) {
   return SLOTS_BY_REALM[realm] ?? SLOTS_BY_REALM.base;
 }
+/** Slots that hold an enchant stone in a set: the rift sockets all twelve of its slots (stones.md §4). */
+export function socketSlots(setKey) {
+  return setKey === 'oblivion' ? SLOTS_BY_REALM.oblivion : BASE_SLOTS;
+}
 export const SLOT_DISPLAY_NAMES = gearData.slotDisplayNames;
+// WEAPON and OFFHAND have no entry (they are named per class, below): "Weapon", "Offhand", never the raw key.
 export function slotDisplayName(slot) {
-  return SLOT_DISPLAY_NAMES[slot] ?? slot;
+  const s = String(slot ?? '');
+  return SLOT_DISPLAY_NAMES[s] ?? s.split('_').map((w) => w.charAt(0) + w.slice(1).toLowerCase()).join(' ');
 }
 
 // gear.md §1: WEAPON and OFFHAND are named per class

@@ -7,6 +7,7 @@
 // depends on draws and is not compared. A rule whose substantive comparison did not run reports `skipped`
 // with the reason, never a pass. Pure (the two runs use their own seeded rng).
 import { FORTRESS_BOSSES, FORTRESS_CONSTANTS } from '../../game/fortress.js';
+import { sigilBySpecies } from '../../game/sigils.js';
 import { pvpRatingToFraction, REGEN_PULSE_MS } from '../pvp/attack.js';
 import { createDuelState } from '../pvp/reactions.js';
 import { parseEventType } from '../pvp/events.js';
@@ -128,14 +129,17 @@ export function fortressReplayCheck(response, { attacker = null, group = null, r
   let model = null;
   if (attacker && boss) {
     const a = fortressPlayerDuelArgs(attacker, R);
-    const d = fortressBossDuelArgs(group, R);
+    // the model fights under the log's own spell resist: the server's value changed with 2.10.2 (clan-fortress.md §1.4)
+    const logged = Number.isFinite(response.bossSpellResist) ? response.bossSpellResist : null;
+    const RM = logged == null ? R : { ...R, bossSpellResistByGroup: { ...R.bossSpellResistByGroup, [group]: logged } };
+    const d = fortressBossDuelArgs(group, RM);
     const s = createDuelState({
       attackerStats: a.stats, defenderStats: d.stats, attackerSummon: a.summon, defenderSummon: d.summon,
       attackerShield: a.shield, defenderShield: d.shield, attackerEquipped: a.equipped, defenderEquipped: d.equipped,
       attackerGlyphCombat: a.glyphCombat, defenderGlyphCombat: d.glyphCombat, attackerStackCtx: a.stackCtx,
       defenderStackCtx: d.stackCtx, attackerSpellRuntimes: null, defenderSpellRuntimes: null, rng: () => 0.5,
     });
-    const runs = [1, 2].map((seed) => simulateFortressBoss({ fighter: a, group, rng: laneRng(seed), log: true, rules: R }).combatLog);
+    const runs = [1, 2].map((seed) => simulateFortressBoss({ fighter: a, group, rng: laneRng(seed), log: true, rules: RM }).combatLog);
     const arena = fighterDuelArgs(attacker); // what the arena would have stacked
     model = {
       args: a, P: s.attacker, B: s.defender, runs,
@@ -151,8 +155,9 @@ export function fortressReplayCheck(response, { attacker = null, group = null, r
   // ---- terminal: the 60 s bell or a death, and the reported raw damage ----
   run('terminal', (c) => {
     if (!last) return c.bad('empty combatLog');
-    if (response.fightDurationMs === FIGHT_MS) c.ok();
-    else c.bad('fightDurationMs is not the boss fight duration', { expected: FIGHT_MS, actual: response.fightDurationMs });
+    // the 60 s count from the end of the opening summon window (combat-pve.md §16.3)
+    if (response.fightDurationMs === FIGHT_MS + window) c.ok();
+    else c.bad('fightDurationMs is not the boss fight duration after the summon window', { expected: FIGHT_MS + window, actual: response.fightDurationMs });
     const timeUp = rows.findIndex((e) => e.type === 'time_up');
     if (timeUp >= 0) {
       if (timeUp === rows.length - 1 || R.timeUpDeadRow) c.ok();
@@ -214,15 +219,42 @@ export function fortressReplayCheck(response, { attacker = null, group = null, r
     c.bad('player swing times differ from the app\'s clock', { index: at, expected: m1[at], actual: actual[at] });
   });
 
-  // ---- boss-swings: every round(1000 / speed) ms, never lost to Blind ----
+  // ---- boss-swings: every round(1000 / speed) ms unless a debuff slows it, never lost to Blind ----
   run('boss-swings', (c) => {
     if (!boss) return c.skip('needs the boss group');
-    const want = modelSwingTimes(Math.round(1000 / boss.attackSpeed), window, end);
+    const interval = Math.round(1000 / boss.attackSpeed);
     const actual = swingTimes(rows, 'defender');
-    if (sameList(actual, want)) for (let i = 0; i < actual.length; i++) c.ok();
-    else {
-      const at = firstDiff(actual, want);
-      c.bad(`boss swing times differ from a ${Math.round(1000 / boss.attackSpeed)} ms clock`, { index: at, expected: want[at], actual: actual[at] });
+    // the app's own boss clock (it runs the player's slows, e.g. Withering Hex), when two seeded runs agree
+    const [m1, m2] = model ? model.runs.map((r) => swingTimes(r, 'defender').filter((t) => t <= end)) : [null, null];
+    let want;
+    let what;
+    if (m1 && sameList(m1, m2)) {
+      want = m1;
+      what = "the app's boss clock";
+    } else {
+      // without the sheet the slow's size is unknown: the plain clock holds until the first slowing debuff,
+      // which lands in the spell pass, before that tick's swings (combat-pve.md §2)
+      const slowAt = rows.find((e) => e.type === 'attacker_spell_debuff_applied' && sigilBySpecies(e.spell?.species)?.spell?.slow)?.timestamp;
+      want = modelSwingTimes(interval, window, end);
+      what = `a ${interval} ms clock`;
+      if (slowAt != null) {
+        want = want.filter((t) => t < slowAt);
+        const n = actual.filter((t) => t < slowAt).length;
+        c.note(`compared up to ${slowAt}: a slow on the boss changes its clock${m1 ? ' and two seeded runs disagree' : ' and its size needs the sheet'}`);
+        if (sameList(actual.slice(0, n), want)) for (let k = 0; k < n; k++) c.ok();
+        else {
+          const at = firstDiff(actual.slice(0, n), want);
+          c.bad(`boss swing times differ from ${what}`, { index: at, expected: want[at], actual: actual[at] });
+        }
+        want = null;
+      }
+    }
+    if (want) {
+      if (sameList(actual, want)) for (let k = 0; k < actual.length; k++) c.ok();
+      else {
+        const at = firstDiff(actual, want);
+        c.bad(`boss swing times differ from ${what}`, { index: at, expected: want[at], actual: actual[at] });
+      }
     }
     if (!R.bossBlindable) {
       rows.forEach((e, i) => {

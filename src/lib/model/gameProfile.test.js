@@ -129,9 +129,14 @@ function fixture() {
       extraSlotsPurchased: 1,
     },
     awakeningState: { path: 'RADIANT', level: 9 },
+    mythicIchorEarned: 150,
     transcendencePresets: [
       { id: 'default', name: 'DEFAULT', allocatedNodeIds: ['n_0,-1'] },
-      { id: 'tp2', name: 'Second', allocatedNodeIds: ['n_0,-1', 'n_0,-2'] },
+      { id: 'tp2', name: 'Second', allocatedNodeIds: ['n_0,-1', 'n_0,-2'], glyphs: {
+        'soc_0,-14': { key: 'glyph_focus:RARE', stats: ['HP_PERCENT_PLACEHOLDER'] },
+        'soc_3,-9': { key: 'glyph_nexus:EPIC', stats: [] },
+        'soc_-3,-9': { key: 'gem_ruby:RARE', stats: [] },
+      } },
     ],
     activeTranscendencePresetId: 'tp2',
     skills: {
@@ -361,7 +366,17 @@ describe('gameProfileToCharacter', () => {
       ['tp2', 'Second', ['n_0,-1', 'n_0,-2']],
     ]);
     expect(c.transcendence.activePresetId).toBe('tp2');
+    expect(c.transcendence.ichorEarned).toBe(150); // mythicIchorEarned: the capacity every board can spend
     expect(c.presets[0].transcendencePresetId).toBe('tp2');
+  });
+
+  it('glyphs in a board\'s sockets: the stash key becomes family and rarity (transcendence.md §8)', () => {
+    const [def, second] = c.transcendence.presets;
+    expect(def.glyphs).toEqual({});
+    expect(second.glyphs).toEqual({
+      'soc_0,-14': { family: 'focus', rarity: 'RARE', stats: [] }, // a pick that is not a stat in reach is dropped
+      'soc_3,-9': { family: 'nexus', rarity: 'EPIC', stats: [] },
+    });
   });
 
   it('skills: the <id>Level keys become skill ids; attunement bans; fortress groups', () => {
@@ -406,8 +421,9 @@ describe('Oblivion hero', () => {
           RIFT_CORE: { rarity: 'DIVINE', itemLevel: 200, primaryStats: { attack: 500, hp: 1500 }, secondaryStats: [], conduit: { type: 'DARK', value: 25 } },
           HEAD: { rarity: 'MYTHIC', itemLevel: 300, primaryStats: { attack: 400, hp: 1000 }, secondaryStats: [] },
         },
-        enchantSlots: { HEAD: 'ob-stone' },
+        enchantSlots: { HEAD: 'ob-stone', BELT: 'ob-belt' },
         enchantStones: [
+          { id: 'ob-belt', type: 'OBLIVION', quality: 100, oblivionLevel: 1, stats: [{ type: 'PVP_DEFENSE', value: 20 }] },
           { id: 'ob-stone', type: 'OBLIVION', quality: 70, oblivionLevel: 2, stats: [{ type: 'OBLIVION_POWER', value: 99 }, { type: 'PVP_ATTACK', value: 10 }] },
         ],
       },
@@ -425,7 +441,8 @@ describe('Oblivion hero', () => {
     expect(items.BELT).toMatchObject({ rarity: 'MYTHIC', itemLevel: 40 });
     expect(items.RIFT_CORE.conduit).toEqual({ type: 'DARK', value: 25 });
     expect(items.HEAD.itemLevel).toBe(300); // above the base cap of 240: the Oblivion cap applies
-    expect(c.oblivionEnchantStones).toEqual([
+    expect(c.equipment.oblivion.enchantSlots.BELT).toBe('ob-belt'); // rift-only slots have sockets too
+    expect(c.oblivionEnchantStones.filter((s) => s.id === 'ob-stone')).toEqual([
       { id: 'ob-stone', type: 'OBLIVION', activated: true, quality: 70, amplifyLevel: 0, oblivionLevel: 2, stats: [{ type: 'PVP_ATTACK', value: 10 }] }, // Oblivion Power is derived, not stored
     ]);
     expect(c.equipment.oblivion.enchantSlots.HEAD).toBe('ob-stone');

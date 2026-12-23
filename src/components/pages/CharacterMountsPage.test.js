@@ -271,3 +271,70 @@ it('the Show filter finds not-socketed and inert glyphs, with counts', () => {
   pick(show(), 'all');
   expect(ids()).toHaveLength(3);
 });
+
+it('marks a glyph no build can use as Surplus, counts them and filters to them', () => {
+  addGlyphUi({ tier: 'major', glyphType: 'sg-warborn-cd', rarity: 'Rare' });
+  addGlyphUi({ tier: 'major', glyphType: 'sg-warborn-cd', rarity: 'Epic' });
+  const [rare, epic] = rosterStore.current.glyphs;
+  const card = (id) => target.querySelector(`[data-glyph-id="${id}"]`);
+  expect(card(rare.id).querySelector('[data-testid="glyph-verdict"]').textContent).toContain('Surplus');
+  expect(card(epic.id).querySelector('[data-testid="glyph-verdict"]')).toBeNull();
+  expect(target.querySelector('[data-testid="surplus-hint"]').textContent.replace(/\s+/g, ' ')).toContain('1 glyph is surplus');
+  expect([...byLabel('Show').options].map((o) => o.textContent)).toContain('Surplus (never used) (1)');
+  pick(byLabel('Show'), 'surplus');
+  expect([...target.querySelectorAll('[data-glyph-id]')].map((e) => e.dataset.glyphId)).toEqual([rare.id]);
+});
+
+it('says how often saved Optimiser results picked a glyph, and filters to the never picked', () => {
+  addGlyphUi({ tier: 'major', glyphType: 'sg-warborn-cd', rarity: 'Rare' });
+  addGlyphUi({ tier: 'major', glyphType: 'sg-warborn-cd', rarity: 'Epic' });
+  const [rare, epic] = rosterStore.current.glyphs;
+  const usage = (id) => target.querySelector(`[data-glyph-id="${id}"] [data-testid="glyph-usage"]`);
+  expect(usage(epic.id)).toBeNull();
+  expect(target.querySelector('[data-testid="usage-hint"]').textContent).toContain('No saved Optimiser result has searched glyphs yet');
+  const run = (id, kind) => ({ id, kind: 'optimise', schema: 2, headline: {}, target: { kind }, glyphsUsed: { minor: null, major: [epic.id] } });
+  rosterStore.addRun(run('r1', 'pvp'));
+  rosterStore.addRun(run('r2', 'worldBoss'));
+  flushSync();
+  expect(usage(epic.id).textContent.replace(/\s+/g, ' ').trim()).toBe('Picked in 2 of 2 results');
+  expect(usage(rare.id).textContent.replace(/\s+/g, ' ').trim()).toBe('Never picked in 2 results');
+  pick(byLabel('Show'), 'unpicked');
+  expect([...target.querySelectorAll('[data-glyph-id]')].map((e) => e.dataset.glyphId)).toEqual([rare.id]);
+  // a glyph unlocked after those results was in none of them: no line, and not a "never picked" one
+  const fresh = rosterStore.addGlyph({ glyphType: 'sg-warborn-cd', rarity: 'Legendary' });
+  flushSync();
+  expect([...target.querySelectorAll('[data-glyph-id]')].map((e) => e.dataset.glyphId)).toEqual([rare.id]);
+  pick(byLabel('Show'), 'all');
+  expect(usage(fresh)).toBeNull();
+  rosterStore.addRun({ ...run('r3', 'pvp'), at: '2026-12-20T10:00:00.000Z' });
+  flushSync();
+  expect(usage(fresh).textContent.replace(/\s+/g, ' ').trim()).toBe('Never picked in 1 result');
+  expect(usage(rare.id).textContent.replace(/\s+/g, ' ').trim()).toBe('Never picked in 3 results');
+});
+
+it('the Artificer\'s Glyph: add it with a property, change it on the card, socket it', () => {
+  addMountUi(MOUNT_SPECIES[0].species);
+  showTab('Glyph inventory');
+  pick(field(target, 'Tier'), 'mythic');
+  pick(field(target, 'Glyph'), 'g-artificer');
+  expect([...field(target, 'Rarity').options].map((o) => o.value)).toEqual(['Rare', 'Epic']);
+  expect([...field(target, 'Property').options].map((o) => o.value)).not.toContain('shatter'); // a Mystic's
+  pick(field(target, 'Property'), 'twin_fang');
+  byText(target, 'button', 'Add to inventory').click();
+  flushSync();
+  const stored = () => rosterStore.current.glyphs.at(-1);
+  expect(stored()).toMatchObject({ glyphType: 'g-artificer', property: 'twin_fang', sealed: false });
+
+  const card = () => target.querySelector('.glyph-card');
+  expect(card().querySelector('[data-testid="glyph-property"]').textContent).toContain('Double Hit');
+  pick(field(card(), 'Property'), 'riposte');
+  pick(field(card(), 'Secondary stat'), 'critDamage');
+  expect(stored()).toMatchObject({ property: 'riposte', secondary: { stat: 'critDamage' } });
+  expect([...field(card(), 'Secondary stat').options].map((o) => o.value)).not.toContain('attackSpeed');
+
+  const res = rosterStore.setMountSocket(rosterStore.current.mounts[0].id, 'mythic', 0, stored().id);
+  expect(res.ok).not.toBe(false);
+  flushSync();
+  showTab('Mounts');
+  expect(target.querySelector('.mount-card').innerHTML).toContain('Riposte: After you block or dodge');
+});

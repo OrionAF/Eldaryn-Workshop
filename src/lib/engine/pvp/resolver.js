@@ -35,6 +35,8 @@ import {
 } from '../core/spellConfig.js';
 import { glyphCombatMods } from '../core/glyphMods.js';
 import { disruptionEffectFor } from '../core/disruption.js';
+import { hasGodstoneGuard } from '../core/godstones.js';
+import { entityTargetState, mythicDebuffTickMod } from '../core/mythicGlyph.js';
 import { assertFiniteEntity } from '../validate.js';
 import { lane } from '../rng.js';
 
@@ -122,6 +124,42 @@ function syncStatus(to, from) {
   for (const f of STATUS_FIELDS) to[f] = from[f];
 }
 
+// Control hold windows (balance.symmetricControl, Game/combat-pvp.md §4.1; 2.9.10 readCc L1704163-1704199,
+// holdCc L1702253-1702376, releaseCc L1702377-1702490). The timers a hold covers; blinded is the fifth field.
+const CC_TIMERS = ['paralyzedMs', 'silencedMs', 'fearedMs', 'dazedMs'];
+const newCc = () => ({ paralyzedMs: 0, silencedMs: 0, fearedMs: 0, dazedMs: 0, blinded: false });
+function readCc(e, out) {
+  for (const k of CC_TIMERS) out[k] = e[k] ?? 0;
+  out.blinded = e.blinded === true;
+  return out;
+}
+// Reverts on `v0` (and `v1`, the buffed copy, when it is another object) every control effect that rose since
+// `before`, remembering it in `held` (-1 = timer not held). False when nothing rose.
+function holdCc(before, v0, v1, held) {
+  let changed = false;
+  for (const k of CC_TIMERS) {
+    const cur = v0[k] ?? 0;
+    if (cur > before[k]) { held[k] = cur; changed = true; } else held[k] = -1;
+  }
+  held.blinded = v0.blinded === true && !before.blinded;
+  if (!changed && !held.blinded) return false;
+  for (let i = 0; i < 2; i++) {
+    const v = i === 0 ? v0 : v1;
+    if (i === 1 && (!v || v === v0)) break;
+    for (const k of CC_TIMERS) if (held[k] >= 0) v[k] = before[k];
+    if (held.blinded) v.blinded = false;
+  }
+  return true;
+}
+function releaseCc(held, v0, v1) {
+  for (let i = 0; i < 2; i++) {
+    const v = i === 0 ? v0 : v1;
+    if (i === 1 && (!v || v === v0)) break;
+    for (const k of CC_TIMERS) if (held[k] >= 0) v[k] = Math.max(v[k] ?? 0, held[k]);
+    if (held.blinded) v.blinded = true;
+  }
+}
+
 // port of simulateArenaPvP L1454718-1457623 (setup L1455734-1456044, loop L1456045-1457455, end and
 // result L1457456-1457621)
 /**
@@ -154,6 +192,11 @@ export function simulateArenaPvP(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a1
   if (typeof rng !== 'function') throw new TypeError('simulateArenaPvP: opts.rng is required');
   const log = opts.log !== false;
   const balance = opts.balance ?? LEGACY_PVP_BALANCE;
+  // cc diminishing (gateCc) is not ported: it is null in both shipped configs (combat-pvp.md §3)
+  if (balance.ccDiminishing != null) throw new Error('simulateArenaPvP: balance.ccDiminishing is not ported');
+  const symmetric = balance.symmetricControl === true;
+  const ccBefore = symmetric ? newCc() : null;
+  const ccHeld = symmetric ? newCc() : null;
 
   const s = createDuelState({
     attackerStats: a0, defenderStats: a1, attackerSummon: a12, defenderSummon: a13,
@@ -161,6 +204,7 @@ export function simulateArenaPvP(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a1
     attackerGlyphCombat: a6, defenderGlyphCombat: a7, attackerStackCtx: a10, defenderStackCtx: a11,
     attackerSpellRuntimes: a2?.length ? initSpellRuntimes(a2) : null, // L1455880-1455910
     defenderSpellRuntimes: a3?.length ? initSpellRuntimes(a3) : null,
+    minionHpMultiplierCap: balance.minionHpMultiplierCap ?? null,
     rng,
   });
   // this tick's damage ramp (L1608570-1608581), read by every hit: swings, minion strikes, spells, DoTs
@@ -187,7 +231,8 @@ export function simulateArenaPvP(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a1
   // feed reactToAttack (stacks, thorns), and every damage row feeds the minions' soul link
   // (finishMinionTick). The rows are dropped at the end of each tick.
   const reactsToSwings = s.stacksActive || s.attackerIronBastionPercent > 0 || s.defenderIronBastionPercent > 0
-    || aRt != null || dRt != null;
+    || aRt != null || dRt != null
+    || hasGodstoneGuard(A, s.attackerProcs.god, 'reflect') || hasGodstoneGuard(D, s.defenderProcs.god, 'reflect');
   const keepRows = log || s.hasMinions;
   const swingRows = keepRows || reactsToSwings;
 
@@ -229,16 +274,35 @@ export function simulateArenaPvP(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a1
   // processArenaSpells hands back the buff modifiers it computed after the cast (the same value buffMods
   // would recompute: nothing touches the runtimes in between)
   const spellsOut = { buffModifiers: null };
+  // Godstones and mythic glyphs (3.0.2): what one side's swing and spell pass get; null without any, and then
+  // nothing below that reads them runs or draws
+  const aP = s.attackerProcs;
+  const dP = s.defenderProcs;
+  const swingProcs = (own, foe) => (s.hasProcs ? {
+    strikerGod: own.god, targetGod: foe.god, strikerMyth: own.myth, targetMyth: foe.myth,
+    strikerShieldBase: own.shieldBase, targetShieldBase: foe.shieldBase, strikerBroke: false, targetBroke: false,
+  } : null);
+  const castProcs = (own, foe) => (s.hasProcs ? {
+    casterMyth: own.myth, casterSpells: own.spells, targetGod: foe.god, targetShieldBase: foe.shieldBase, targetBroke: false,
+  } : null);
+  const aSwingProcs = swingProcs(aP, dP);
+  const dSwingProcs = swingProcs(dP, aP);
+  // moves a swing's or a spell pass's break flags to the sides whose shields broke
+  const takeBreaks = (procs, own, foe) => {
+    if (procs === null) return;
+    if (procs.strikerBroke) { own.broke = true; procs.strikerBroke = false; }
+    if (procs.targetBroke) { foe.broke = true; procs.targetBroke = false; }
+  };
   // each side's processArenaSpells input, refilled per tick (it reads the object and keeps nothing)
   const aSpellIn = {
     caster: A, target: D, dtMs: dt, timestamp: 0, side: 'attacker', targetDebuffs: dDebuffs, casterDebuffs: aDebuffs,
     damageMult: 1, targetSpellResistBonus: 0, casterHpPercentBonus: 0, targetMinion: dMin, casterMinion: aMin,
-    log: keepRows, spellsOut,
+    log: keepRows, spellsOut, procs: castProcs(aP, dP),
   };
   const dSpellIn = {
     caster: D, target: A, dtMs: dt, timestamp: 0, side: 'defender', targetDebuffs: aDebuffs, casterDebuffs: dDebuffs,
     damageMult: 1, targetSpellResistBonus: 0, casterHpPercentBonus: 0, targetMinion: aMin, casterMinion: dMin,
-    log: keepRows, spellsOut,
+    log: keepRows, spellsOut, procs: castProcs(dP, aP),
   };
   // the casters' rng lanes, looked up once (a lane is created once per name and never changes)
   const aLane = lane(rng, 'attacker');
@@ -251,7 +315,10 @@ export function simulateArenaPvP(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a1
   // L1456488-1456788: one side's debuffs tick; the damage is ramped (rampDebuffTick, 2.8.2 L1609135),
   // then goes through the victim's PVP Defense once, then its shield. Rows are named after the CASTER's side.
   const tickDebuffs = (list, victim, casterSide, t) => {
-    const r = rampDebuffTick(processDebuffsTick(list, dt, t, lane(rng, casterSide)), s.damageMult);
+    const { myth } = casterSide === 'attacker' ? aP : dP;
+    const mod = myth === null ? undefined : mythicDebuffTickMod(myth, entityTargetState(victim));
+    const shieldBefore = victim.shieldHp;
+    const r = rampDebuffTick(processDebuffsTick(list, dt, t, lane(rng, casterSide), mod), s.damageMult);
     if (r.targetHpDelta < 0) {
       let dmg = Math.abs(r.targetHpDelta);
       if (victim.pvpDefense > 0) dmg = Math.max(1, Math.round(dmg * (1 - pvpRatingToFraction(victim.pvpDefense))));
@@ -259,7 +326,10 @@ export function simulateArenaPvP(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a1
       victim.shieldHp = ab.shieldHp;
       victim.hp -= ab.hpDamage;
     }
-    if (!keepRows) return;
+    if (keepRows) logDebuffTick(r, victim, casterSide);
+    R.surgeOn(casterSide === 'attacker' ? 'defender' : 'attacker', shieldBefore);
+  };
+  const logDebuffTick = (r, victim, casterSide) => {
     const frac = victim.pvpDefense > 0 ? pvpRatingToFraction(victim.pvpDefense) : 0;
     for (const ev of r.events) {
       const isTick = ev.type === 'debuff_tick';
@@ -275,6 +345,8 @@ export function simulateArenaPvP(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a1
         damagePerTick: ev.damagePerTick,
       };
       if (ev.isCrit) row.isCrit = true;
+      if (ev.godstone !== undefined) row.godstone = ev.godstone;
+      if (ev.mythicGlyph !== undefined) row.mythicGlyph = ev.mythicGlyph;
       events.push(row);
     }
   };
@@ -296,7 +368,11 @@ export function simulateArenaPvP(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a1
     const undoStack = R.applyStackToTarget(defE, defStack, atkStack);
     defE.shieldHp = def.shieldHp;
     const undoCrit = R.applyCritDownToSwinger(atkE, atkDebuffs);
-    const evs = processAttack(atkE, defE, t, isAttacker, maxHp, defMinion, rng, swingRows, s.damageMult);
+    const undoWound = R.applyWoundToSwinger(atkE, atkDebuffs); // 3.0.1 (3.0.0 L1731592-1731606)
+    const procs = isAttacker ? aSwingProcs : dSwingProcs;
+    const evs = processAttack(atkE, defE, t, isAttacker, maxHp, defMinion, rng, swingRows, s.damageMult, procs);
+    takeBreaks(procs, isAttacker ? aP : dP, isAttacker ? dP : aP);
+    undoWound();
     undoCrit();
     undoStack();
     atk.hp = atkE.hp;
@@ -306,7 +382,7 @@ export function simulateArenaPvP(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a1
     syncStatus(A, isAttacker ? atkE : defE);
     syncStatus(D, isAttacker ? defE : atkE);
     if (keepRows) for (const ev of evs) events.push({ ...ev, ...hpAfter(A, D) });
-    R.reactToAttack(evs);
+    R.reactToAttack(evs, isAttacker ? atkE : defE, isAttacker ? defE : atkE);
     if (atkE !== atk) atkE.hp = atk.hp;
     if (defE !== def) defE.hp = def.hp;
   };
@@ -318,8 +394,10 @@ export function simulateArenaPvP(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a1
   // read). So calm holds while no stack counter moved. A calm tick is quiet when no swing is due,
   // neither HP clamp would act, and each side's spells and debuffs only count down
   // (arenaSpellsTickIsQuiet, debuffsTickIsQuiet); its regen pulse runs as in a full tick. Minions keep
-  // the plain loop.
-  const skipQuiet = opts.quietTicks !== false && !s.hasMinions;
+  // the plain loop, and so does a side whose Defiance raises its attack speed: regen alone can move it across
+  // the HP line. The other Godstones and mythic glyphs act only in full ticks.
+  const hasteful = (p) => p.myth?.proc.defianceStat === 'ATTACK_SPEED';
+  const skipQuiet = opts.quietTicks !== false && !s.hasMinions && !hasteful(aP) && !hasteful(dP);
   let calm = false;
   let qIntervalA = 0; // each side's swing interval
   let qIntervalD = 0;
@@ -437,6 +515,8 @@ export function simulateArenaPvP(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a1
     const dBuffBefore = dMods;
     let aBuff = null;
     let dBuff = null;
+    // hold window 1: control the attacker's spells put on the defender waits for the defender's casts
+    if (symmetric) readCc(D, ccBefore);
     if (aRt) {
       aSpellIn.timestamp = t;
       aSpellIn.damageMult = s.damageMult;
@@ -444,11 +524,13 @@ export function simulateArenaPvP(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a1
       aSpellIn.casterHpPercentBonus = aStackHp;
       const rows = processArenaSpells(aRt, aSpellIn, aLane);
       for (let i = 0; i < rows.length; i++) events.push(rows[i]);
+      takeBreaks(aSpellIn.procs, aP, dP);
       aMods = spellsOut.buffModifiers;
       aBuff = aMods;
       aMaxHp = getBuffedMaxHp(A.maxHp, aBuff.hpPercent);
       qHpPctA = (aBuff.hpPercent ?? 0) + aStackHp;
     }
+    let heldCc = symmetric && holdCc(ccBefore, D, null, ccHeld);
     if (dRt) {
       dSpellIn.timestamp = t;
       dSpellIn.damageMult = s.damageMult;
@@ -456,11 +538,13 @@ export function simulateArenaPvP(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a1
       dSpellIn.casterHpPercentBonus = dStackHp;
       const rows = processArenaSpells(dRt, dSpellIn, dLane);
       for (let i = 0; i < rows.length; i++) events.push(rows[i]);
+      takeBreaks(dSpellIn.procs, dP, aP);
       dMods = spellsOut.buffModifiers;
       dBuff = dMods;
       dMaxHp = getBuffedMaxHp(D.maxHp, dBuff.hpPercent);
       qHpPctD = (dBuff.hpPercent ?? 0) + dStackHp;
     }
+    if (heldCc) releaseCc(ccHeld, D, null);
     // Bulwark's max-HP bonus stacks on the spell one and clamps HP (L1456422-1456487)
     qBulwarkA = false;
     qBulwarkD = false;
@@ -486,6 +570,14 @@ export function simulateArenaPvP(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a1
     // debuff ticks: the defender's first (L1456488-1456637), then the attacker's (L1456638-1456788)
     if (dDebuffs.length > 0) tickDebuffs(dDebuffs, D, 'attacker', t);
     if (aDebuffs.length > 0) tickDebuffs(aDebuffs, A, 'defender', t);
+
+    if (s.hasProcs) {
+      R.flushMythicBlasts(aBuffBefore?.spellResist ?? 0, dBuffBefore?.spellResist ?? 0);
+      if (A.hp > 0 && D.hp > 0) {
+        R.secondWind('attacker', aMaxHp);
+        R.secondWind('defender', dMaxHp);
+      }
+    }
 
     // killed by a spell or DoT: no regen, no swings this tick (L1456789-1456796, tail L1457375-1457455)
     if (A.hp <= 0 || D.hp <= 0) {
@@ -537,8 +629,11 @@ export function simulateArenaPvP(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a1
       if (dE !== D) dE.shieldHp = D.shieldHp;
     }
 
+    // hold window 2: control the attacker's swing and minion put on the defender waits for the defender's
+    if (symmetric) readCc(D, ccBefore);
     // the attacker swings first (L1456989-1457109) ...
     const undoElusiveA = R.applyElusiveToSwinger(aE, aStack);
+    const undoMythicA = R.applyMythicToSwinger(aE, aP.myth, dE);
     const attackA = aE.attack;
     aE.attack = weakenedAttack(attackA, aDebuffs);
     const intervalA = Math.round(1000 / slowedAttackSpeed(aE.attackSpeed, aDebuffs));
@@ -548,11 +643,14 @@ export function simulateArenaPvP(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a1
       swing(aE, dE, A, D, t, true, aMaxHp, dMin, aDebuffs, dStack, aStack);
     }
     aE.attack = attackA;
+    undoMythicA();
     undoElusiveA();
     if (aMin) R.minionStrike(aMin, 'attacker', D, dE, dStack, aStack, dMin, aE);
+    heldCc = symmetric && holdCc(ccBefore, D, dE, ccHeld);
 
     // ... then the defender, even if the attacker's swing killed it (L1457110-1457230)
     const undoElusiveD = R.applyElusiveToSwinger(dE, dStack);
+    const undoMythicD = R.applyMythicToSwinger(dE, dP.myth, aE);
     const attackD = dE.attack;
     dE.attack = weakenedAttack(attackD, dDebuffs);
     const intervalD = Math.round(1000 / slowedAttackSpeed(dE.attackSpeed, dDebuffs));
@@ -570,12 +668,20 @@ export function simulateArenaPvP(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a1
       }
     }
     dE.attack = attackD;
+    undoMythicD();
     undoElusiveD();
     if (dMin) R.minionStrike(dMin, 'defender', A, aE, aStack, dStack, aMin, dE);
+    if (heldCc) releaseCc(ccHeld, D, dE);
+
+    if (s.hasProcs) {
+      R.flushMythicBlasts(aBuffBefore?.spellResist ?? 0, dBuffBefore?.spellResist ?? 0);
+      R.secondWind('attacker', aMaxHp);
+      R.secondWind('defender', dMaxHp);
+    }
 
     // end of tick (L1457231-1457309)
     if (s.hasMinions) R.finishMinionTick(start);
-    calm = skipQuiet;
+    calm = skipQuiet && !aP.broke && !dP.broke;
     if (s.stacksActive) {
       aStack.tick(dt);
       dStack.tick(dt);

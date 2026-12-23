@@ -2,12 +2,12 @@ import { it, expect, afterEach } from 'vitest';
 import { flushSync } from 'svelte';
 import TargetPicker from './TargetPicker.svelte';
 import { setup } from '../ui/testkit.js';
+import { noteOpponentViewed } from '../../lib/ui/lastOpponent.js';
 import sentinelProfile from '../../lib/__fixtures__/real/profile-sentinel-l85-oct15b.json';
 import warriorProfile from '../../lib/__fixtures__/real/profile-warrior-l73.json';
 import { normaliseCharacter } from '../../lib/model/index.js';
 import { gameProfileToCharacter } from '../../lib/model/gameProfile.js';
 import { cloneAsOpponent } from '../../lib/features/duel.js';
-import { celestialMaxHoldCount } from '../../lib/engine/pve/celestial.js';
 
 let mounted;
 afterEach(() => mounted?.done());
@@ -99,13 +99,18 @@ it('switching the fight moves an objective it cannot score to one it can', () =>
   expect(state.objective.kind).toBe('win-chance');
 });
 
-it('Oblivion offers the instability output cut as an off-by-default assumption', () => {
-  const { ui, state } = mountPicker({ target: { kind: 'oblivion', floor: 3 }, objective: { kind: 'win-rate' } }, { oblivionUnlocked: true });
-  const box = ui.q('input[type="checkbox"]');
-  expect(box.checked).toBe(false);
-  box.click();
-  flushSync();
-  expect(state.target).toEqual({ kind: 'oblivion', floor: 3, applyOutputCut: true });
+it('Oblivion has no output cut switch: the cut always applies', () => {
+  const { ui } = mountPicker({ target: { kind: 'oblivion', floor: 3 }, objective: { kind: 'win-rate' } }, { oblivionUnlocked: true });
+  expect(ui.q('input[type="checkbox"]')).toBeNull();
+});
+
+it('choosing PVP preselects the opponent viewed last', () => {
+  noteOpponentViewed('me', 'o2');
+  const opponents = [{ id: 'o1', name: 'Tanky', class: 'WARRIOR' }, { id: 'o2', name: 'Glass', class: 'MAGE' }];
+  const { ui, state } = mountPicker({}, { opponents, character: { id: 'me', opponents } });
+  pick(ui, 'Fight', 'pvp');
+  expect(state.target).toEqual({ kind: 'pvp', opponentIds: ['o2'], seats: 'attacker' });
+  localStorage.clear();
 });
 
 it('the PVP branch picks opponents and a seat', () => {
@@ -120,6 +125,12 @@ it('the PVP branch picks opponents and a seat', () => {
   both.click();
   flushSync();
   expect(state.target.seats).toBe('both');
+  expect(ui.q('[data-testid="pvp-defence-hint"]')).toBeNull();
+  [...ui.qa('[data-testid="pvp-seats"] button')].find((b) => b.textContent.trim() === 'Defender').click();
+  flushSync();
+  expect(state.target.seats).toBe('defender');
+  const defending = mountPicker({ target: { kind: 'pvp', opponentIds: ['o1'], seats: 'defender' }, objective: { kind: 'pvp-winrate' } }, { opponents });
+  expect(defending.ui.q('[data-testid="pvp-defence-hint"]').textContent).toMatch(/Arena Defense Preset/);
 });
 
 const numberField = (ui, label) => [...ui.target.querySelectorAll('.field')].find((f) => f.querySelector('label')?.textContent.trim() === label)?.querySelector('input');
@@ -201,7 +212,7 @@ const segButton = (ui, testid, label) => [...ui.qa(`[data-testid="${testid}"] bu
 
 // The accessor props are not reactive, so each step remounts with what the previous step wrote.
 const remount = (state) => mountPicker({ target: state.target, objective: state.objective }, celestialProps);
-const celestialSolo = { kind: 'celestial', difficulty: 'HARD', partner: null, tank: 'auto', starter: 'me', tactics: { focus: 'HOLD', holdCount: 3 } };
+const celestialSolo = { kind: 'celestial', difficulty: 'HARD', partner: null, tank: 'auto', starter: 'me', tactics: { focus: 'HOLD' } };
 
 it('choosing the Celestial Trial starts solo on HARD with the catalogue tactics and the highest-chance goal', () => {
   const first = mountPicker({}, celestialProps);
@@ -213,7 +224,9 @@ it('choosing the Celestial Trial starts solo on HARD with the catalogue tactics 
   expect(segButton(ui, 'celestial-tank', 'Partner').disabled).toBe(true);
   expect(segButton(ui, 'celestial-starter', 'Partner').disabled).toBe(true);
   expect(ui.q('[data-testid="fidelity"]').dataset.fidelity).toBe('server-model');
-  expect(ui.q('[data-testid="fidelity"]').textContent).toMatch(/Solo: a party of one/);
+  // the fidelity line only: the Celestial assumptions are not listed in the picker
+  expect(ui.q('[data-testid="fidelity"]').textContent).toMatch(/close, not exact/);
+  expect(ui.q('[data-testid="fidelity"] .assume')).toBeNull();
 });
 
 it('the Celestial partner picker offers my other characters (then a preset) and my opponents', () => {
@@ -228,7 +241,6 @@ it('the Celestial partner picker offers my other characters (then a preset) and 
   expect(withChar.state.target.partner.presetId).toBe(tankPreset.id);
 
   const seats = remount(withChar.state);
-  expect(seats.ui.q('[data-testid="fidelity"]').textContent).toMatch(/from your characters/);
   segButton(seats.ui, 'celestial-tank', 'Partner').click();
   flushSync();
   expect(seats.state.target.tank).toBe('partner');
@@ -242,24 +254,24 @@ it('the Celestial partner picker offers my other characters (then a preset) and 
   pick(opp.ui, 'Partner', 'opponent:opp-tin');
   expect(opp.state.target.partner).toEqual({ source: 'opponent', opponentId: 'opp-tin' });
   const oppShown = remount(opp.state);
-  expect(oppShown.ui.q('[data-testid="fidelity"]').textContent).toMatch(/typed sheet is taken as given/);
   pick(oppShown.ui, 'Partner', '');
   expect(oppShown.state.target).toMatchObject({ partner: null, tank: 'auto', starter: 'me' });
 });
 
-it('the Celestial difficulty, focus and hold count edit the tactics within the catalogue range', () => {
-  const hard = mountPicker({ target: { ...celestialSolo, tactics: { focus: 'HOLD', holdCount: celestialMaxHoldCount('HARD') } }, objective: { kind: 'win-chance' } }, celestialProps);
-  expect(numberField(hard.ui, 'Hold count')).toBeTruthy();
+it('the Celestial difficulty and focus edit the tactics; the hold count is automatic, with no field', () => {
+  // a hold count saved by an older version is dropped on the next edit
+  const hard = mountPicker({ target: { ...celestialSolo, tactics: { focus: 'HOLD', holdCount: 4 } }, objective: { kind: 'win-chance' } }, celestialProps);
+  expect(numberField(hard.ui, 'Hold count')).toBeFalsy();
+  expect(hard.ui.q('[data-testid="celestial-auto-hold"]').textContent.replace(/\s+/g, ' ')).toContain('every count from 1 to 7 is tried');
   segButton(hard.ui, 'celestial-difficulty', 'Normal').click();
   flushSync();
   expect(hard.state.target.difficulty).toBe('NORMAL');
-  expect(hard.state.target.tactics.holdCount).toBeLessThanOrEqual(celestialMaxHoldCount('NORMAL'));
+  expect(hard.state.target.tactics).toEqual({ focus: 'HOLD' });
   const normal = remount(hard.state);
-  setNumber(numberField(normal.ui, 'Hold count'), 1);
-  expect(normal.state.target.tactics).toEqual({ focus: 'HOLD', holdCount: 1 });
+  expect(normal.ui.q('[data-testid="celestial-auto-hold"]').textContent.replace(/\s+/g, ' ')).toContain('every count from 1 to 5 is tried');
   pick(normal.ui, 'Focus', 'BOSS');
-  expect(normal.state.target.tactics.focus).toBe('BOSS');
-  expect(numberField(remount(normal.state).ui, 'Hold count')).toBeFalsy();
+  expect(normal.state.target.tactics).toEqual({ focus: 'BOSS' });
+  expect(remount(normal.state).ui.q('[data-testid="celestial-auto-hold"]')).toBeNull();
   // a typed level replaces the default
   const lv = remount(normal.state);
   setNumber(numberField(lv.ui, 'Level'), 95);

@@ -112,6 +112,8 @@
   /* the sub-label is a quiet aside to the option's name, not a second label */
   .num { font-family: var(--font-data); font-size: var(--fs-11); font-weight: var(--fw-regular); color: var(--text-muted); }
   @media (pointer: coarse), (max-width: 700px) {
-    button { min-height: calc(var(--hit) - 6px); }
+    /* the gap around a cell belongs to the cell, so that a tap there counts; it looks the same */
+    .seg { padding: 0; gap: 0; }
+    button { min-height: calc(var(--hit) - 2px); border: 2px solid transparent; border-width: 2px 1px; background-clip: padding-box; }
   }
 </style>

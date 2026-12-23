@@ -4,7 +4,10 @@
 //                 utility: {species, level}|null, ancient: {species, level}|null,
 //                 conditions: Record<species, conditionId>,
 //                 majorGlyphs: [{glyphType, rarity}], altarTier,
-//                 imported: {playerId|null, level, importedAt|null}|null }]
+//                 imported: {playerId|null, level, importedAt|null}|null,
+//                 godstones?: [{effect, rarity}], mythicGlyph?: {property, rarity} }]
+// `godstones` (two at most, no effect twice) and `mythicGlyph` (the Artificer's Glyph) are there only when the
+// opponent has them, so a saved result made before they existed keeps its character fingerprint.
 // An opponent is a stat sheet (typed from the arena profile, or cloned from one of my presets) plus the
 // combat loadout the engine needs; it has no gear. `sheet.values` may be empty while the user is still
 // typing (duelReadiness in features/duel.js says what is missing). The count is capped at MAX_OPPONENTS.
@@ -30,6 +33,9 @@ import {
   clampSigilLevel,
   sigilConditionOptions,
 } from './sigils.js';
+import {
+  GODSTONE_RARITIES, GODSTONE_SLOTS, MYTHIC_GLYPH_RARITIES, godstoneEffect, godstonesOfStats, mythicGlyphOfStats, mythicGlyphPoolForClass,
+} from '../game/professions.js';
 import { GLYPH_RARITY_LADDER, FREE_GLYPH_RARITIES, MOUNT_GLYPH_SOCKETS, glyphTypeInfo, majorGlyphAllowed } from './glyphs.js';
 
 export const MAX_OPPONENTS = 12;
@@ -89,6 +95,14 @@ export function normaliseOpponent(raw) {
     if (majorGlyphs.length < MOUNT_GLYPH_SOCKETS.major) majorGlyphs.push({ glyphType: info.id, rarity: g.rarity });
   }
 
+  const godstones = [];
+  for (const g of Array.isArray(r.godstones) ? r.godstones : []) {
+    if (!godstoneEffect(g?.effect) || !GODSTONE_RARITIES.includes(g.rarity) || godstones.some((x) => x.effect === g.effect)) continue;
+    if (godstones.length < GODSTONE_SLOTS.length) godstones.push({ effect: g.effect, rarity: g.rarity });
+  }
+  const glyph = r.mythicGlyph;
+  const glyphOk = mythicGlyphPoolForClass(cls).some((p) => p.id === glyph?.property) && MYTHIC_GLYPH_RARITIES.includes(glyph.rarity);
+
   const rawSheet = r.sheet && typeof r.sheet === 'object' ? r.sheet : {};
   return {
     id: typeof r.id === 'string' && r.id ? r.id : newId('opp'),
@@ -106,6 +120,8 @@ export function normaliseOpponent(raw) {
     majorGlyphs,
     altarTier: clampInt(r.altarTier, 1, MAX_ALTAR_TIER, 1),
     imported: normaliseImported(r.imported),
+    ...(godstones.length ? { godstones } : {}),
+    ...(glyphOk ? { mythicGlyph: { property: glyph.property, rarity: glyph.rarity } } : {}),
   };
 }
 
@@ -161,6 +177,8 @@ export function opponentFromRankingsProfile(profile, { now = new Date().toISOStr
       .map((g) => ({ glyphType: g?.glyphType, rarity: typeof g?.rarity === 'string' ? g.rarity[0].toUpperCase() + g.rarity.slice(1).toLowerCase() : null }))
       .sort((a, b) => GLYPH_RARITY_LADDER.indexOf(b.rarity) - GLYPH_RARITY_LADDER.indexOf(a.rarity)),
     imported: { playerId: id, level: profile.level, importedAt: now },
+    godstones: godstonesOfStats(profile.computedStats),
+    mythicGlyph: mythicGlyphOfStats(profile.computedStats),
   });
 }
 

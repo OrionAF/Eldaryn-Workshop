@@ -213,14 +213,13 @@ describe('targets carry the fight mode and its labelled assumptions', () => {
     for (const a of d.assumptions) expect(a.label.length).toBeGreaterThan(10);
   });
 
-  it('Oblivion: the instability output cut is off by default and a toggle turns it on (Q2)', () => {
-    const off = resolveTarget({ kind: 'oblivion', floor: 5 });
-    const on = resolveTarget({ kind: 'oblivion', floor: 5, applyOutputCut: true });
-    expect(off.opts.applyOutputCut).toBeUndefined();
-    expect(on.opts).toEqual({ mode: 'oblivion', applyOutputCut: true });
-    expect(on.key).not.toBe(off.key);
-    expect(off.assumptions.find((a) => a.id === 'oblivion-output-cut').value).toBe('off');
-    expect(on.assumptions.find((a) => a.id === 'oblivion-output-cut').value).toBe('on');
+  it('Oblivion: the output cut always applies, and a saved target\'s old switch is dropped', () => {
+    const plain = resolveTarget({ kind: 'oblivion', floor: 5 });
+    const old = resolveTarget({ kind: 'oblivion', floor: 5, applyOutputCut: true });
+    expect(old.opts).toEqual({ mode: 'oblivion' });
+    expect(old.spec).toEqual({ kind: 'oblivion', floor: 5 });
+    expect(old.key).toBe(plain.key);
+    expect(plain.assumptions.map((a) => a.id)).toContain('oblivion-rift');
   });
 });
 

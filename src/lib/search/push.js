@@ -70,9 +70,8 @@ export function ladderOf(raw, ctx = {}) {
     rungs = raidSteps(spec.id).map((s) => rung({ kind: 'raid', id: spec.id, step: s.step }, `step ${s.step}`));
     label = t.label.replace(/, step \d+$/, '');
   } else if (spec.kind === 'oblivion') {
-    const cut = spec.applyOutputCut ? { applyOutputCut: true } : {};
-    rungs = Array.from({ length: LAST_OBLIVION_FLOOR }, (_, i) => rung({ kind: 'oblivion', floor: i + 1, ...cut }, `floor ${i + 1}`));
-    label = `Oblivion floors${cut.applyOutputCut ? ', output cut on' : ''}`;
+    rungs = Array.from({ length: LAST_OBLIVION_FLOOR }, (_, i) => rung({ kind: 'oblivion', floor: i + 1 }, `floor ${i + 1}`));
+    label = 'Oblivion floors';
   } else if (spec.kind === 'chapter') {
     const hard = HARD_CHAPTERS.includes(spec.chapter);
     const chapters = hard ? HARD_CHAPTERS : NORMAL_CHAPTERS;
@@ -569,7 +568,7 @@ function liveEnv(prep, request, ladder, hooks) {
       try {
         const res = await optimize({
           character: prep.character, partner: prep.partner, presetId: prep.preset.id, realm: request.realm, target: ladder.rungs[r].spec,
-          objective: { kind: 'win-rate', target: tau }, space: request.space, effort: request.effort, seed: prep.seed, powerFloor: request.powerFloor, relicBudget: request.relicBudget, boardIchorBudget: request.boardIchorBudget,
+          objective: { kind: 'win-rate', target: tau }, space: request.space, effort: request.effort, seed: prep.seed, powerFloor: request.powerFloor, relicBudget: request.relicBudget, boardIchorBudget: request.boardIchorBudget, forgeLimit: request.forgeLimit,
           resumeFrom, jobId: hooks.jobId, warmStarts,
         }, { signal: hooks.signal, onProgress, onCheckpoint, pool, strict: hooks.strict, ...(log ? { debugLog: log, debugRung: ladder.rungs[r].short } : {}) });
         const fights = res.phases?.reduce((a, p) => a + (p.fights ?? 0), 0) ?? 0;
@@ -602,7 +601,8 @@ export async function push(request, hooks = {}) {
   const prep = prepare(request);
   const { space, objective, effort, warnings } = prep;
   if (objective.kind !== PUSH_KIND) throw new Error('push: the objective must be {kind: \'push\'}');
-  const ladder = ladderOf(request.target, { character: prep.character, partner: prep.partner });
+  // prep's spec, not the request's: a Celestial ladder keeps the hold count the run picked
+  const ladder = ladderOf(prep.target.spec, { character: prep.character, partner: prep.partner });
   const tau = objective.target;
   const t0 = Date.now();
   const echo = { request: prep.requestEcho, target: targetOut(prep.target), objective: objectiveOut(objective) };

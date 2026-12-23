@@ -163,7 +163,7 @@ export function reconcileMounts(character) {
  *  - minors: [{stat, value}] for every unlocked minor glyph with a rolled secondary (stat = pool key, e.g. 'critChance')
  *  - majors: [{glyphType, rarity, sigilSpecies, kind, values}] deduplicated by glyphType keeping the highest rarity,
  *    filtered by class and `spec` (requiredSpec null or equal); two copies of one type do not stack
- *  - mythics: [{glyphType, rarity}] (descriptive only, doc §11)
+ *  - mythics: [{glyphType, rarity, property?}] (descriptive; build/presetInputs.js passes the glyph itself, doc §11)
  */
 export function mountGlyphLoadout(character, mount, spec = null) {
   const byId = new Map((character.glyphs ?? []).map((g) => [g.id, g]));
@@ -184,7 +184,7 @@ export function mountGlyphLoadout(character, mount, spec = null) {
     const eff = majorEffectAtRarity(g.glyphType, g.rarity);
     return { glyphType: g.glyphType, rarity: g.rarity, sigilSpecies: def.sigilSpecies, kind: eff?.kind ?? def.effectKind, values: eff?.values ?? {} };
   });
-  const mythics = at('mythic').map((g) => ({ glyphType: g.glyphType, rarity: g.rarity }));
+  const mythics = at('mythic').map((g) => ({ glyphType: g.glyphType, rarity: g.rarity, ...(g.property ? { property: g.property } : {}) }));
   return { minors, majors, mythics };
 }
 const rank = (r) => FREE_GLYPH_RARITIES.indexOf(r);

@@ -8,10 +8,10 @@ it('returns null until a setup is kept', () => {
 });
 
 it('keeps a copy per character', () => {
-  const s = { from: 5, to: 20, threshold: 90, effort: 'thorough', applyOutputCut: true };
+  const s = { from: 5, to: 20, threshold: 90, effort: 'thorough' };
   setOblivionSetup('a', s);
   s.from = 99;
-  expect(getOblivionSetup('a')).toEqual({ from: 5, to: 20, threshold: 90, effort: 'thorough', applyOutputCut: true });
+  expect(getOblivionSetup('a')).toEqual({ from: 5, to: 20, threshold: 90, effort: 'thorough' });
   expect(getOblivionSetup('b')).toBeNull();
 });
 

@@ -7,6 +7,7 @@ import { __resetJobs, jobsStore } from '../../lib/jobs.svelte.js';
 import { setup, click, type } from '../ui/testkit.js';
 import { loadImportText, confirmImport, resetImportFlow } from '../../lib/importFlow.svelte.js';
 import { resetDuelSetup } from '../../lib/duelSetup.svelte.js';
+import { loadUi } from '../../lib/uiState.js';
 import fightLog from '../../lib/__fixtures__/real/arena-fight-warrior.json';
 import SampleDuel from '../duel/SampleDuel.svelte';
 import VerifyFightLog from '../duel/VerifyFightLog.svelte';
@@ -56,11 +57,141 @@ const ready = (sheet = { totalHp: 800, totalAttack: 30, totalAttackSpeed: 1 }) =
   return id;
 };
 
-it('with no opponent it offers a link to Opponents and cannot run', () => {
+it('with no opponent it offers a link to Opponents and the Fortress boss, the only fight that needs none', () => {
   view = setup(ToolsDuelPage);
-  expect(view.q('[data-testid="duel-setup"]').textContent).toContain('No saved opponents yet');
-  const run = buttonByText(/^Run /);
-  expect(run.getAttribute('aria-disabled')).toBe('true');
+  expect(view.q('[data-testid="no-opponents"]').textContent).toContain('No saved opponents yet');
+  expect(buttonByText(/Open Opponents/)).toBeTruthy();
+  expect(view.q('[data-testid="duel-boss"]')).not.toBeNull();
+  expect(view.q('[data-testid="seat"]')).toBeNull();
+  expect(buttonByText(/^Run /).textContent).toContain('3.000 fights');
+});
+
+// ---- Fortress boss ---------------------------------------------------------------------------------
+
+const BOSS = '__fortress_boss__';
+const bossResult = (n, extra = {}) => ({
+  n, mean: 1_000_000, lo: 990_000, hi: 1_010_000, sd: 50_000, p10: 940_000, p90: 1_060_000, diedShare: 0.25, killedShare: 0, meanMs: 52000, aborted: false,
+  trace, traceResult: { totalDuration: 60000, playerDied: false, bossHpLeft: 5, damageDealt: 1_000_000 }, ...extra,
+});
+const chooseOpponent = (v) => {
+  const sel = view.qa('select').find((s) => [...s.options].some((o) => o.value === BOSS));
+  sel.value = v;
+  sel.dispatchEvent(new Event('change', { bubbles: true }));
+  flushSync();
+};
+const bossField = (label) => [...view.q('[data-testid="duel-boss"]').querySelectorAll('.field')].find((f) => f.querySelector('label')?.textContent.trim() === label);
+const setBossNumber = (label, v) => {
+  const input = bossField(label).querySelector('input');
+  input.value = String(v);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+  input.dispatchEvent(new Event('blur'));
+  flushSync();
+};
+
+it('Fortress boss: the Optimiser\'s fields replace the seat, and the run is a few thousand boss fights', async () => {
+  ready();
+  __resetJobs({ run: fakeRun((req) => bossResult(req.n)) });
+  view = setup(ToolsDuelPage);
+  chooseOpponent(BOSS);
+  expect(view.q('[data-testid="seat"]')).toBeNull();
+  for (const label of ['Fortress', 'Stars', 'Alive defenders', 'Server', 'Defender kills']) expect(bossField(label), label).toBeTruthy();
+  expect(view.q('[data-testid="clan-cap"]').textContent).toContain('Clan cap 18');
+  expect(view.q('[data-testid="fighters-table"]').textContent).toContain('Fortress Guardian');
+  expect(view.q('[data-testid="fighters-table"]').textContent).not.toContain('PVP buff applied');
+  expect(buttonByText(/^Run /).textContent).toContain('3.000 fights');
+
+  click(buttonByText(/^Run /));
+  await vi.waitFor(() => expect(view.q('[data-testid="boss-result"]')).not.toBeNull());
+  expect(calls[0]).toMatchObject({ mode: 'fortressDuel', group: 'TOP', n: 3000, trace: true });
+  expect(calls[0].fighter.stats.totalAttack).toBeGreaterThan(0);
+  expect(calls[0].meta.boss).toMatchObject({ kind: 'fortressBoss', group: 'TOP', stars: 1, aliveDefenders: 0, kills: 0 });
+  expect(jobsStore.list[0].title).toMatch(/ vs Fortress Guardian$/);
+  // one star, no defenders, no kills: credited equals raw
+  expect(view.q('[data-testid="boss-raw"]').textContent).toContain('1.000.000');
+  expect(view.q('[data-testid="boss-raw"]').textContent).toContain('990.000 to 1.010.000');
+  expect(view.q('[data-testid="boss-credited"]').textContent).toContain('1.000.000');
+  expect(view.q('[data-testid="duel-output"]').textContent).toContain('25.0%'); // died
+  expect(view.q('[data-testid="duel-result"]')).toBeNull();
+  // the sample is one fight with no winner
+  const out = view.q('[data-testid="duel-output"]').textContent;
+  expect(out).toContain('One sample fight');
+  expect(out).toContain('time runs out');
+  expect(out).not.toMatch(/you (win|lose)/);
+
+  click(buttonByText(/Run more/));
+  await vi.waitFor(() => expect(calls.length).toBe(2));
+  expect(calls[1]).toMatchObject({ mode: 'fortressDuel', n: 12000 });
+});
+
+it('Fortress boss: stars, defenders and kills rescale the credited damage without a new run', async () => {
+  ready();
+  __resetJobs({ run: fakeRun((req) => bossResult(req.n)) });
+  view = setup(ToolsDuelPage);
+  chooseOpponent(BOSS);
+  click(buttonByText(/^Run /));
+  await vi.waitFor(() => expect(view.q('[data-testid="boss-result"]')).not.toBeNull());
+
+  setBossNumber('Stars', 3); // x 3.00
+  setBossNumber('Defender kills', 5); // x 1.25
+  expect(view.q('[data-testid="boss-credited"]').textContent).toContain('3.750.000');
+  // all three attacks of the day on the boss: three times the credit
+  expect(view.q('[data-testid="boss-credited-all"]').textContent).toMatch(/All 3 attacks\s*11\.250\.000\s*Likely 11\.137\.500 to 11\.362\.500/);
+  expect(view.q('[data-testid="boss-raw"]').textContent).not.toContain('All 3 attacks');
+  expect(view.q('[data-testid="boss-raw"]').textContent).toContain('1.000.000');
+  expect(view.q('[data-testid="boss-multipliers"]').textContent.replace(/\s+/g, ' ')).toMatch(/x 3\.75.*5 defender kills \(x 1\.25\), 3 stars \(x 3\.00\)/);
+  setBossNumber('Alive defenders', 13); // shield 46.1% of an 18 cap
+  expect(view.q('[data-testid="fortress-shield"]').textContent).toMatch(/Boss shield 46\.1% \(13 alive of a 18 cap\)/);
+  expect(view.q('[data-testid="boss-credited"]').textContent).toContain('2.020.833');
+  expect(calls.length).toBe(1);
+  expect(view.q('[data-testid="duel-output"]').textContent).not.toContain('Setup changed since this run');
+
+  // another fortress is another fight: the shown run keeps its own credit until it is run again
+  const fortress = bossField('Fortress').querySelector('select');
+  fortress.value = 'CORE';
+  fortress.dispatchEvent(new Event('change', { bubbles: true }));
+  flushSync();
+  expect(bossField('Stars')).toBeUndefined();
+  expect(view.q('[data-testid="boss-credited"]').textContent).toContain('1.000.000');
+});
+
+it('Fortress boss: the Stars field clamps to its range, so the run stays possible', () => {
+  ready();
+  view = setup(ToolsDuelPage);
+  chooseOpponent(BOSS);
+  setBossNumber('Stars', 9);
+  expect(buttonByText(/^Run /).getAttribute('aria-disabled')).not.toBe('true');
+  expect(view.q('[data-testid="boss-error"]')).toBeNull();
+});
+
+it('Fortress boss: the setup is kept for the session, and a PVP pick brings the seat back', () => {
+  const id = ready();
+  view = setup(ToolsDuelPage);
+  chooseOpponent(BOSS);
+  setBossNumber('Defender kills', 7);
+  view.done();
+  view = setup(ToolsDuelPage);
+  expect(bossField('Defender kills').querySelector('input').value).toMatch(/7/);
+  chooseOpponent(id);
+  expect(view.q('[data-testid="duel-boss"]')).toBeNull();
+  expect(view.q('[data-testid="seat"]')).not.toBeNull();
+  expect(buttonByText(/^Run /).textContent).toContain('duels');
+});
+
+it('choosing an opponent records it as the last viewed; All opponents does not', () => {
+  ready();
+  const second = ready();
+  view = setup(ToolsDuelPage);
+  const sel = view.qa('select').find((s) => [...s.options].some((o) => o.value === second));
+  const choose = (v) => {
+    sel.value = v;
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+  };
+  expect(loadUi().lastOpponents).toEqual({});
+  choose(second);
+  choose('__all__');
+  expect(loadUi().lastOpponents).toEqual({ [rosterStore.current.id]: { id: second, at: expect.any(Number), applied: false } });
 });
 
 it('a blank-row opponent shows the rows the duel will default and lists the missing required stats', () => {
@@ -373,4 +504,39 @@ it('Verify tab in All opponents mode asks to pick one opponent instead of using 
   view.done();
   view = setup(ToolsDuelPage, { tab: 'verify' });
   expect(view.q('#duel-panel-verify').textContent).toContain('pick one opponent first');
+});
+
+it('the duel uses the gear of the realm the character is in, says so, and a run keeps its own realm', async () => {
+  ready();
+  const preset = rosterStore.current.presets[0].id;
+  rosterStore.setOblivionUnlocked(true);
+  rosterStore.setOblivionSheet({ totalHp: 777, totalAttack: 55, totalAttackSpeed: 1 }, preset);
+  __resetJobs({ run: fakeRun((req) => ({ ...summary(0.53, req.n), swapped: summary(0.51, req.n) })) });
+  view = setup(ToolsDuelPage);
+  const gear = () => view.q('[data-testid="gear-realm"]');
+  expect(gear().dataset.realm).toBe('base');
+  expect(gear().textContent).toContain('Fights with your base gear (');
+  click(buttonByText(/^Run /));
+  await vi.waitFor(() => expect(view.q('[data-testid="duel-result"]')).not.toBeNull());
+  expect(calls[0].attacker).toMatchObject({ realm: 'base' });
+  expect(calls[0].attacker.stats.totalHp).not.toBe(777);
+  expect(jobsStore.list.at(-1).context).not.toContain('Oblivion');
+  expect(view.q('[data-testid="other-realm"]')).toBeNull();
+
+  rosterStore.setActiveRealm('oblivion');
+  flushSync();
+  expect(gear().dataset.realm).toBe('oblivion');
+  expect(gear().textContent).toContain('Fights with your Oblivion gear. You are in the Oblivion realm');
+  // the base run is not stale, it is marked as the other gear's
+  expect(view.q('[data-testid="other-realm"]').textContent).toContain('Fought with your base gear.');
+  expect(view.q('[data-testid="duel-output"]').textContent).not.toContain('Setup changed since this run');
+  expect(view.q('[data-testid="fighters-table"]')).toBeNull();
+
+  click(buttonByText(/^Run [\d.]+ duels/));
+  await vi.waitFor(() => expect(calls).toHaveLength(2));
+  expect(calls[1].attacker).toMatchObject({ realm: 'oblivion' });
+  expect(calls[1].attacker.stats).toMatchObject({ totalHp: 777, totalAttack: 55 });
+  expect(jobsStore.list.at(-1).context).toContain('Oblivion gear');
+  await vi.waitFor(() => expect(view.q('[data-testid="fighters-table"]')).not.toBeNull());
+  expect(view.q('[data-testid="other-realm"]')).toBeNull();
 });

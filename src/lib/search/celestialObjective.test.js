@@ -10,12 +10,13 @@ import { gameProfileToCharacter } from '../model/gameProfile.js';
 import { buildFighter } from '../build/fighter.js';
 import { cloneAsOpponent } from '../features/duel.js';
 import { fightRng } from '../engine/rng.js';
-import { simulateCelestial, celestialMaxHoldCount, defaultTankIndex, CELESTIAL_ASSUMPTIONS } from '../engine/pve/celestial.js';
+import { simulateCelestial, celestialMaxHoldCount, celestialAutoHoldCount, defaultTankIndex, CELESTIAL_ASSUMPTIONS } from '../engine/pve/celestial.js';
 import { CELESTIAL_TACTICS } from '../game/celestial.js';
 import { resolveTarget, makeObjective, objectiveKindsFor, goalRetired, FASTEST_CLEAR_TRIES } from './objectives.js';
 import { targetOut } from './result.js';
 import {
   resolveRosterPartner, rosterPartnerFor, celestialRunner, celestialFightScore, celestialClearTime, defaultCelestialTactics, ME, PARTNER,
+  celestialHoldTime, pickCelestialHold, withPickedHolds, HOLD_PICK_FIGHTS,
 } from './celestialObjective.js';
 import { prepare, optimize } from './search.js';
 import { BLOCKS } from './space.js';
@@ -42,7 +43,7 @@ describe('Celestial target spec', () => {
     const t = resolveHard();
     expect(t.spec).toEqual({
       kind: 'celestial', difficulty: 'HARD', partner: rosterRef, tank: 'auto', starter: 'me',
-      tactics: { focus: CELESTIAL_TACTICS.CELESTIAL_FINDER_DEFAULT_TACTICS.HARD.focus, holdCount: CELESTIAL_TACTICS.CELESTIAL_FINDER_DEFAULT_TACTICS.HARD.holdCount },
+      tactics: { focus: CELESTIAL_TACTICS.CELESTIAL_FINDER_DEFAULT_TACTICS.HARD.focus, holdCount: 'auto' },
     });
     expect(t.celestial.level).toBe(85); // the Sentinel's 85 over the Warrior's 73
     expect(t.label).toBe(`Celestial Trial (HARD, L85, with ${warriorChar.name})`);
@@ -54,7 +55,7 @@ describe('Celestial target spec', () => {
     for (const a of Object.values(CELESTIAL_ASSUMPTIONS)) expect(ids).toContain(a.key);
     expect(t.assumptions.find((a) => a.id === 'celestial-partner').label).toMatch(/your characters/);
     expect(targetOut(t).assumptions.find((a) => a.id === 'celestial-server').tag).toBe('SERVER');
-    // an explicit level is echoed and wins; NORMAL has its own default hold count
+    // an explicit level is echoed and wins; the hold count is automatic on every difficulty
     expect(resolveHard({ level: 95 }).label).toBe(`Celestial Trial (HARD, L95, with ${warriorChar.name})`);
     expect(resolveHard({ difficulty: 'NORMAL' }).spec.tactics).toEqual(defaultCelestialTactics('NORMAL'));
     expect(resolveTarget({ kind: 'celestial', difficulty: 'NORMAL', partner: null }, { character: me }).label).toBe('Celestial Trial (NORMAL, L85, solo)');
@@ -77,14 +78,19 @@ describe('Celestial target spec', () => {
     expect(bad({ tactics: { holdCount: 0 } })).toThrow(/hold count/);
     expect(bad({ tactics: { holdCount: celestialMaxHoldCount('HARD') + 1 } })).toThrow(/hold count/);
     expect(bad({ tactics: { holdCount: 2.5 } })).toThrow(/hold count/);
+    // a picked count is part of the target: its key and its label carry it
+    expect(resolveHard({ tactics: { holdCount: 4 } }).spec.tactics).toEqual({ focus: 'HOLD', holdCount: 4 });
+    expect(resolveHard({ tactics: { holdCount: 4 } }).key).not.toBe(resolveHard().key);
+    expect(resolveHard({ tactics: { holdCount: 4 } }).label).toBe(`Celestial Trial (HARD, L85, with ${warriorChar.name}, hold 4)`);
+    expect(resolveHard({ tactics: { focus: 'BOSS', holdCount: 4 } }).label).toBe(`Celestial Trial (HARD, L85, with ${warriorChar.name})`);
     expect(bad({ tactics: 'HOLD' })).toThrow(/tactics/);
     expect(bad({ partner: null, tank: 'partner' })).toThrow(/solo/);
     expect(bad({ partner: null, starter: 'partner' })).toThrow(/solo/);
-    expect(resolveHard({ tactics: { focus: 'BOSS' } }).spec.tactics).toEqual({ focus: 'BOSS', holdCount: defaultCelestialTactics('HARD').holdCount });
+    expect(resolveHard({ tactics: { focus: 'BOSS' } }).spec.tactics).toEqual({ focus: 'BOSS', holdCount: 'auto' });
   });
 
   it('is scored by the win-rate family, Push and Fastest clear; dps is refused', () => {
-    expect(objectiveKindsFor('celestial')).toEqual(['win-chance', 'win-rate', 'push', 'fastest-clear']);
+    expect(objectiveKindsFor('celestial')).toEqual(['win-chance', 'win-rate', 'push', 'fastest-clear', 'hold-time']);
     expect(goalRetired('celestial', 'fastest-clear')).toBe(false);
     expect(goalRetired('dungeon', 'fastest-clear')).toBe(true);
     expect(goalRetired('celestial', 'push')).toBe(false);
@@ -256,6 +262,39 @@ describe('Celestial objective', () => {
     expect(o.estimate(fast).aux.winRate.est).toBe(1);
   });
 
+  it('Hold the line: my build alone as the tank, the partner left out; the score is the mean time held', () => {
+    const t = resolveHard({ tank: 'partner' });
+    const o = makeObjective({ kind: 'hold-time' }, t);
+    expect(o.spec).toEqual({ kind: 'hold-time' });
+    expect(o).toMatchObject({ unit: 'ms', higherIsBetter: true, statistic: 'mean', deltaKind: 'relative', window: 360 });
+    expect(() => makeObjective({ kind: 'hold-time' }, resolveTarget({ kind: 'dungeon', id: 'dungeon_1', step: 1 }))).toThrow(/cannot score/);
+    // the sample: fight i on fightRng(seed, i), solo with me as the tank whatever the target's tank is
+    const got = o.sample(myFighter, { seed: 7, from: 0, to: 4 }).main[0];
+    const want = [0, 1, 2, 3].map((i) => celestialHoldTime(simulateCelestial({
+      difficulty: 'HARD', party: [myFighter], level: 85, tankIndex: 0,
+      tactics: defaultCelestialTactics('HARD'), stackPlayerIndex: 0, stackSigils: [true], rng: fightRng(7, i),
+    }), 360000));
+    expect(got).toEqual(want);
+    for (const ms of got) expect(ms).toBeGreaterThan(0);
+    // the outcome: the time of death; the whole limit when it outlasts it or kills the boss; less an opening summon
+    expect(celestialHoldTime({ won: false, timedOut: false, timeMs: 41230 }, 360000)).toBe(41230);
+    expect(celestialHoldTime({ won: false, timedOut: true, timeMs: 360000 }, 360000)).toBe(360000);
+    expect(celestialHoldTime({ won: true, timedOut: false, timeMs: 90000 }, 360000)).toBe(360000);
+    expect(celestialHoldTime({ won: false, timedOut: false, timeMs: 41500, summonWindowMs: 1500 }, 360000)).toBe(40000);
+    // a build that holds longer ranks better, and the estimate says how often it lasted the whole limit
+    const set = (xs) => ({ main: [xs], side: {}, n: xs.length });
+    const long = set(Array.from({ length: 200 }, (_, i) => (i % 4 === 0 ? 360000 : 60000 + (i % 20) * 100)));
+    const short = set(long.main[0].map((v) => Math.min(v, 50000)));
+    const c = o.contrast(long, short, { alpha: 0.05 });
+    expect(c.delta).toBeGreaterThan(0);
+    expect(c.lo).toBeGreaterThan(0);
+    expect(o.score(long)).toBeGreaterThan(o.score(short));
+    expect(o.estimate(long).aux.heldAll.est).toBe(0.25);
+    // a saved setup keeps the goal on Celestial only
+    expect(normaliseSetup({ target: hard(), objective: { kind: 'hold-time' } }, me, 'standard', roster).objective).toEqual({ kind: 'hold-time' });
+    expect(normaliseSetup({ target: { kind: 'dungeon', id: 'dungeon_1', step: 1 }, objective: { kind: 'hold-time' } }, me).objective.kind).not.toBe('hold-time');
+  });
+
   it('a saved Fastest clear setup keeps its tries, and drops a bad value', () => {
     expect(normaliseSetup({ target: hard(), objective: { kind: 'fastest-clear', tries: 5 } }, me, 'standard', roster).objective).toEqual({ kind: 'fastest-clear', tries: 5 });
     expect(normaliseSetup({ target: hard(), objective: { kind: 'fastest-clear', tries: 0 } }, me, 'standard', roster).objective).toEqual({ kind: 'fastest-clear' });
@@ -278,7 +317,9 @@ const optimiseRequest = (block, effort) => ({
 });
 const expectValidResult = (res) => {
   expect(res.status).toBe('done');
-  expect(res.target).toMatchObject({ kind: 'celestial', label: `Celestial Trial (HARD, L85, with ${warriorChar.name})`, fidelity: 'server-model' });
+  expect(res.target).toMatchObject({ kind: 'celestial', fidelity: 'server-model' });
+  // the run picked its hold count, and the title names it
+  expect(res.target.label.startsWith(`Celestial Trial (HARD, L85, with ${warriorChar.name}, hold `)).toBe(true);
   expect(res.request.partnerKey).toBe(resolveHard().partner.key);
   expect(res.objective.kind).toBe('win-chance');
   expect(res.baseline.value.est).toBeGreaterThanOrEqual(0);
@@ -300,6 +341,15 @@ describe('Celestial optimise run (real fixtures)', () => {
     expect(res.objective).toMatchObject({ kind: 'fastest-clear', unit: 'ms', higherIsBetter: false });
     expect(typeof res.headline.text).toBe('string');
   }, 60_000);
+
+  it('a bounded mount-only Hold the line run returns a valid result: a time held, at most the limit', async () => {
+    const res = await optimize({ ...optimiseRequest('mount', { level: 'quick', n0: 8, maxN: 16 }), objective: { kind: 'hold-time' } });
+    expect(res.status).toBe('done');
+    expect(res.objective).toMatchObject({ kind: 'hold-time', unit: 'ms', higherIsBetter: true });
+    expect(res.baseline.value.est).toBeGreaterThan(0);
+    expect(res.baseline.value.est).toBeLessThanOrEqual(360000);
+    expect(typeof res.headline.text).toBe('string');
+  }, 60_000);
 });
 
 // The sigils-only run takes about four minutes (every set clears HARD L85 with this tank, so the minimise
@@ -308,4 +358,80 @@ describe.skipIf(!process.env.CELESTIAL_E2E)('Celestial optimise run, sigils only
   it('a bounded sigils-only run on HARD level 85 with the Warrior tank returns a valid result', async () => {
     expectValidResult(await optimize(optimiseRequest('sigils', { level: 'quick', n0: 8, maxN: 16 })));
   }, 900_000);
+});
+
+// The hold count is not the user's to set: a run picks it once, with the starting build.
+// (This party is from October 2026: a level 85 Sentinel with a level 73 Warrior tank, weak for the level. What
+// a party of today's level does is in __fixtures__/real/currentParties.test.js.)
+describe('picking the hold count', () => {
+  const ctx = (objective = { kind: 'win-chance' }) => ({ character: me, partner: rosterPartner, fighter: myFighter, objective });
+  const safe = pickCelestialHold(hard({ level: 85 }), ctx());
+
+  it('tries every count the difficulty allows over the same fights and takes the one that clears most, then fastest', () => {
+    expect(safe.tried.map((x) => x.holdCount)).toEqual(Array.from({ length: celestialMaxHoldCount('HARD') }, (_, i) => i + 1));
+    const picked = safe.tried.find((x) => x.holdCount === safe.target.tactics.holdCount);
+    expect(safe.target).toEqual({ ...hard({ level: 85 }), tactics: { focus: 'HOLD', holdCount: picked.holdCount } });
+    expect(picked.wins).toBe(Math.max(...safe.tried.map((x) => x.wins)));
+    expect(picked.wins).toBe(HOLD_PICK_FIGHTS);
+    for (const x of safe.tried) if (x.wins === picked.wins) expect(x.meanMs, `hold ${x.holdCount}`).toBeGreaterThanOrEqual(picked.meanMs);
+    // the same request picks the same count
+    expect(pickCelestialHold(hard({ level: 85 }), ctx()).target).toEqual(safe.target);
+  });
+
+  it('is not the game\'s own estimate, which this party loses at', () => {
+    const tank = rosterPartner.fighter.stats;
+    const game = celestialAutoHoldCount(tank, 85, 'HARD');
+    expect(game).not.toBe(safe.target.tactics.holdCount);
+    expect(safe.tried.find((x) => x.holdCount === game).wins).toBeLessThan(HOLD_PICK_FIGHTS / 2);
+  });
+
+  it('Fastest clear ranks by speed among the counts that clear at least half the fights; Hold the line by the time held', () => {
+    const fast = pickCelestialHold(hard({ level: 85 }), ctx({ kind: 'fastest-clear' }));
+    const f = fast.tried.find((x) => x.holdCount === fast.target.tactics.holdCount);
+    expect(f.wins * 2).toBeGreaterThanOrEqual(HOLD_PICK_FIGHTS);
+    for (const x of fast.tried) if (x.wins * 2 >= HOLD_PICK_FIGHTS) expect(x.meanMs).toBeGreaterThanOrEqual(f.meanMs);
+    expect(f.meanMs).toBeLessThanOrEqual(safe.tried.find((x) => x.holdCount === safe.target.tactics.holdCount).meanMs);
+    const alone = pickCelestialHold(hard({ level: 85 }), ctx({ kind: 'hold-time' }));
+    const a = alone.tried.find((x) => x.holdCount === alone.target.tactics.holdCount);
+    expect(a.heldMs).toBe(Math.max(...alone.tried.map((x) => x.heldMs)));
+  });
+
+  it('leaves alone what has nothing to pick: another focus, a count already set, another fight, no build, a target that does not resolve', () => {
+    const same = (raw, c = ctx()) => {
+      const r = pickCelestialHold(raw, c);
+      expect(r.target).toBe(raw);
+      expect(r.tried).toBeNull();
+    };
+    same(hard({ tactics: { focus: 'BOSS' } }));
+    same(hard({ tactics: { focus: 'SPAWN' } }));
+    same(hard({ tactics: { focus: 'HOLD', holdCount: 3 } }));
+    same({ kind: 'dummy' });
+    same(hard(), { character: me, partner: rosterPartner, fighter: null });
+    same(hard({ tank: 'nobody' }));
+  });
+
+  it('a run picks it when it is prepared, and the target carries the number from there on', () => {
+    const prep = prepare({ character: me, partner: rosterPartner, presetId: me.activePresetId, target: hard({ level: 85 }), objective: { kind: 'win-chance' } });
+    expect(prep.target.spec.tactics).toEqual(safe.target.tactics);
+    expect(prep.target.label).toBe(`Celestial Trial (HARD, L85, with ${warriorChar.name}, hold ${safe.target.tactics.holdCount})`);
+    expect(prep.requestEcho.target.tactics).toEqual(safe.target.tactics);
+    // a saved result measured again keeps its count, whatever today's pick would be
+    const kept = prepare({ character: me, partner: rosterPartner, presetId: me.activePresetId, target: hard({ level: 85, tactics: { focus: 'HOLD', holdCount: 2 } }), objective: { kind: 'win-chance' } });
+    expect(kept.target.spec.tactics.holdCount).toBe(2);
+    // a new run of a setup restored from that result picks again
+    const setup = normaliseSetup({ presetId: me.activePresetId, target: prep.target.spec, objective: { kind: 'win-chance' } }, me, 'standard', roster);
+    expect(requestOf(setup, me, roster).target.tactics).toEqual({ focus: 'HOLD' });
+    expect(setup.target.tactics.holdCount).toBe(safe.target.tactics.holdCount);
+  });
+
+  it('Drop Check picks once per Celestial goal, from the build before the drop', () => {
+    const goals = [
+      { id: 'a', target: hard({ level: 85 }), objective: { kind: 'win-chance' }, partner: rosterPartner },
+      { id: 'b', target: { kind: 'dummy' }, objective: { kind: 'dps' } },
+    ];
+    const out = withPickedHolds(goals, { character: me, fighter: myFighter });
+    expect(out[0].target.tactics).toEqual(safe.target.tactics);
+    expect(out[1]).toBe(goals[1]);
+    expect(withPickedHolds(goals, { character: me, fighter: null })).toBe(goals);
+  });
 });

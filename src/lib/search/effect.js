@@ -7,9 +7,11 @@
 //   mergeByEngine(space, arms)   one arm per engineKey, the one with the fewest changes kept
 //   writesOf(space, B, X)        the changes grouped as Apply review shows them (A.11)
 import { metricKey } from '../engine/metrics.js';
-import { BASE_SLOTS, slotDisplayName } from '../game/gear.js';
-import { stoneLine, stoneText } from '../build/statText.js';
+import { socketSlots, slotDisplayName } from '../game/gear.js';
+import { statLabel as gearStatLabel, stoneBlock, stoneLine, stoneText } from '../build/statText.js';
 import { stonePool, stoneSlots } from './stoneAssignments.js';
+import { canonicalForgePieces, forgeStatGroups, swapForgeUnits } from './forgePieces.js';
+import { gemName, sealName } from '../game/forge.js';
 import { preparePveFighter } from '../engine/pve/fight.js';
 import { fighterDuelArgs } from '../engine/pvp/resolver.js';
 import { fortressPlayerDuelArgs } from '../engine/pve/fortressBoss.js';
@@ -98,6 +100,23 @@ function movedTalents(from, to) {
 }
 const boardLabel = (character, id) => (character.transcendence?.presets ?? []).find((p) => p.id === id)?.name ?? NONE;
 
+const setLabel = (setKey) => (setKey === 'oblivion' ? 'Oblivion' : `Set ${setKey.slice(3)}`);
+const usesSet = (setKey) => (p) => setKey === 'oblivion' || `set${p.equipmentSet === 2 ? 2 : 1}` === setKey;
+const titleCase = (s) => s.charAt(0) + s.slice(1).toLowerCase();
+const BOUND = { item: 'temporary', slot: 'permanent' };
+/** Forge pieces as lines, a slot's together: "Weapon: Rare Ruby (Attack %), Rare kit (temporary)". */
+function forgeLines(units) {
+  const rows = new Map();
+  for (const { slot, place, kind, piece } of units) {
+    const what = kind === 'gem' ? `${gemName(piece.stats[0])} (${piece.stats.map(gearStatLabel).join(', ')})` : kind === 'seal' ? sealName(piece.stat) : 'kit';
+    const k = `${slot}|${place}`;
+    if (!rows.has(k)) rows.set(k, { slot, place, list: [] });
+    rows.get(k).list.push(`${titleCase(piece.rarity)} ${what}`);
+  }
+  return [...rows.values()].map((r) => `${slotDisplayName(r.slot)}: ${r.list.join(', ')} (${BOUND[r.place]})`);
+}
+const forgeSlotsOf = (c, setKey) => (c.forgePieces?.setKey === setKey ? c.forgePieces.slots : {});
+
 // --- changes ------------------------------------------------------------------------------------
 const setEq = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
 const allocFor = (character, c, set) => (c.talentSet === set && c.talentAllocation ? c.talentAllocation : character.talentSets?.[set]?.allocation ?? {});
@@ -160,7 +179,7 @@ export function changesOf(space, B0, X0, { bundles = true } = {}) {
   for (const setKey of stoneSets) {
     const from = stoneSlots(character, B, setKey);
     const to = stoneSlots(character, X, setKey);
-    const changed = BASE_SLOTS.filter((slot) => (from[slot] ?? null) !== (to[slot] ?? null));
+    const changed = socketSlots(setKey).filter((slot) => (from[slot] ?? null) !== (to[slot] ?? null));
     if (!changed.length) continue;
     const stones = new Map(stonePool(character, setKey).map((s) => [s.id, s]));
     const label = (slots) => changed.map((slot) => {
@@ -171,7 +190,19 @@ export function changesOf(space, B0, X0, { bundles = true } = {}) {
       label(from), label(to), 'character', { setKey },
       otherPresets(space, (p) => setKey === 'oblivion' || `set${p.equipmentSet === 2 ? 2 : 1}` === setKey,
         `also uses ${setKey} stone sockets`),
-      { toLines: changed.map((slot) => `${slotDisplayName(slot)}: ${stoneLine(stones.get(to[slot]))}`) });
+      {
+        toLines: changed.map((slot) => `${slotDisplayName(slot)}: ${stoneLine(stones.get(to[slot]))}`),
+        toStones: changed.map((slot) => ({ slot: slotDisplayName(slot), ...stoneBlock(stones.get(to[slot])) })),
+      });
+  }
+  for (const setKey of [...new Set([B.forgePieces?.setKey, X.forgePieces?.setKey].filter(Boolean))]) {
+    for (const [stat, { removed, added }] of forgeStatGroups(character.equipment[setKey], forgeSlotsOf(B, setKey), forgeSlotsOf(X, setKey))) {
+      const from = forgeLines(removed), to = forgeLines(added);
+      const kitsOnly = [...removed, ...added].every((u) => /^p\d$/.test(u.kind));
+      push(`forge:${setKey}:${stat}`, 'forge', `${gearStatLabel(stat)} ${kitsOnly ? 'kits' : 'gems, seals and kits'} (${setLabel(setKey)})`,
+        from.join('; ') || 'Nothing new', to.join('; ') || 'Nothing new', 'character', { setKey }, otherPresets(space, usesSet(setKey), `also uses the ${setLabel(setKey)} gear`),
+        { ...(to.length ? { toLines: to } : {}), ...(added.length ? { costNote: `${added.length} ${added.length === 1 ? 'piece' : 'pieces'} to craft or buy; the price is not known here.` } : {}) });
+    }
   }
   if (space.realm !== 'oblivion' && X.equipmentSet !== B.equipmentSet) {
     push('equipmentSet', 'equipmentSet', 'Gear set', `Set ${B.equipmentSet}`, `Set ${X.equipmentSet}`, 'preset', presetOwner);
@@ -239,7 +270,7 @@ export function changesOf(space, B0, X0, { bundles = true } = {}) {
 }
 
 /** `target` with the part named by change id `id` taken from `source` (both candidates of `space`). */
-function withPart(space, target0, source0, id) {
+function withPart(space, target0, source0, id, X) {
   const { character } = space;
   const t = space.canonical(target0);
   const s = space.canonical(source0);
@@ -278,6 +309,17 @@ function withPart(space, target0, source0, id) {
       ? Number(setKey.slice(3)) : t.equipmentSet;
     return { ...t, equipmentSet, stoneAssignment: assignment };
   }
+  if (id.startsWith('forge:')) {
+    // the group is named by the pieces of X, whichever of the two X is
+    const [, setKey, stat] = id.split(':');
+    const equip = character.equipment[setKey];
+    const there = forgeSlotsOf(s, setKey), here = forgeSlotsOf(t, setKey), final = forgeSlotsOf(space.canonical(X), setKey);
+    const reverting = space.key(X) === space.key(target0);
+    const g = forgeStatGroups(equip, reverting ? there : here, final).get(stat) ?? { removed: [], added: [] };
+    const slots = reverting ? swapForgeUnits(equip, here, g.added, g.removed) : swapForgeUnits(equip, here, g.removed, g.added);
+    const wears = !reverting && s.forgePieces?.setKey === setKey && setKey !== 'oblivion';
+    return { ...t, ...(wears ? { equipmentSet: Number(setKey.slice(3)) } : {}), forgePieces: canonicalForgePieces(character, { setKey, slots }) };
+  }
   const field = { equipmentSet: 'equipmentSet', pet: 'petId', relics: 'relicIds', sigils: 'sigilSpecies', utility: 'utilitySigilSpecies', ancient: 'ancientSigilSpecies', transcendence: 'transcendencePresetId' }[id];
   if (field) return { ...t, [field]: s[field] };
   if (id === 'spec') return { ...t, talentSet: s.talentSet, talentAllocation: s.talentAllocation };
@@ -309,9 +351,9 @@ function withPart(space, target0, source0, id) {
 }
 
 /** X with change `c` undone (taken back from B). Not legalised. */
-export const revert = (space, B, X, c) => space.canonical(withPart(space, X, B, c.id ?? c));
+export const revert = (space, B, X, c) => space.canonical(withPart(space, X, B, c.id ?? c, X));
 /** B with change `c` of X applied. Not legalised. */
-export const addChange = (space, B, X, c) => space.canonical(withPart(space, B, X, c.id ?? c));
+export const addChange = (space, B, X, c) => space.canonical(withPart(space, B, X, c.id ?? c, X));
 
 /**
  * Revert every change of X (relative to B) that leaves the engine inputs unchanged, one at a time,
@@ -396,11 +438,11 @@ export function writesOf(space, B, X, changes = changesOf(space, B, X, { bundles
   const groups = new Map();
   for (const c of changes) {
     const separate = c.id === 'awakening' || /^(talents|stones|relicLevel|board):/.test(c.id);
-    const k = c.scope === 'preset' ? 'preset' : c.scope === 'mount' ? `mount:${c.owner.mountId}` : separate ? c.id : 'conditions';
+    const k = c.scope === 'preset' ? 'preset' : c.scope === 'mount' ? `mount:${c.owner.mountId}` : separate ? c.id : c.dimension === 'forge' ? `forge:${c.owner.setKey}` : 'conditions';
     if (!groups.has(k)) {
       const title = c.scope === 'preset' ? `Preset ${space.preset.name}`
         : c.scope === 'mount' ? `${mountLabel(space.character, c.owner.mountId)} sockets`
-          : separate ? c.label : 'Sigil conditions';
+          : separate ? c.label : c.dimension === 'forge' ? `${setLabel(c.owner.setKey)} gems, seals and kits` : 'Sigil conditions';
       const owner = c.scope === 'preset' ? { presetId: space.presetId } : k === 'conditions' ? { species: [] } : { ...c.owner };
       groups.set(k, { scope: c.scope, title, owner, changeIds: [], sideEffects: [] });
     }

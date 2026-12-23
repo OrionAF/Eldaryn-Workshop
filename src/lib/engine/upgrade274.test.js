@@ -139,7 +139,7 @@ describe('2.7.4 saved builds and stats', () => {
     const f = buildFighter(c);
     expect(preparePveFighter(f).inputs.player.stanceShieldBashChance).toBe(4);
     expect(fortressPlayerDuelArgs(f).stats.stanceShieldBashStunMs).toBe(750);
-    expect(FORTRESS_FIGHT_RULES.bossSpellResist).toBe(20);
+    expect(FORTRESS_FIGHT_RULES.bossSpellResist).toBe(40); // 2.10.2 client table (clan-fortress.md §1.1)
   });
   it('sheets carry runtime fields without reapplying stance stats; changed stance makes a confirmed sheet stale', () => {
     const c = character(); const id = c.presets[0].id;

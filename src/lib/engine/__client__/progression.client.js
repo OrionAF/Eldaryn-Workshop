@@ -31,7 +31,7 @@ export const STONE_ZERO = {
   attackPercent: 0, damageReduction: 0, blockChance: 0, missChance: 0, blindChance: 0, paralyzeChance: 0,
   penetration: 0, pvpAttack: 0, pvpDefense: 0, spellDamage: 0, spellResist: 0, spellCritChance: 0, spellVamp: 0,
   disruptionChance: 0, fearChance: 0, minionAttack: 0, minionHealth: 0, minionCritChance: 0, minionLifesteal: 0,
-  soulLink: 0, minionAttackSpeed: 0, oblivionPower: 0, flatAttack: 0, flatHp: 0,
+  soulLink: 0, minionAttackSpeed: 0, minionPenetration: 0, oblivionPower: 0, flatAttack: 0, flatHp: 0,
 };
 
 // transcribed from L1205311-1205324 (OBLIVION_POWER value config, closure slot1)
@@ -105,7 +105,7 @@ const STONE_STAT_KEY = {
   SPELL_CRIT_CHANCE: 'spellCritChance', SPELL_VAMP: 'spellVamp', DISRUPTION_CHANCE: 'disruptionChance',
   FEAR_CHANCE: 'fearChance', MINION_ATTACK: 'minionAttack', MINION_HEALTH: 'minionHealth',
   MINION_CRIT_CHANCE: 'minionCritChance', MINION_LIFESTEAL: 'minionLifesteal', SOUL_LINK: 'soulLink',
-  MINION_ATTACK_SPEED: 'minionAttackSpeed', OBLIVION_POWER: 'oblivionPower',
+  MINION_ATTACK_SPEED: 'minionAttackSpeed', MINION_PENETRATION: 'minionPenetration', OBLIVION_POWER: 'oblivionPower',
 };
 export const STONE_STAT_TYPES = Object.keys(STONE_STAT_KEY);
 

@@ -2,7 +2,7 @@
   /**
    * VerifyFightLog.svelte - the Verify tab (ia.md §3.4, §5.19): an exported server fight response
    * checked against the engine's rules for that fight (features/verifyLog.js: arena, dungeon, Village
-   * Raid, World Boss, Fortress Boss). The server's dice are not ours, so only what does not depend on
+   * Raid, World Boss, Fortress Boss, Celestial Trial, solo Hell Crusade). The server's dice are not ours, so only what does not depend on
    * them is compared exactly. Each rule reports pass, fail or skipped; a skipped rule compared nothing,
    * and the report says so rather than counting it as a pass.
    *
@@ -10,10 +10,10 @@
    * fought it: those are picked here, and a rule that needs one that is not set reports skipped.
    */
   import {
-    FIGHT_KINDS, DUNGEON_OPTIONS, RAID_OPTIONS, STEP_OPTIONS, AFFINITY_OPTIONS, FORTRESS_OPTIONS,
-    detectFightKind, verifyFightLog, describeFight, fightKindLabel, fortressGroupOf, isPveKind,
+    FIGHT_KINDS, DUNGEON_OPTIONS, RAID_OPTIONS, STEP_OPTIONS, FLOOR_OPTIONS, AFFINITY_OPTIONS, FORTRESS_OPTIONS, oblivionRunOf,
+    detectFightKind, verifyFightLog, describeFight, fightKindLabel, fortressGroupOf, isPveKind, celestialSeatOf, celestialPartnersOf, crusadeRunOf, arenaOpponentOf, bestArenaCheck, bestRealmCheck,
   } from '../../lib/features/verifyLog.js';
-  import { buildFighter } from '../../lib/build/fighter.js';
+  import { opponentFighter, missingStats } from '../../lib/features/duel.js';
   import Panel from '../ui/Panel.svelte';
   import ImportPointer from '../import/ImportPointer.svelte';
   import Checkbox from '../ui/Checkbox.svelte';
@@ -21,8 +21,15 @@
   import Button from '../ui/Button.svelte';
   import Banner from '../ui/Banner.svelte';
 
-  /** @type {{fighters?: {attacker: Object, defender: Object, label: string}|null, handoff?: {text: string, n: number}|null, pickOne?: boolean, character?: Object|null}} */
-  let { fighters = null, handoff = null, pickOne = false, character = null } = $props();
+  /**
+   * `duel`: what the Duel tab has picked (`{presetId, opponent}`, the opponent null when it is "All opponents").
+   * An Arena log is checked against the opponent it was fought with when that one is saved, else the tab's,
+   * and against whichever of the character's presets fits it: the game fights with the preset active there.
+   * No log names the realm it was fought in, so with Oblivion unlocked the gear of both is tried and the one that
+   * fits is named (features/verifyLog.js realmsOfLog).
+   * @type {{fighters?: {attacker: Object, defender: Object, label: string}|null, handoff?: {text: string, n: number}|null, pickOne?: boolean, character?: Object|null, duel?: {presetId: string, opponent: Object|null}|null}}
+   */
+  let { fighters = null, handoff = null, pickOne = false, character = null, duel = null } = $props();
 
   const NOT_SET = { value: '', label: 'Not set' };
   const withNotSet = (options) => [NOT_SET, ...options];
@@ -33,9 +40,11 @@
   let detected = $state(null); // the fight the loaded log says it is; null when it does not say
   let useFighters = $state(false);
   let presetPick = $state(null);
-  let target = $state({ dungeon: '', raid: '', step: '', affinity: '', group: '' });
+  let target = $state({ dungeon: '', raid: '', step: '', floor: '', affinity: '', group: '' });
   let report = $state(null);
   let checkedAs = $state(''); // what the shown report was held against
+  let partnerNames = $state([]); // Celestial: the partners whose saved build was checked
+  let arenaInfo = $state(null); // Arena: which preset and opponent the check picked, and why
   let error = $state('');
 
   const STATUS = { pass: ['✓', 'Pass'], fail: ['✕', 'Fail'], skipped: ['–', 'Skipped'] };
@@ -43,6 +52,8 @@
   const loaded = $derived(!!text.trim());
   const pve = $derived(isPveKind(kind));
   const presets = $derived(character?.presets ?? []);
+  /** " in Oblivion gear", only for a character that has two realms to tell apart. */
+  const inGear = (realm) => (character?.oblivion?.unlocked ? ` in ${realm === 'oblivion' ? 'Oblivion' : 'base'} gear` : '');
   const preset = $derived(presets.find((p) => p.id === presetPick) ?? presets.find((p) => p.id === character?.activePresetId) ?? presets[0] ?? null);
   const presetOptions = $derived(presets.map((p) => ({ value: p.id, label: p.name })));
   const kindHint = $derived(
@@ -53,9 +64,12 @@
   const fightersLabel = $derived(
     pve
       ? preset ? 'Check against one of my presets' : 'Check against one of my presets (no character is selected)'
-      : fighters ? `Check against these fighters: ${fighters.label}` : pickOne ? 'Check against the duel fighters (pick one opponent first)' : 'Check against the duel fighters (set up a duel first)',
+      : arenaAuto ? (pickOne ? 'Check against my presets and the opponent fought (a saved one, or pick one opponent first)' : 'Check against my presets and the opponent fought')
+        : fighters ? `Check against these fighters: ${fighters.label}` : pickOne ? 'Check against the duel fighters (pick one opponent first)' : 'Check against the duel fighters (set up a duel first)',
   );
-  const canUseFighters = $derived(pve ? !!preset : !!fighters);
+  // an Arena log picks its own sides when the character has a preset and an opponent to try
+  const arenaAuto = $derived(!!character && presets.length > 0 && (character.opponents ?? []).length > 0);
+  const canUseFighters = $derived(pve ? !!preset : arenaAuto || !!fighters);
 
   /** @param {boolean} fresh  a newly loaded log: read the fight (and the fortress) from it first */
   function check(source = text, fresh = false) {
@@ -73,13 +87,53 @@
       kind = detected ?? 'arena';
       const group = fortressGroupOf(parsed);
       if (group) target.group = group;
+      // a Celestial log is about the user's own rows: check it against their preset straight away
+      // (a solo Crusade too: the whole run is replayed with the preset)
+      if ((kind === 'celestial' || kind === 'crusade') && presets.length) useFighters = true;
+      // an Oblivion floor names itself by its mob's Max Health; it is the user's own fight too
+      if (kind === 'oblivion') {
+        const floor = oblivionRunOf(parsed).floor;
+        if (floor) target.floor = floor;
+        if (presets.length) useFighters = true;
+      }
     }
+    arenaInfo = null;
     try {
-      const picked = { dungeon: target.dungeon, raid: target.raid, step: Number(target.step) || 0, affinity: target.affinity, group: target.group };
+      if (kind === 'arena' && arenaAuto) {
+        const fought = arenaOpponentOf(parsed, character.opponents);
+        const opp = fought ?? duel?.opponent ?? null;
+        if (fresh && opp) useFighters = true;
+        const best = useFighters && opp ? bestArenaCheck(parsed, { character, opponent: opp, prefer: duel?.presetId ?? null }) : null;
+        if (best) {
+          const nameOf = (id) => presets.find((p) => p.id === id)?.name ?? 'a preset';
+          arenaInfo = {
+            preset: `${nameOf(best.presetId)}${inGear(best.realm)}`, opponent: opp.name || 'Opponent', known: !!fought, named: typeof parsed.opponentId === 'string',
+            tab: duel?.presetId && duel.presetId !== best.presetId ? nameOf(duel.presetId) : '',
+            others: best.tried.filter((x) => x.presetId !== best.presetId || x.realm !== best.realm).map((x) => `${nameOf(x.presetId)}${inGear(x.realm)}: ${x.differences} difference${x.differences === 1 ? '' : 's'}`),
+          };
+          report = best.report;
+          checkedAs = `${describeFight(kind, {})}, against ${arenaInfo.preset} vs ${arenaInfo.opponent}`;
+          return;
+        }
+      }
+      const seat = kind === 'celestial' ? celestialSeatOf(parsed, character?.name) : null;
+      const run = kind === 'crusade' ? crusadeRunOf(parsed) : null;
+      const picked = {
+        dungeon: target.dungeon, raid: target.raid, step: Number(target.step) || 0, floor: Number(target.floor) || 0, affinity: target.affinity, group: target.group,
+        ...(seat ? { member: seat.name ?? undefined, difficulty: seat.difficulty ?? undefined } : {}),
+        ...(run ? { difficulty: run.difficulty ?? undefined, mythicPlus: run.mythicPlus } : {}),
+      };
       const against = useFighters && canUseFighters;
-      const sides = !against ? {} : pve ? { attacker: buildFighter(character, preset.id) } : { attacker: fighters.attacker, defender: fighters.defender };
-      report = verifyFightLog(parsed, { kind, target: picked, ...sides });
-      checkedAs = `${describeFight(kind, picked)}${against ? `, against ${pve ? preset.name : fighters.label}` : ''}`;
+      // Celestial: a partner saved as an opponent (imported from that player's Rankings profile) is checked too
+      const partners = kind !== 'celestial' ? [] : celestialPartnersOf(parsed, character?.name).map((p) => {
+        const o = p.playerId ? (character?.opponents ?? []).find((x) => x.imported?.playerId === p.playerId) : null;
+        const fighter = o ? opponentFighter(o) : null;
+        return fighter && missingStats(fighter).length === 0 ? { index: p.index, name: p.name ?? o.name, fighter } : null;
+      }).filter(Boolean);
+      partnerNames = partners.map((p) => p.name);
+      const best = against && pve ? bestRealmCheck(parsed, { character, presetId: preset.id, kind, target: picked, partners }) : null;
+      report = best?.report ?? verifyFightLog(parsed, { kind, target: picked, partners, ...(against ? { attacker: fighters.attacker, defender: fighters.defender } : {}) });
+      checkedAs = `${describeFight(kind, picked)}${against ? `, against ${best ? `${preset.name}${inGear(best.realm)}` : fighters.label}` : ''}`;
     } catch (e) {
       error = `Could not check this log: ${e.message}`;
     }
@@ -114,6 +168,8 @@
           <Select label="Village Raid" options={withNotSet(RAID_OPTIONS)} bind:value={target.raid} onchange={recheck} />
           <Select label="Step" options={withNotSet(STEP_OPTIONS)} bind:value={target.step} onchange={recheck} />
         </div>
+      {:else if kind === 'oblivion'}
+        <Select label="Floor" options={withNotSet(FLOOR_OPTIONS)} bind:value={target.floor} onchange={recheck} />
       {:else if kind === 'worldBoss'}
         <Select label="Affinity" options={withNotSet(AFFINITY_OPTIONS)} bind:value={target.affinity} onchange={recheck} />
       {:else if kind === 'fortressBoss'}
@@ -150,6 +206,34 @@
         <Banner variant="estimate">
           The game server runs the World Boss fight and not all of its rules are known. Where a rule's note says it used the app's model, a
           failure means the app's estimate differs from this log.
+        </Banner>
+      {/if}
+      {#if kind === 'celestial'}
+        <Banner variant="estimate">
+          The game server runs the Celestial Trial, and each member is checked from their own seat: boss HP, add HP and the other member's
+          fate are taken from the log. {partnerNames.length ? `${partnerNames.join(' and ')} is checked from the saved opponent of that name.` : 'Your partner is not checked: the app has no saved opponent imported from that player.'}
+        </Banner>
+      {/if}
+      {#if arenaInfo}
+        <Banner variant={arenaInfo.known ? 'info' : 'estimate'}>
+          <span data-testid="arena-sides">
+            {#if arenaInfo.known}
+              This fight was against {arenaInfo.opponent}, one of your saved opponents.
+            {:else if arenaInfo.named}
+              The opponent of this fight is not among your saved opponents, so it is checked against {arenaInfo.opponent}, the Duel tab's
+              pick. Unless that is who you fought, differences are expected: open the opponent in Rankings to save their build.
+            {:else}
+              The log does not say who was fought, so it is checked against {arenaInfo.opponent}, the Duel tab's pick. Unless that is who
+              you fought, differences are expected.
+            {/if}
+            The game fights with the preset active there; of yours, {arenaInfo.preset} fits this log best{arenaInfo.others.length ? ` (${arenaInfo.others.join('; ')})` : ''}.{arenaInfo.tab ? ` The Duel tab has ${arenaInfo.tab} picked.` : ''}
+          </span>
+        </Banner>
+      {/if}
+      {#if kind === 'crusade'}
+        <Banner variant="estimate">
+          The game server runs the Crusade. The app replays the whole run with your preset, taking each crit, block, blind and stun from
+          the log, and compares every row. Use the preset as it was in that run: a mount, gear or talent changed since shows up as differences.
         </Banner>
       {/if}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (a scrollable region must be keyboard reachable) -->

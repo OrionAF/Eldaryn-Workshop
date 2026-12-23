@@ -11,6 +11,7 @@ import { rosterStore } from './rosterStore.svelte.js';
 import { planImport } from './importPlan.js';
 import { ImportError } from './storage.js';
 import { notify } from './notify.svelte.js';
+import { noteOpponentViewed } from './ui/lastOpponent.js';
 import { go } from './router.svelte.js';
 import { AFTER_IMPORT_PAGE_ID } from './routes.js';
 import { getDuelSetup, setDuelSetup } from './duelSetup.svelte.js';
@@ -206,6 +207,7 @@ export function confirmImport() {
       notify(`${res.updated ? 'Updated' : 'Saved'} opponent ${plan.opponent.name} from Rankings${replaced}`, { kind: 'success' });
       const cid = rosterStore.current?.id;
       if (cid) setDuelSetup(cid, { ...getDuelSetup(cid), opponentPick: res.id });
+      noteOpponentViewed(cid, res.id); // the Duel page opens on them
       closeImport();
       go('tools/duel');
       return true;

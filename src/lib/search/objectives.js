@@ -7,7 +7,7 @@
 //   {kind: 'chapter', chapter: 1..22, level: 1..10}   chapters above 11 are the hard ones (enemies.js)
 //   {kind: 'dungeon', id: 'dungeon_N'|'dungeon_N_hard', step: 1..8}   classic dungeon step, 3 mobs
 //   {kind: 'raid', id: 'raid_1', step: 1..8}          village raid step, 5 mobs
-//   {kind: 'oblivion', floor: n, applyOutputCut?: false}   forces the Oblivion realm; power comes from the fighter
+//   {kind: 'oblivion', floor: n}   forces the Oblivion realm; power comes from the fighter
 //   {kind: 'worldBoss', affinity?: 'NONE'|'FORTIFIED'|'ENRAGED'}
 //   {kind: 'fortressBoss', group: 'TOP'|'BOTTOM'|'CORE', stars?: 1..5 (TOP, BOTTOM), aliveDefenders?: 0+, server?: whole number|null (default the character's), shieldPercent?: 0..60, kills?: 0+}
 //                                                     the clan-war Fortress boss, 60 s, dps only; the rest sets the credit multipliers
@@ -21,6 +21,7 @@
 // {kind: 'win-rate', target?: 0.01..1} (the fewest changes that clear it at least that often; default 0.95) or
 // {kind: 'push', target?: 0.1..1} (the deepest rung of the target's ladder cleared at that rate; search/push.js runs it) or
 // {kind: 'fastest-clear', tries?: 2..100} (Celestial only: the clear time beaten about once in `tries` fights).
+// {kind: 'hold-time'} (Celestial only: the mean time my build holds the boss and the adds alone, the partner left out).
 // {kind: 'stones'} (Crusade only: the expected enchant stones per run).
 import { fightRng } from '../engine/rng.js';
 import {
@@ -40,14 +41,14 @@ import {
 import { formatFlat } from '../format.js';
 import { setOf, fightTrace } from './sampler.js';
 import { resolvePvpTarget, makePvpObjective, PVP_TARGET_KIND, PVP_OBJECTIVE_KIND } from './pvpObjective.js';
-import { ARENA_REWARD_KIND, makeArenaRewardObjective } from './arenaRewardObjective.js';
 import {
   resolveCelestialTarget, celestialRunner, celestialFightScore, celestialClearTime, CELESTIAL_TARGET_KIND,
+  celestialHoldRunner, celestialHoldTime,
 } from './celestialObjective.js';
 import { resolveCrusadeTarget, crusadeRunner, crusadeFightScore, crusadeStoneScore, CRUSADE_TARGET_KIND } from './crusadeObjective.js';
 
 // The PVE kinds. The PVP pair is kept apart: it is only valid together and needs the character's opponents.
-export const OBJECTIVE_KINDS = ['dps', 'survival', 'win-chance', 'win-rate', 'push', 'fastest-clear', 'stones'];
+export const OBJECTIVE_KINDS = ['dps', 'survival', 'win-chance', 'win-rate', 'push', 'fastest-clear', 'stones', 'hold-time'];
 
 /** The two win-rate goals (simulation.md §Win rate): 'win-chance' maximises the clear rate, 'win-rate' reaches a target. */
 export const isWinRateKind = (kind) => kind === 'win-chance' || kind === 'win-rate';
@@ -63,8 +64,8 @@ const COMPAT = {
   worldBoss: ['dps'],
   fortressBoss: ['dps'],
   custom: ['dps', 'win-chance', 'win-rate', 'survival'],
-  [PVP_TARGET_KIND]: [PVP_OBJECTIVE_KIND, ARENA_REWARD_KIND],
-  [CELESTIAL_TARGET_KIND]: ['win-chance', 'win-rate', 'push', 'fastest-clear'],
+  [PVP_TARGET_KIND]: [PVP_OBJECTIVE_KIND],
+  [CELESTIAL_TARGET_KIND]: ['win-chance', 'win-rate', 'push', 'fastest-clear', 'hold-time'],
   [CRUSADE_TARGET_KIND]: ['win-chance', 'win-rate', 'stones'],
 };
 
@@ -118,11 +119,9 @@ const dungeonLabel = (id) => {
  * The target's labelled assumptions in the result's shape: the PVE mode's (engine/pve/fight.js PVE_MODES), or
  * the Fortress fight's (engine/pve/fortressBoss.js), which runs on the duel engine.
  */
-function assumptionsOf(mode, { applyOutputCut } = {}) {
+function assumptionsOf(mode) {
   const list = mode === 'fortressBoss' ? FORTRESS_ASSUMPTIONS : PVE_MODES[mode].assumptions;
-  return list.map((a) => ({
-    id: a.key, label: a.text, ...(a.key === 'oblivion-output-cut' ? { value: applyOutputCut ? 'on' : 'off' } : {}),
-  }));
+  return list.map((a) => ({ id: a.key, label: a.text }));
 }
 const SERVER_RUN = new Set(['server-fight', 'world-boss-model', 'fortress-boss-model']);
 const nonNegInt = (v) => Number.isInteger(v) && v >= 0;
@@ -142,7 +141,6 @@ export function resolveTarget(raw = { kind: 'dummy' }, { character, partner } = 
   if (kind === CRUSADE_TARGET_KIND) return resolveCrusadeTarget(raw);
   if (!TARGET_KINDS.includes(kind)) throw new Error(`unknown target kind '${kind}'`);
   const t = { kind, spec: null, label: '', realm: null, enemy: null, maxMs: undefined, seconds: 0, opts: {} };
-  let cut = false;
   let leadIn = null;
   if (kind === 'dummy') {
     t.seconds = isNum(raw.seconds) && raw.seconds > 0 ? raw.seconds : 60;
@@ -175,11 +173,10 @@ export function resolveTarget(raw = { kind: 'dummy' }, { character, partner } = 
   } else if (kind === 'oblivion') {
     const mob = posInt(raw.floor) ? oblivionFloorMob(raw.floor) : null;
     if (!mob) throw new Error(`Oblivion floor ${raw.floor} does not exist`);
-    cut = raw.applyOutputCut === true; // decision Q2: the instability output cut is off unless asked for
-    t.spec = { kind, floor: raw.floor, ...(cut ? { applyOutputCut: true } : {}) };
+    t.spec = { kind, floor: raw.floor }; // a saved target's old applyOutputCut is dropped: the cut always applies
     t.enemy = mob;
     t.realm = 'oblivion';
-    t.label = `Oblivion floor ${raw.floor}${cut ? ', output cut on' : ''}`;
+    t.label = `Oblivion floor ${raw.floor}`;
   } else if (kind === 'worldBoss') {
     const affinity = raw.affinity ?? 'NONE';
     if (!WORLD_BOSS_AFFINITIES[affinity]) throw new Error(`unknown World Boss affinity '${affinity}'`);
@@ -231,8 +228,8 @@ export function resolveTarget(raw = { kind: 'dummy' }, { character, partner } = 
     t.label = `Custom mob (${formatFlat(m.hp)} HP)`;
   }
   t.mode = kind === 'chapter' ? 'campaign' : kind;
-  t.opts = { mode: t.mode, ...(cut ? { applyOutputCut: true } : {}), ...(leadIn ? { leadIn } : {}) };
-  t.assumptions = assumptionsOf(t.mode, { applyOutputCut: cut });
+  t.opts = { mode: t.mode, ...(leadIn ? { leadIn } : {}) };
+  t.assumptions = assumptionsOf(t.mode);
   t.fidelity = t.assumptions.some((a) => SERVER_RUN.has(a.id)) ? 'server-model' : 'client';
   t.key = stableStringify(t.spec);
   return t;
@@ -344,8 +341,7 @@ function fortressSampler(target, seconds) {
  * The Celestial sampler (simulation.md §Celestial Trial): fight i is the party fight with rng
  * fightRng(seed, i), the partner fixed; the outcome is celestialFightScore (the party clear in time).
  */
-function celestialSampler(target, outcome = celestialFightScore) {
-  const runner = celestialRunner(target);
+function celestialSampler(target, outcome = celestialFightScore, runner = celestialRunner(target)) {
   return (fighter, { seed, from = 0, to, signal, trace }) => {
     const { fight } = runner(fighter);
     const out = [];
@@ -592,15 +588,14 @@ const SCORE_SCALE = 1e6;
  */
 export function makeObjective(raw = { kind: 'dps' }, target = resolveTarget({ kind: 'dummy' })) {
   const kind = raw?.kind;
-  if (kind !== PVP_OBJECTIVE_KIND && kind !== ARENA_REWARD_KIND && !OBJECTIVE_KINDS.includes(kind)) throw new Error(`unknown objective kind '${kind}'`);
+  if (kind !== PVP_OBJECTIVE_KIND && !OBJECTIVE_KINDS.includes(kind)) throw new Error(`unknown objective kind '${kind}'`);
   if (!COMPAT[target.kind].includes(kind)) throw new Error(`objective '${kind}' cannot score a '${target.kind}' target`);
   if (kind === PVP_OBJECTIVE_KIND) return withLegacy(makePvpObjective(raw, target, { closedFormDps, ehpProxy }));
-  if (kind === ARENA_REWARD_KIND) return withLegacy(makeArenaRewardObjective(raw, target, makePvpObjective({ kind: PVP_OBJECTIVE_KIND }, target, { closedFormDps, ehpProxy })));
   if (kind === 'survival' && !enemyDealsDamage(target.enemy)) {
     throw new Error(`objective 'survival' cannot score '${target.label}': it deals no damage`);
   }
   const enemyView = asArray(target.enemy)[0];
-  const screen = kind === 'survival' ? (stats) => ehpProxy(stats) : (stats) => closedFormDps(stats, enemyView);
+  const screen = kind === 'survival' || kind === 'hold-time' ? (stats) => ehpProxy(stats) : (stats) => closedFormDps(stats, enemyView);
   const common = { kind, lanes: 1, screen, tier0: screen };
 
   if (kind === 'dps') {
@@ -653,6 +648,30 @@ export function makeObjective(raw = { kind: 'dps' }, target = resolveTarget({ ki
       estimate(s, { alpha = 0.05 } = {}) {
         const m = meanInterval(s.main[0], { alpha });
         return { value: { est: m.est, lo: m.lo, hi: m.hi, n: s.n, level: level(alpha), alphaAdj: alpha, method: 't' }, aux: {} };
+      },
+      contrast(x, y, { alpha = 0.05 } = {}) {
+        return { ...pairedT(x.main[0], y.main[0], { alpha }), method: 'paired-t', ref: meanInterval(y.main[0]).est };
+      },
+      score: (s) => meanInterval(s.main[0]).est ?? 0,
+    });
+  }
+
+  if (kind === 'hold-time') {
+    // Hold the line (simulation.md §Celestial Trial): the mean time the build holds alone, capped at the time limit
+    const limitMs = target.maxMs;
+    return withLegacy({
+      ...common, key: stableStringify({ kind }), spec: { kind },
+      label: 'Hold the line (time held alone)', unit: 'ms', higherIsBetter: true, statistic: 'mean', q: null,
+      deltaKind: 'relative', window: target.seconds || null,
+      sample: celestialSampler(target, (r) => celestialHoldTime(r, limitMs), celestialHoldRunner(target)),
+      estimate(s, { alpha = 0.05 } = {}) {
+        const m = meanInterval(s.main[0], { alpha });
+        const full = s.main[0].map((t) => (t >= limitMs ? 1 : 0));
+        return {
+          value: { est: m.est, lo: m.lo, hi: m.hi, n: s.n, level: level(alpha), alphaAdj: alpha, method: 't' },
+          // how often the build outlasts the whole time limit
+          aux: { heldAll: proportionEstimate(full, alpha) },
+        };
       },
       contrast(x, y, { alpha = 0.05 } = {}) {
         return { ...pairedT(x.main[0], y.main[0], { alpha }), method: 'paired-t', ref: meanInterval(y.main[0]).est };

@@ -1,19 +1,22 @@
 // store/runs.js - optimiser run history mutators (F2a). The facade (rosterStore.svelte.js) spreads the
 // returned object into the public store. Runs are plain data recorded from an OptimiserResult
 // (model/runs.js runFromResult); every mutator ends in persist() through ctx.edit.
-import { runFromResult, sortRuns, compactRuns, enforceRunsBudget, normaliseRun } from '../model/runs.js';
+import { runFromResult, sortRuns, compactRuns, enforceRunsBudget, normaliseRun, glyphsUsedOf, stonesUsedOf, withOwnedSince } from '../model/runs.js';
 
 export function createRunsStore(ctx) {
   /**
    * Record a finished optimiser run on the current character. Accepts an OptimiserResult (converted here)
-   * or an already-built run record. Returns the stored run, or null when the byte budget dropped it.
+   * or an already-built run record. `snapshot` is the character the search ran on: one unlocked or changed while
+   * the run was going was not part of it. Returns the stored run, or null when the byte budget dropped it.
    */
-  function addRun(resultOrRun, fields = {}) {
+  function addRun(resultOrRun, fields = {}, snapshot = null) {
     return ctx.edit((c) => {
+      const ran = snapshot ?? c;
       const run = resultOrRun && resultOrRun.kind === 'optimise' && resultOrRun.headline
         ? normaliseRun(resultOrRun)
-        : runFromResult(resultOrRun, fields);
+        : runFromResult(resultOrRun, { glyphsUsed: glyphsUsedOf(ran, resultOrRun), stonesUsed: stonesUsedOf(ran, resultOrRun), ...fields });
       if (!run) return null;
+      c.ownedSince = withOwnedSince(c.ownedSince, ran, run);
       const next = [run, ...(c.runs ?? []).filter((r) => r.id !== run.id)];
       c.runs = enforceRunsBudget(compactRuns(sortRuns(next)));
       return c.runs.find((r) => r.id === run.id) ?? null;

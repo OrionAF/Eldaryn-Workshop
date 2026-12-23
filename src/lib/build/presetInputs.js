@@ -15,6 +15,7 @@ import { calculateMountBonuses } from '../engine/sources/mount.js';
 import { getEquippedStanceConfig } from '../engine/sources/stance.js';
 import { calculateSigilBonuses } from '../engine/sources/sigilPassive.js';
 import { calculateFortressBonuses } from '../engine/sources/fortress.js';
+import { resolveSlotForge } from '../engine/sources/forge.js';
 import { sigilBySpecies } from '../game/sigils.js';
 import { transcendenceBoard } from '../game/transcendence.js';
 import { boardKeyFor } from '../transcendence.js';
@@ -85,12 +86,32 @@ function petBonuses(character, preset) {
   }, altar.level, altar.tier);
 }
 
-/** The ridden mount plus the minor glyphs socketed on it (sealed glyphs add nothing). */
+/**
+ * A set's items as the engine takes them: each carries the Forge pieces that work on it (`upgrades`, from its own
+ * temporary ones and the slot's permanent ones) and its slot's Godstone. An empty slot's pieces are inert. A set
+ * without any of them is returned as it is.
+ */
+export function wornItems(equip) {
+  const items = equip?.items ?? {};
+  let out = items;
+  for (const [slot, item] of Object.entries(items)) {
+    if (!item) continue;
+    const { forge, ...rest } = item;
+    const upgrades = resolveSlotForge(item, equip.forge?.[slot]);
+    const godstone = equip.godstones?.[slot];
+    if (!forge && !upgrades && !godstone) continue;
+    if (out === items) out = { ...items };
+    out[slot] = { ...rest, ...(upgrades ? { upgrades } : {}), ...(godstone ? { godstone } : {}) };
+  }
+  return out;
+}
+
+/** The ridden mount plus the minor and mythic glyphs socketed on it (sealed glyphs add nothing; a major has no stat). */
 function mountInput(character, preset) {
   const mount = preset?.mountId ? (character.mounts ?? []).find((m) => m.id === preset.mountId) : null;
   if (!mount) return { mount: null, glyphs: [] };
   const byId = new Map((character.glyphs ?? []).map((g) => [g.id, g]));
-  const glyphs = (mount.glyphs?.minor ?? []).map((id) => byId.get(id)).filter((g) => g && !g.sealed);
+  const glyphs = [...(mount.glyphs?.minor ?? []), ...(mount.glyphs?.mythic ?? [])].map((id) => byId.get(id)).filter((g) => g && !g.sealed);
   return { mount, glyphs };
 }
 
@@ -142,11 +163,11 @@ export function buildPresetInputs(character, presetId, { realm = 'base' } = {}) 
   const formConfig = formConfigFor(character, preset, spec);
   const formKind = formConfig?.form ?? null;
 
-  const equipment = character.equipment?.[setKey]?.items ?? {};
+  const equipment = wornItems(character.equipment?.[setKey]);
   const talentSet = character.talentSets?.[preset?.talentSet === 1 ? 1 : 0];
   const talents = calculateTalentBonuses(spec, talentSet?.allocation);
   const tr = transcendencePreset(character, preset);
-  const transcendence = calculateTranscendenceBonuses(tr?.allocatedNodeIds ?? [], transcendenceBoardFor(character, spec));
+  const transcendence = calculateTranscendenceBonuses(tr?.allocatedNodeIds ?? [], transcendenceBoardFor(character, spec), tr?.glyphs ?? null);
   const pet = petBonuses(character, preset);
   // Q3 strict: an Ancient counts only while the resolved board allocates its Transcendence sigil node.
   const ancientDropped = !!preset?.ancientSigilSpecies && !ancientActive(preset.ancientSigilSpecies, tr);

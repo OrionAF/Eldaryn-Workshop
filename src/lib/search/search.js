@@ -25,6 +25,8 @@ import { proposeBoards, BOARD_TIERS } from './boardProposals.js';
 import { savedBoard } from './boardAllocation.js';
 import { legalityOf } from './legality.js';
 import { resolveTarget, makeObjective, residualFor, meetsTarget, isWinRateKind } from './objectives.js';
+import { pickCelestialHold } from './celestialObjective.js';
+import { buildFighter } from '../build/fighter.js';
 import { createSampler, compareSets, contrastSets, tieLook, setOf, isAbort, AbortError } from './sampler.js';
 import { race } from './race.js';
 import { createDebugLog } from './debugLog.js';
@@ -37,10 +39,20 @@ import {
 
 /** The joint space is raced exhaustively at or below this many builds (a strategy switch, not a cap). */
 export const EXHAUSTIVE_MAX = 50_000;
+/**
+ * Finalists Minimise takes on a win-rate style objective (deltaKind 'absolute'): every optimum, then the best
+ * contenders up to this many in all. Other objectives take every finalist (simulation.md §Search, Finalists).
+ */
+export const FINALIST_MAX = 8;
 /** Seeded random legal starts of the local strategy. */
 export const RANDOM_STARTS = 3;
 /** First look per Effort level (fights per arm, per lane). */
-export const EFFORT_N0 = Object.freeze({ quick: 8, standard: 16, thorough: 32 });
+export const EFFORT_N0 = Object.freeze({ rough: 8, quick: 8, standard: 16, thorough: 32 });
+/**
+ * δ and maxN per Effort level: Drop Check's, plus Rough, the Optimiser's own level one step below Quick
+ * (δ doubled, maxN a quarter). It resolves only the large gains (simulation.md §Effort).
+ */
+export const EFFORT_PRECISION = Object.freeze({ rough: { rel: 0.02, prob: 0.04, maxN: 2048 }, ...DROP_PRECISION });
 export { EFFORT_LEVELS };
 /** Family-wise level of every family (racing, confirm, attribution). */
 export const ALPHA = 0.05;
@@ -61,7 +73,7 @@ const YIELD_MS = 25;
 export function resolveEffort(raw, objective) {
   const o = typeof raw === 'string' ? { level: raw } : raw && typeof raw === 'object' ? raw : {};
   const level = EFFORT_LEVELS.includes(o.level) ? o.level : 'standard';
-  const p = DROP_PRECISION[level];
+  const p = EFFORT_PRECISION[level];
   const deltaKind = objective.deltaKind;
   const posInt = (v) => Number.isInteger(v) && v >= 1;
   const n0 = posInt(o.n0) ? o.n0 : EFFORT_N0[level];
@@ -75,7 +87,15 @@ export function resolveEffort(raw, objective) {
   // futility: false restores the pre-A5 race and accept rule; tieLook: false the look schedule without the
   // win rate's tie look (both benchmarks only; not Effort controls)
   // batchDrop: false restores the one-at-a-time Minimise (benchmarks only; simulation.md §Minimise and confirm)
-  return { level, delta, deltaKind, alpha: ALPHA, n0, maxN, randomStarts, futility: o.futility !== false, tieLook: o.tieLook !== false, batchDrop: o.batchDrop !== false, budgetMs, reserve };
+  // rerace: false restores one visit per block and pass (benchmarks only; simulation.md §Search, local strategy)
+  // fineLooks: looks between the doublings, on for a PVP win rate, where races run deep (simulation.md §Sequential
+  // comparator, Finer looks); an override is for benchmarks only
+  const fineSet = typeof o.fineLooks === 'boolean';
+  const fineLooks = fineSet ? o.fineLooks : objective.kind === 'pvp-winrate'; // pvpObjective.js PVP_OBJECTIVE_KIND
+  // maxFinalists: how many finalists Minimise takes; an override is for benchmarks only (simulation.md §Search, Finalists)
+  const finalistsSet = o.maxFinalists === Infinity || (Number.isInteger(o.maxFinalists) && o.maxFinalists >= 1);
+  const maxFinalists = finalistsSet ? o.maxFinalists : deltaKind === 'absolute' ? FINALIST_MAX : Infinity;
+  return { level, delta, deltaKind, alpha: ALPHA, n0, maxN, randomStarts, futility: o.futility !== false, tieLook: o.tieLook !== false, batchDrop: o.batchDrop !== false, rerace: o.rerace !== false, fineLooks, fineSet, maxFinalists, finalistsSet, budgetMs, reserve };
 }
 
 /** Phase seeds (I4: the data that decides is never the data reported). */
@@ -112,7 +132,10 @@ export function prepare(request) {
   if (!preset) throw new Error('optimize: the character has no preset to optimise');
   // `partner`: a Celestial roster partner, resolved where the request was built (celestialObjective.js)
   const partner = request.partner ?? null;
-  const target = resolveTarget(request.target ?? { kind: 'dummy' }, { character, partner });
+  // a Celestial run on Hold picks its hold count here, once, with the preset as it is (celestialObjective.js
+  // pickCelestialHold); a target that already carries a number (a saved run measured again) keeps it
+  const picked = pickCelestialHold(request.target, { character, partner, objective: request.objective, fighter: request.target?.kind === 'celestial' ? buildFighter(character, preset.id) : null });
+  const target = resolveTarget(picked.target ?? { kind: 'dummy' }, { character, partner });
   const realm = target.realm ?? (request.realm === 'oblivion' ? 'oblivion' : 'base');
   // the engine the target runs on: the Fortress boss is the duel engine under its own rules (effect.js engineKey)
   const mode = target.mode === 'pvp' ? 'pvp' : target.kind === 'fortressBoss' ? 'fortress' : 'pve';
@@ -133,7 +156,7 @@ export function prepare(request) {
   }
   const powerFloor = normalisePowerFloor(request.powerFloor);
   const space = createBuildSpace(character, preset, {
-    realm, mode, residual, toggles: togglesOf(request.space), powerFloor, relicBudget: request.relicBudget, boardIchorBudget: request.boardIchorBudget, dominance: dominanceContextOf(target, mode),
+    realm, mode, residual, toggles: togglesOf(request.space), powerFloor, relicBudget: request.relicBudget, boardIchorBudget: request.boardIchorBudget, forgeLimit: request.forgeLimit, dominance: dominanceContextOf(target, mode),
     // effort.dominance: false turns the stat-dominance filter off (benchmarks only, like batchDrop)
     pruneDominated: request.effort?.dominance !== false,
   });
@@ -147,12 +170,13 @@ export function prepare(request) {
     ...(powerFloor != null ? { powerFloor } : {}),
     relicBudget: space.relicBudget,
     boardIchorBudget: space.boardIchorBudget,
+    ...(space.toggles.forge ? { forgeLimit: space.forgeLimit } : {}),
     // the partner's build is an input of every fight: a changed partner is a different run
     ...(target.partner ? { partnerKey: target.partner.key } : {}),
     ...(override ? { residualKey: metricKey('residual', residual) } : {}),
     seed, seeds, effort: { level: effort.level, delta: effort.delta, deltaKind: effort.deltaKind, alpha: effort.alpha, n0: effort.n0, maxN: effort.maxN, ...(effort.budgetMs ? { budgetMs: effort.budgetMs } : {}) }, characterKey,
   };
-  const requestKey = metricKey('optimise-request', { ...requestEcho, characterKey: undefined, randomStarts: effort.randomStarts, ...(warmStarts.length ? { warmStarts: warmStarts.map(space.key) } : {}), ...(effort.futility ? {} : { futility: false }), ...(effort.tieLook ? {} : { tieLook: false }), ...(effort.batchDrop ? {} : { batchDrop: false }) });
+  const requestKey = metricKey('optimise-request', { ...requestEcho, characterKey: undefined, randomStarts: effort.randomStarts, ...(warmStarts.length ? { warmStarts: warmStarts.map(space.key) } : {}), ...(effort.futility ? {} : { futility: false }), ...(effort.tieLook ? {} : { tieLook: false }), ...(effort.batchDrop ? {} : { batchDrop: false }), ...(effort.rerace ? {} : { rerace: false }), ...(effort.fineSet ? { fineLooks: effort.fineLooks } : {}), ...(effort.finalistsSet ? { maxFinalists: String(effort.maxFinalists) } : {}) });
   return { character, partner, preset, target, realm, mode, objective, effort, seed, seeds, warnings, space, characterKey, requestEcho, requestKey, warmStarts };
 }
 
@@ -384,7 +408,7 @@ function createRun(prep, hooks) {
     return out;
   }
 
-  const effortFor = (alpha) => ({ delta: effort.delta, deltaKind: effort.deltaKind, n0: effort.n0, maxN: effort.maxN, alpha, tieLook: effort.tieLook });
+  const effortFor = (alpha) => ({ delta: effort.delta, deltaKind: effort.deltaKind, n0: effort.n0, maxN: effort.maxN, alpha, tieLook: effort.tieLook, fineLooks: effort.fineLooks });
 
   const identical = (x, y, n) => x.main.every((lane, j) => {
     const other = y.main[j];
@@ -581,6 +605,7 @@ export function enumerateJoint(space, base, enabled) {
   if (enabled.has('stones') && (space.domainSizes(base).stones ?? 1) > 1) return null;
   if (enabled.has('relicUpgrades') || enabled.has('relicPurchases')) return null;
   if (enabled.has('boardAllocation')) return null;
+  if (enabled.has('forge') && (space.domainSizes(base).forge ?? 1) > 1) return null;
   const ids = BLOCKS.filter((id) => enabled.has(id));
   const blockById = new Map(space.blocks.map((b) => [b.id, b]));
   const out = new Map([[space.key(base), base]]);
@@ -736,6 +761,7 @@ async function searchPhase(prep, run) {
   const talentsLocal = enabled.has('talents') && (sizes.talents ?? 1) > 1;
   const stonesLocal = enabled.has('stones') && (sizes.stones ?? 1) > 1;
   const relicsLocal = enabled.has('relicUpgrades') || enabled.has('relicPurchases') || enabled.has('boardAllocation');
+  const forgeLocal = enabled.has('forge') && (sizes.forge ?? 1) > 1;
 
   /** Canonical (inert changes reverted, A.5) arm of a candidate. */
   const canonArm = (a) => {
@@ -884,46 +910,53 @@ async function searchPhase(prep, run) {
       for (const id of ids) {
         if (!enabled.has(id)) continue;
         if (over()) break;
-        st.block = id;
-        await inStep(id, async (row) => {
-          const arms = await blockArms(id, x);
-          if (!status.has(id)) status.set(id, 'converged');
-          if (arms.length < 2) return;
-          row.tried += arms.length - 1;
-          const r = await run.raceArms(arms, S1, cutOpts);
-          raced = true;
-          if (r.cut) timedOut = true;
-          st.eliminated += r.eliminated;
-          const open = r.cut ? [] : r.unresolved; // a cut race's open arms are unexplored (see exhaustive)
-          racedHere.push({ id, unresolved: open.length > 0 });
-          // boards that tie the leader are near-copies of it (one or two nodes apart), not other ideas: they
-          // would only fill the result, so the board step keeps its tiers instead (below)
-          if (id !== 'boardAllocation') contenders.push(...r.ties.map((i) => arms[i]), ...open.map((u) => arms[u.i]));
-          for (const u of open) unresolved.push({ fromKey: arms[0].key, toKey: arms[u.i].key, change: labelOf(arms[0], arms[u.i]), contrast: contrastOut(u.contrast) });
-          const W = await acceptable(arms, r, visited);
-          // the smaller board changes stay candidates for rows of their own, next to the full one: per tier the
-          // board that scored best on the fights the race already drew
-          if (id === 'boardAllocation') {
-            const picks = [];
-            for (const group of boardTiers) {
-              let best = null;
-              for (const a of group) {
-                if (!simulable(a)) continue;
-                const s = objective.score(await run.getSet(a, S1, effort.n0));
-                if (!best || s > best.s) best = { a, s };
+        // a block that accepts is raced again at once, until it accepts nothing: its next move is then found
+        // before the other blocks are raced around a build about to change (simulation.md §Search)
+        let again;
+        do {
+          again = false;
+          st.block = id;
+          await inStep(id, async (row) => {
+            const arms = await blockArms(id, x);
+            if (!status.has(id)) status.set(id, 'converged');
+            if (arms.length < 2) return;
+            row.tried += arms.length - 1;
+            const r = await run.raceArms(arms, S1, cutOpts);
+            raced = true;
+            if (r.cut) timedOut = true;
+            st.eliminated += r.eliminated;
+            const open = r.cut ? [] : r.unresolved; // a cut race's open arms are unexplored (see exhaustive)
+            racedHere.push({ id, unresolved: open.length > 0 });
+            // boards that tie the leader are near-copies of it (one or two nodes apart), not other ideas: they
+            // would only fill the result, so the board step keeps its tiers instead (below)
+            if (id !== 'boardAllocation') contenders.push(...r.ties.map((i) => arms[i]), ...open.map((u) => arms[u.i]));
+            for (const u of open) unresolved.push({ fromKey: arms[0].key, toKey: arms[u.i].key, change: labelOf(arms[0], arms[u.i]), contrast: contrastOut(u.contrast) });
+            const W = await acceptable(arms, r, visited);
+            // the smaller board changes stay candidates for rows of their own, next to the full one: per tier the
+            // board that scored best on the fights the race already drew
+            if (id === 'boardAllocation') {
+              const picks = [];
+              for (const group of boardTiers) {
+                let best = null;
+                for (const a of group) {
+                  if (!simulable(a)) continue;
+                  const s = objective.score(await run.getSet(a, S1, effort.n0));
+                  if (!best || s > best.s) best = { a, s };
+                }
+                if (best && best.a.key !== W?.key) picks.push(best.a);
               }
-              if (best && best.a.key !== W?.key) picks.push(best.a);
+              tiers = picks;
             }
-            tiers = picks;
-          }
-          if (W) {
-            x = W;
-            visited.add(x.key);
-            accepted = true;
-            row.improved = true;
-            await atCeiling(x);
-          }
-        });
+            if (W) {
+              x = W;
+              visited.add(x.key);
+              accepted = true;
+              again = effort.rerace;
+              row.improved = true;
+              await atCeiling(x);
+            }
+          });
+        } while (again && !over() && !timedOut);
       }
       if (!accepted && !over() && ids.includes('talents') && enabled.has('talents')) {
         st.block = 'talents';
@@ -970,17 +1003,42 @@ async function searchPhase(prep, run) {
     }
   }
 
+  const screenOf = (c) => {
+    try {
+      return objective.screen(space.fighterOf(c).stats);
+    } catch {
+      return -Infinity;
+    }
+  };
+
+  /** Every gem and seal socket filled, one stat at a time, by `pick` (a start only: the ascent races the rest). */
+  function forgeFill(cand, pick) {
+    let c = cand;
+    for (let left = space.emptyForgeSockets(c); left > 0;) {
+      const plus = blockById.get('forge').domain(c).filter((v) => space.emptyForgeSockets(v) < left);
+      if (!plus.length) return c;
+      c = pick(plus);
+      left = space.emptyForgeSockets(c);
+    }
+    return c;
+  }
+
+  const bestScreened = (list) => {
+    const scores = list.map(screenOf);
+    return list[scores.indexOf(Math.max(...scores))];
+  };
+
   function greedyStart() {
-    return talentFill(B.cand, (plus) => {
+    const from = forgeLocal ? forgeFill(B.cand, bestScreened) : B.cand;
+    return talentsLocal ? greedyTalents(from) : from;
+  }
+
+  function greedyTalents(from) {
+    return talentFill(from, (plus) => {
       let best = plus[0];
       let bestV = -Infinity;
       for (const v of plus) {
-        let s = -Infinity;
-        try {
-          s = objective.screen(space.fighterOf(v).stats);
-        } catch {
-          s = -Infinity;
-        }
+        const s = screenOf(v);
         if (s > bestV) {
           bestV = s;
           best = v;
@@ -1001,6 +1059,10 @@ async function searchPhase(prep, run) {
       }
       // the board is solved, not walked: a random one-node change would only be a worse place to solve from
       if (id === 'boardAllocation') continue;
+      if (id === 'forge') {
+        c = forgeFill(c, (plus) => plus[Math.floor(rng() * plus.length)]);
+        continue;
+      }
       const d = blockById.get(id).domain(c);
       const i = Math.floor(rng() * (d.length + 1));
       if (i < d.length) c = d[i];
@@ -1013,7 +1075,7 @@ async function searchPhase(prep, run) {
     const starts = [B];
     if (enabled.has('spec')) for (const v of blockById.get('spec').domain(B.cand)) starts.push(await innerBest(v, SPEC_INNER));
     if (enabled.has('equipmentSet')) for (const v of blockById.get('equipmentSet').domain(B.cand)) starts.push(armOf(v));
-    if (talentsLocal) starts.push(armOf(greedyStart()));
+    if (talentsLocal || forgeLocal) starts.push(armOf(greedyStart()));
     for (const c of prep.warmStarts ?? []) starts.push(armOf(c));
     for (let k = 0; k < effort.randomStarts - (prep.warmStarts?.length ?? 0); k++) starts.push(armOf(randomStart(k)));
     const distinct = [];
@@ -1048,7 +1110,7 @@ async function searchPhase(prep, run) {
   }
 
   let out = null;
-  if (!talentsLocal && !stonesLocal && !relicsLocal && jointSize <= EXHAUSTIVE_MAX) {
+  if (!talentsLocal && !stonesLocal && !relicsLocal && !forgeLocal && jointSize <= EXHAUSTIVE_MAX) {
     const cands = enumerate();
     if (cands) out = await exhaustive(cands);
   }
@@ -1250,11 +1312,29 @@ export async function optimize(request, hooks = {}) {
           : `The search stopped early after ${formatFlat(st.evaluated.size)} builds: it found a build that ${won}, and no build can do better. Every result shown is still checked on its own fights.`,
       });
     }
+    // every optimum, then the contenders that did best on their search fights, up to effort.maxFinalists in all
+    // (simulation.md §Search, Finalists): the tail of a long tie list is near-copies that each cost a full Minimise
     const fmap = new Map();
-    for (const a of [...searchOut.optima, ...searchOut.contenders]) {
+    const take = (a) => {
+      if (!a || a.key === B.key) return null;
+      const F = searchOut.canonArm(a);
+      if (F.key === B.key || fmap.has(F.key)) return null;
+      fmap.set(F.key, F);
+      return F;
+    };
+    for (const a of searchOut.optima) take(a);
+    const close = new Map();
+    for (const a of searchOut.contenders) {
       if (!a || a.key === B.key) continue;
       const F = searchOut.canonArm(a);
-      if (F.key !== B.key && !fmap.has(F.key)) fmap.set(F.key, F);
+      if (F.key === B.key || fmap.has(F.key) || close.has(F.key)) continue;
+      const set = await run.heldSet(a, S1);
+      const est = set ? objective.estimate(set, { alpha: ALPHA }).value.est : null;
+      close.set(F.key, { a, score: !Number.isFinite(est) ? -Infinity : objective.higherIsBetter === false ? -est : est });
+    }
+    for (const { a } of [...close.values()].sort((p, q) => (q.score > p.score) - (q.score < p.score))) {
+      if (fmap.size >= effort.maxFinalists) break;
+      take(a);
     }
     finals = [...fmap.values()];
     st.provisional = null;
@@ -1562,7 +1642,7 @@ export async function optimizeMore(request, hooks = {}) {
   const { character, result } = request ?? {};
   if (!result || result.schema !== RESULT_SCHEMA || result.status !== 'done') throw new Error('optimizeMore: needs a finished optimiser result');
   const r = result.request;
-  const prep = prepare({ character, partner: request.partner, presetId: r.presetId, realm: r.realm, target: r.target, objective: r.objective, space: r.space, powerFloor: r.powerFloor, relicBudget: r.relicBudget, boardIchorBudget: r.boardIchorBudget, effort: r.effort, seed: r.seed });
+  const prep = prepare({ character, partner: request.partner, presetId: r.presetId, realm: r.realm, target: r.target, objective: r.objective, space: r.space, powerFloor: r.powerFloor, relicBudget: r.relicBudget, boardIchorBudget: r.boardIchorBudget, forgeLimit: r.forgeLimit, effort: r.effort, seed: r.seed });
   if (prep.characterKey !== r.characterKey) throw new Error('optimizeMore: the character has changed since this run; run the optimiser again');
   if ((prep.target.partner?.key ?? null) !== (r.partnerKey ?? null)) throw new Error('optimizeMore: the Celestial partner has changed since this run; run the optimiser again');
   const targetN = Number.isInteger(request.targetN) && request.targetN >= 2 ? request.targetN : null;

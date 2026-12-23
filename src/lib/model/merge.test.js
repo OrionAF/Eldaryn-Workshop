@@ -64,6 +64,18 @@ describe('mergeProfileIntoCharacter', () => {
     expect(merged.activePresetId).toBe(profile.activePresetId);
   });
 
+  it('takes the earned Ichor from the profile, and keeps the known figure when the profile has none', () => {
+    const had = existing();
+    had.transcendence.ichorEarned = 90;
+    expect(mergeProfileIntoCharacter(had, incoming()).transcendence.ichorEarned).toBe(incoming().transcendence.ichorEarned ?? 90);
+    const told = incoming();
+    told.transcendence.ichorEarned = 150;
+    expect(mergeProfileIntoCharacter(had, told).transcendence.ichorEarned).toBe(150);
+    const silent = incoming();
+    silent.transcendence.ichorEarned = null;
+    expect(mergeProfileIntoCharacter(had, silent).transcendence.ichorEarned).toBe(90);
+  });
+
   it('is stable: a second paste of the same profile changes no preset', () => {
     const once = mergeProfileIntoCharacter(existing(), incoming());
     const twice = mergeProfileIntoCharacter(once, incoming());

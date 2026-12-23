@@ -40,7 +40,9 @@ export function powerInputs(character, presetId, { realm = 'base' } = {}) {
   const species = [...(preset?.sigilSpecies ?? []), preset?.ancientSigilSpecies, preset?.utilitySigilSpecies].filter((sp) => sp && owned[sp]);
   const sigils = [...new Set(species)].map((sp) => ({ rarity: upper(sigilBySpecies(sp)?.rarity), level: owned[sp].level }));
 
-  const pool = setKey === 'oblivion' ? character.oblivionEnchantStones : character.enchantStones;
+  // The hook reads the base-realm stone pool in every realm (stats.md §8, 2.10.2): a Rift stone is not in it, so
+  // the Combat Power the game shows in the Rift has no stones term. The server's totalPower does count them.
+  const pool = character.enchantStones;
   const socketed = new Set(Object.values(character.equipment?.[setKey]?.enchantSlots ?? {}).filter(Boolean));
   const enchants = (pool ?? []).filter((s) => s.activated && socketed.has(s.id)).map((s) => ({ quality: s.quality ?? 0, amplifyLevel: s.amplifyLevel ?? 0 }));
 

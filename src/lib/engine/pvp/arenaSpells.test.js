@@ -113,6 +113,14 @@ describe('processArenaSpells: DAMAGE and PVP Defense (L1453857-1454146)', () => 
     expect(r.events[2].damage).toBe(27);
   });
 
+  it('3.0.1: a Wound on the caster cuts spell vamp by 2/3 of its regen cut', () => {
+    // damage 550; vamp 10% -> 55; Wound 60 -> cut 40 -> round(55 * 0.6) = 33
+    const r = run(ready([cfg('BLADE', blade())]), {
+      caster: duelist({ hp: 5000, spellVamp: 10 }), casterDebuffs: [{ type: 'WOUND', regenReductionPercent: 60 }],
+    });
+    expect(r.caster.hp).toBe(5033);
+  });
+
   it('the target shield absorbs first (no mitigation), the rest hits HP', () => {
     const r = run(ready([cfg('BLADE', blade())]), { target: duelist({ shieldHp: 200, shieldMax: 500 }) });
     expect(r.target.shieldHp).toBe(0);

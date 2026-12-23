@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { scripted } from '../rng.js';
 import {
-  applyDamageReduction, rollAttackDamage, rollPenetrationCritMult, rollDisruption,
+  applyDamageReduction, rollAttackDamage, rollPenetrationCrit, rollPenetrationCritMult, rollDisruption,
   DISRUPTION_SILENCE_MS, STAGGER_STACKS_TO_STUN, STAGGER_STUN_MS, FEAR_DURATION_MS, PARALYZE_DURATION_MS,
 } from './rolls.js';
 
@@ -79,6 +79,20 @@ describe('rollPenetrationCritMult (L1086048-1086072)', () => {
     const rng = scripted([0.2]);
     expect(rollPenetrationCritMult({ critChance: 20, critDamage: 2.4 }, rng)).toBe(1);
     expect(rng.draws).toBe(1);
+  });
+});
+
+describe('rollPenetrationCrit (2.10.2 L1127215-1127236)', () => {
+  it('is the same draw as rollPenetrationCritMult, as a boolean', () => {
+    const none = scripted([]);
+    expect(rollPenetrationCrit({ critChance: 0, critDamage: 3 }, none)).toBe(false);
+    expect(none.draws).toBe(0);
+    const hit = scripted([0.1]);
+    expect(rollPenetrationCrit({ critChance: 20, critDamage: 2.4 }, hit)).toBe(true);
+    expect(hit.draws).toBe(1);
+    const miss = scripted([0.2]);
+    expect(rollPenetrationCrit({ critChance: 20, critDamage: 2.4 }, miss)).toBe(false);
+    expect(miss.draws).toBe(1);
   });
 });
 

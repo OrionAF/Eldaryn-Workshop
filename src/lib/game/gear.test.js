@@ -10,6 +10,7 @@ import {
   BASE_SLOTS,
   OBLIVION_ONLY_SLOTS,
   weaponOffhandName,
+  slotDisplayName,
   secondaryPoolFor,
   CONDUIT,
 } from './gear.js';
@@ -44,6 +45,8 @@ describe('gear slots (gear.md §1)', () => {
   it('names WEAPON and OFFHAND per class with a default', () => {
     expect(weaponOffhandName('SENTINEL', 'WEAPON')).toBe(raw.weaponOffhandNames.SENTINEL.WEAPON);
     expect(weaponOffhandName('WARRIOR', 'OFFHAND')).toBe(raw.weaponOffhandNames.default.OFFHAND);
+    expect(slotDisplayName('OFFHAND')).toBe('Offhand');
+    expect(slotDisplayName('WEAPON')).toBe('Weapon');
   });
 });
 

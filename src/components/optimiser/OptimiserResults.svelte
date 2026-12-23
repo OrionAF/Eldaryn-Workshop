@@ -9,6 +9,8 @@
    * `onapply` / `onrunmore` are null when the table cannot act on a row. A saved run offers Apply (its stored write
    * groups) but never Run more. `unmeasured(row)` marks rows whose
    * per-change effects were not measured (provisional rows, runs saved before the attribution pass).
+   * With `character` and `presetId` (the preset the run was for), each row strikes through the changes that
+   * character already has (search/applied.js), so a list being worked through in the game shows what is left.
    */
   import ResultRank from '../ui/ResultRank.svelte';
   import ForestAxis from '../ui/ForestAxis.svelte';
@@ -20,6 +22,7 @@
   import { goalWinRate, fortressDamage, resultText } from '../../lib/ui/optimiserView.js';
   import { isWinRateKind } from '../../lib/search/objectives.js';
   import { medalCostText } from '../../lib/search/relicProgression.js';
+  import { appliedChanges } from '../../lib/search/applied.js';
   import { notify } from '../../lib/notify.svelte.js';
   import { fmtSigned, fmtEstimate, fmtContrast, fmtContrastCi } from '../../lib/ui/statsFormat.js';
 
@@ -32,6 +35,8 @@
     onrunmore = null,
     unmeasured = () => false,
     busy = false,
+    character = null,
+    presetId = null,
   } = $props();
 
   let buildRow = $state(null);
@@ -148,6 +153,7 @@
         {target}
         tries={winRun}
         basePower={view.baseline?.power ?? null}
+        applied={appliedChanges(character, presetId, row)}
         unmeasured={unmeasured(row)}
         onrunmore={onrunmore && !busy ? onrunmore : null}
       >
@@ -182,8 +188,8 @@
           {/each}
           {#if r.aux?.matchups?.length}
             <table class="matchups" data-testid="matchups">
-              <caption>{view.unit === 'influence' ? 'Influence from wins against each selected opponent' : 'Win rate against each opponent, as attacker and as defender'}</caption>
-              <thead><tr><th scope="col">Opponent</th><th scope="col">Seat</th><th scope="col">{view.unit === 'influence' ? 'Influence per attack' : 'Win rate'}</th><th scope="col">Fights</th><th scope="col">vs current</th></tr></thead>
+              <caption>Win rate against each opponent, as attacker and as defender</caption>
+              <thead><tr><th scope="col">Opponent</th><th scope="col">Seat</th><th scope="col">Win rate</th><th scope="col">Fights</th><th scope="col">vs current</th></tr></thead>
               <tbody>
                 {#each r.aux.matchups as m (m.opponentId + m.seat)}
                   <tr>
@@ -198,9 +204,7 @@
             </table>
             <details class="basis">
               <summary>How this works</summary>
-              {#if view.unit === 'influence'}
-                <p>Each attempt pays the displayed Influence only when it wins. The combined result gives each selected opponent equal weight. Exact binomial limits cover the reward-scaled win rates; paired comparisons reuse the same fights. Loss rewards and matchmaking are unknown.</p>
-              {:else}<p>Each row is measured on its own fights. Its likely range is a Wilson interval, and the ranges are not corrected for the number of rows.</p>{/if}
+              <p>Each row is measured on its own fights. Its likely range is a Wilson interval, and the ranges are not corrected for the number of rows.</p>
             </details>
           {/if}
           {#if r.aux?.winRate && !winRun}

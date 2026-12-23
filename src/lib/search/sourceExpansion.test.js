@@ -70,6 +70,20 @@ describe('board reallocation and Awakening search', () => {
     expect(moves.some((cand) => cand.boardAllocation?.allocatedNodeIds.some((id) => graph.byId.get(id).kind === 'notable'))).toBe(true);
     for (const cand of moves) expect(validateAllocation(boardKeyFor(c.class), cand.boardAllocation?.allocatedNodeIds ?? c.transcendence.presets[0].allocatedNodeIds)).not.toBeNull();
   });
+  it('drops board moves that another move, or the current board, matches or beats on every stat (simulation.md §Build space, Dominance)', () => {
+    const c = fixture(), s = spaceOf(c, { boardIchorBudget: 100 });
+    const all = domain(createBuildSpace(c, 'p1', { toggles: only('boardAllocation', 'awakening'), boardIchorBudget: 100, pruneDominated: false }), 'boardAllocation');
+    const kept = domain(s, 'boardAllocation');
+    const pruned = s.pruned('boardAllocation', s.start);
+    expect(pruned.length).toBeGreaterThan(0);
+    expect(kept.length + pruned.length).toBe(all.length);
+    const totals = (alloc) => s.fighterOf(alloc === null ? s.start : s.legalise({ ...s.start, boardAllocation: alloc })).stats;
+    for (const p of pruned) {
+      expect(p.reason).toBe('dominated');
+      const [me, by] = [totals(p.id), totals(p.by)];
+      for (const [k, v] of Object.entries(me)) if (typeof v === 'number') expect(by[k], k).toBeGreaterThanOrEqual(v);
+    }
+  });
   it.each(['WARRIOR', 'SENTINEL', 'MYSTIC', 'NECROMANCER'])('has legal candidates in both realms and modes for %s', (cls) => {
     const c = fixture(cls);
     for (const realm of ['base', 'oblivion']) for (const mode of ['pve', 'pvp']) {

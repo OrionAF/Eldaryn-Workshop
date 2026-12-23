@@ -36,6 +36,17 @@ export function minionMaxHpWithTier(ownerMaxHp, hpPercent, stats, tierMaxHpPerce
   return Math.max(1, Math.floor(tierMaxHpPercent > 0 ? base * (1 + tierMaxHpPercent / 100) : base));
 }
 
+// port of minionPenetration 3.0.2 L1144221
+/**
+ * A minion's Penetration: the owner's own plus the sheet's Minion Penetration, then ceilinged. With no
+ * Minion Penetration the owner's passes through without a ceiling, as in the client.
+ */
+export function minionPenetration(ownerPenetration, totalMinionPenetration) {
+  const base = ownerPenetration > 0 ? ownerPenetration : 0;
+  if (!(totalMinionPenetration > 0)) return base;
+  return applyCombatCeiling(base + totalMinionPenetration, ceilingFor('MINION_PENETRATION'));
+}
+
 // port of createMinion 2.9.8 L1121784-1121960
 /**
  * Build a (dead, hp 0) minion from the summon config `d` and player combat stats `p`. `mode` picks the
@@ -54,6 +65,7 @@ export function createMinion(d, p, stats, mode = 'PVE') {
   const atk = ((stats.totalMinionAttack ?? 0) + (dominion?.attackPercent ?? 0)) / 100;
   const speed = minionAttackSpeed(p.attackSpeed, stats.totalMinionAttackSpeed ?? 0);
   const crit = stats.totalMinionCritChance ?? 0;
+  const penetration = minionPenetration(p.penetration ?? 0, stats.totalMinionPenetration ?? 0);
   return {
     species: d.species,
     name: d.name,
@@ -78,6 +90,8 @@ export function createMinion(d, p, stats, mode = 'PVE') {
     ...(dominion?.reap ? { reap: dominion.reap, reapCooldownMs: 0 } : {}),
     // 2.8.2 Death Ward glyph (L1105525-1105708): the shield the owner gets when this minion dies
     ...(d.deathWardPercent > 0 ? { deathWardPercent: d.deathWardPercent, deathWard: 0 } : {}),
+    // 3.0.1, with Minion Penetration since 3.0.2 (L1145263-1145275): read when a swing is blocked
+    ...(penetration > 0 ? { penetration } : {}),
   };
 }
 
@@ -194,7 +208,13 @@ export function currentSoulLink(m) {
 // 0 draws otherwise. Returns null when no swing happens (dead, attackSpeed <= 0, timer short).
 // At most one swing per call, as in the client.
 export function minionSwing(m, dtMs, rng) {
-  if (!m.alive || !(m.attackSpeed > 0)) return null;
+  if (!m.alive) return null;
+  const undying = m.mythicUndying; // 3.0.2 Undying Servant: both timers run while the minion lives
+  if (undying) {
+    undying.invulnMs = Math.max(0, undying.invulnMs - dtMs);
+    undying.cooldownLeftMs = Math.max(0, undying.cooldownLeftMs - dtMs);
+  }
+  if (!(m.attackSpeed > 0)) return null;
   if ((m.reapCooldownMs ?? 0) > 0) m.reapCooldownMs = Math.max(0, m.reapCooldownMs - dtMs);
   m.timer += dtMs;
   const interval = minionSwingIntervalMs(m);
@@ -210,6 +230,41 @@ export function mitigateMinionHit(damage, drPercent) {
   if (!(drPercent > 0) || !(damage > 0)) return damage;
   return Math.max(1, Math.round(damage * (1 - drPercent / 100)));
 }
+
+const SWING_LANDED = Object.freeze({ avoided: false, isMiss: false, leak: 0 });
+const SWING_MISSED = Object.freeze({ avoided: true, isMiss: true, leak: 0 });
+
+// port of rollMinionSwingAvoidance 3.0.0 L1144309-1144372 (Math.random in the client; a lane here)
+/**
+ * Whether the target's Block and Miss stop a minion swing (combat-pve.md §12, 3.0.1). Chances at or below 0
+ * count as 0; one draw when their sum is above 0, none otherwise. An avoided swing is flagged a miss
+ * whenever the target has any Miss Chance, and only a swing that is not a miss leaks
+ * round(the minion's current attack x its Penetration / 100).
+ * @returns {{avoided: boolean, isMiss: boolean, leak: number}} shared frozen objects: do not mutate
+ */
+export function rollMinionSwingAvoidance(m, blockChance, missChance, rng) {
+  const block = blockChance > 0 ? blockChance : 0;
+  const miss = missChance > 0 ? missChance : 0;
+  const total = block + miss;
+  if (total <= 0 || !(rng() * 100 < total)) return SWING_LANDED;
+  if (miss > 0) return SWING_MISSED;
+  const pen = m.penetration ?? 0;
+  return { avoided: true, isMiss: false, leak: pen > 0 ? Math.round((minionCurrentAttack(m) * pen) / 100) : 0 };
+}
+
+/**
+ * The damage of a minion swing after rollMinionSwingAvoidance and the target's Damage Reduction: a
+ * landed swing is mitigated as before, an avoided one deals its mitigated leak, or 0 without one
+ * (3.0.0 L1133851-1133870, the same in the duel and the Crusade).
+ */
+export function minionSwingDamage(swingDamage, avoidance, drPercent) {
+  if (!avoidance.avoided) return mitigateMinionHit(swingDamage, drPercent);
+  return avoidance.leak <= 0 ? 0 : mitigateMinionHit(avoidance.leak, drPercent);
+}
+
+/** The log flag of an avoided swing (`swingBlocked` / `swingMissed`), or null for a landed one. */
+export const minionSwingFlag = (avoidance) => (!avoidance.avoided ? null
+  : avoidance.isMiss ? { swingMissed: true } : { swingBlocked: true });
 
 // port of healMinion: returns the HP actually gained.
 export function healMinion(m, amount) {
@@ -238,17 +293,17 @@ export function soulLinkHeal(m, damage) {
 /** Max HP without a running empower's bonus. */
 export const minionBaseMaxHp = (m) => m.maxHp - (m.empowerBonusHp ?? 0);
 
-// port of minionTieBreakHp 2.9.8 L1121960-1121995
+// port of minionTieBreakHp 2.9.9 L1117897-1117930
 /**
  * The owner's HP for the PvP timeout tie-break (combat-pvp.md Â§10): without a minion or a credit for its
- * species, `ownerHp`; else `ownerHp` less the minion's missing base HP (all of it when dead), plus
- * `credit` x its base max HP.
+ * species, `ownerHp`; else `ownerHp` plus `credit` x the living minion's HP, capped at its base max HP
+ * (a dead minion adds nothing).
  */
 export function minionTieBreakHp(ownerHp, m, credit) {
   if (!m || credit === undefined) return ownerHp;
   const base = minionBaseMaxHp(m);
   const left = m.alive ? Math.max(0, Math.min(m.hp, base)) : 0;
-  return ownerHp - (base - left) + credit * base;
+  return ownerHp + credit * left;
 }
 
 // port of endMinionEmpower: removes the empower bonus HP; true when an empower was active.
@@ -299,7 +354,7 @@ export function rollMinionReap(m, rng) {
 // port of damageMinion: clamps to hp; on death ends buffs, starts the respawn timer and (2.8.2,
 // L1106990-1107060) sets a Death Ward of max(1, floor(maxHp * deathWardPercent / 100)), returned as `deathWard`.
 export function damageMinion(m, amount, context = null, rng = null) {
-  if (!m.alive || !(amount > 0)) return { dealt: 0, died: false };
+  if (!m.alive || !(amount > 0) || m.mythicUndying?.invulnMs > 0) return { dealt: 0, died: false };
   let blocked = false;
   const { dominion, bastion } = m;
   if (dominion || bastion) {
@@ -314,10 +369,30 @@ export function damageMinion(m, amount, context = null, rng = null) {
   if (!(amount > 0)) return { dealt: 0, died: false, ...(blocked ? { blocked: true } : {}) };
   const thornsPct = (dominion?.thornsPercent ?? 0) + (bastion?.thornsPercent ?? 0);
   const thorns = thornsPct > 0 && !blocked && (context?.swing || context?.followUp) ? Math.round(amount * thornsPct / 100) : 0;
-  const extra = { ...(blocked ? { blocked: true } : {}), ...(thorns > 0 ? { thorns } : {}) };
+  return { ...takeMinionDamage(m, amount), ...(blocked ? { blocked: true } : {}), ...(thorns > 0 ? { thorns } : {}) };
+}
+
+/**
+ * The last step of damageMinion on its own: `amount` already mitigated, clamped to the minion's HP; on
+ * death the buffs end, the respawn timer starts and the Death Ward is set. Celestial uses it directly,
+ * because the Gatekeeper's Burden changes the demon's Block and DR before the hit (combat-pve.md §20).
+ */
+export function takeMinionDamage(m, amount) {
+  if (!m.alive || !(amount > 0)) return { dealt: 0, died: false };
+  const undying = m.mythicUndying; // 3.0.2 (mounts-glyphs.md §11): a killing blow leaves 1 HP, off cooldown
+  if (undying) {
+    if (undying.invulnMs > 0) return { dealt: 0, died: false };
+    if (amount >= m.hp && undying.cooldownLeftMs <= 0 && undying.durationMs > 0) {
+      const taken = Math.max(0, m.hp - 1);
+      m.hp = 1;
+      undying.invulnMs = undying.durationMs;
+      undying.cooldownLeftMs = undying.cooldownMs;
+      return { dealt: taken, died: false, undying: true };
+    }
+  }
   const dealt = Math.min(m.hp, amount);
   m.hp -= dealt;
-  if (m.hp > 0) return { dealt, died: false, ...extra };
+  if (m.hp > 0) return { dealt, died: false };
   endMinionEmpower(m);
   endMinionFrenzy(m);
   endMinionBastion(m);
@@ -326,7 +401,9 @@ export function damageMinion(m, amount, context = null, rng = null) {
   m.respawnMs = m.respawnCooldownMs;
   const ward = (m.deathWardPercent ?? 0) > 0 ? Math.max(1, Math.floor((m.maxHp * m.deathWardPercent) / 100)) : 0;
   if (ward > 0) m.deathWard = ward;
-  return { dealt, died: true, ...extra, ...(ward > 0 ? { deathWard: ward } : {}) };
+  // 3.0.2 Death Pact: the caller takes the burst with takeMinionDeathPact and applies it
+  if (m.mythicDeathPactPct > 0) m.mythicDeathPactPending = Math.max(1, Math.floor((m.maxHp * m.mythicDeathPactPct) / 100));
+  return { dealt, died: true, ...(ward > 0 ? { deathWard: ward } : {}) };
 }
 
 // port of killMinion: instant kill with no respawn timer and no Death Ward (2.8.2 clears a pending one).

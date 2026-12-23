@@ -19,7 +19,12 @@
   import { fitView, startView } from './boardView.js';
   import Button from '../ui/Button.svelte';
 
-  let { boardKey, nodes, allocatedIds = [], highlightStats = null, highlightIds = null, removedIds = null, readOnly = false, compact = false, onActivate = null, onSelect = null, onHover = null } = $props();
+  // `glyphView` (build/transcendenceGlyphs.js boardGlyphView) makes the sockets editable and marks empowered
+  // nodes; `reachIds` rings the nodes within the reach of the socket being looked at.
+  let {
+    boardKey, nodes, allocatedIds = [], highlightStats = null, highlightIds = null, removedIds = null, glyphView = null, reachIds = null,
+    readOnly = false, compact = false, onActivate = null, onSelect = null, onHover = null,
+  } = $props();
 
   // Same 700px breakpoint as the rest of the mobile nav contract - nodes are
   // the only interaction on this screen, so they need a real touch target
@@ -253,6 +258,9 @@
         cost={costOf(node, unlockable)}
         {readOnly}
         removed={!!removedIds?.has(node.id)}
+        socket={glyphView?.bySocket.get(node.id) ?? null}
+        boosted={!!glyphView?.boosts.has(node.id)}
+        inReach={!!reachIds?.has(node.id)}
         highlighted={!!highlightIds?.has(node.id) || (!!highlightStats?.size && node.stats.some((s) => highlightStats.has(s.stat)))}
         onSelect={handleSelect}
         {onHover}

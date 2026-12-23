@@ -12,7 +12,7 @@ describe('ui/dropGoals', () => {
     expect(dropObjectiveKinds('dungeon')).toEqual(['win-chance']);
     expect(dropObjectiveKinds('dummy')).toEqual(['dps']);
     expect(dropObjectiveKinds('celestial')).toEqual(['win-chance', 'fastest-clear']);
-    expect(dropObjectiveKinds('pvp')).toEqual(['pvp-winrate', 'arena-reward']);
+    expect(dropObjectiveKinds('pvp')).toEqual(['pvp-winrate']);
   });
 
   it('a guard is offered only the rates it can hold', () => {
@@ -51,8 +51,10 @@ describe('ui/dropGoals', () => {
     expect(resolved[0].label).toBe('Training dummy, 60 s: Damage per second');
     expect(resolved[1].error).toMatch(/does not exist/);
     expect(resolved[1].label).toBe('Campaign chapter: Highest chance to win');
+    // the dummy has no realm of its own: the active hero fights it, so it judges both realms' drops
+    expect(resolved.map((r) => r.realm)).toEqual([null, null, 'oblivion']);
     expect(goalsForRealm(resolved, 'base').map((r) => r.goal.id)).toEqual(['a']);
-    expect(goalsForRealm(resolved, 'oblivion').map((r) => r.goal.id)).toEqual(['c']);
+    expect(goalsForRealm(resolved, 'oblivion').map((r) => r.goal.id)).toEqual(['a', 'c']);
     expect(requestGoals(resolved).map((g) => g.id)).toEqual(['a', 'c']);
   });
 

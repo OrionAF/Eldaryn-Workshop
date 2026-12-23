@@ -19,6 +19,7 @@ import { petSecondaryValue } from '../engine/sources/pet.js';
 import { stoneStatValue } from '../engine/sources/stones.js';
 import { formatFlat, formatPct } from '../format.js';
 import { STONE_TYPES } from '../game/stones.js';
+import { mythicGlyphProperty } from '../game/professions.js';
 
 // A stone's stats as the build receives them: the rolls times its Amplify level (stones.md §8).
 const stoneStatLines = (stone) => (stone.stats ?? []).map((s) => statLine(s.type, stoneStatValue(stone, s)));
@@ -34,13 +35,32 @@ export function stoneText(stone) {
   return `${name} · ${details.join(', ')}`;
 }
 
-/** The short form a stone change reads in: "Q51 Verdant Wardstone · Disruption +0.2%, HP Regen +1.6%". */
+// "+5 Q100 Mythic Soulstone": the Amplify level leads when the stone has one.
+function stoneHead(stone) {
+  const name = STONE_TYPES.find((type) => type.enum === stone.type)?.name ?? 'Stone';
+  const amp = stone.amplifyLevel > 0 ? `+${stone.amplifyLevel} ` : '';
+  const tier = stone.quality != null ? `Q${stone.quality} ` : stone.oblivionLevel != null ? `Grade ${stone.oblivionLevel} ` : '';
+  return `${amp}${tier}${name}`;
+}
+
+/** The short form a stone change reads in: "+2 Q51 Verdant Wardstone · Disruption +0.2%, HP Regen +1.6%". */
 export function stoneLine(stone) {
   if (!stone) return 'Empty';
-  const name = STONE_TYPES.find((type) => type.enum === stone.type)?.name ?? 'Stone';
-  const tier = stone.quality != null ? `Q${stone.quality} ` : stone.oblivionLevel != null ? `Grade ${stone.oblivionLevel} ` : '';
   const stats = stoneStatLines(stone).join(', ');
-  return `${tier}${name}${stats ? ` · ${stats}` : ''}`;
+  return `${stoneHead(stone)}${stats ? ` · ${stats}` : ''}`;
+}
+
+/**
+ * A stone as a block for a change list: its head, then one stat per line, the PVP ratings sharing the
+ * first ("PVP Attack +33 | PVP Defense +23").
+ * @returns {{head: string, lines: string[]}}
+ */
+export function stoneBlock(stone) {
+  if (!stone) return { head: 'Empty', lines: [] };
+  const stats = stone.stats ?? [];
+  const line = (s) => statLine(s.type, stoneStatValue(stone, s));
+  const ratings = stats.filter((s) => RATINGS.has(s.type)).map(line).join(' | ');
+  return { head: stoneHead(stone), lines: [...(ratings ? [ratings] : []), ...stats.filter((s) => !RATINGS.has(s.type)).map(line)] };
 }
 
 const POOL_LABEL = new Map(SECONDARY_STAT_POOL.map((s) => [s.type, s.label]));
@@ -91,7 +111,7 @@ function twinsText(list, item, sig) {
 
 const petSig = (p) => JSON.stringify([p.rarity, p.baseAttack, p.baseHp, [...(p.secondaries ?? [])].map((s) => [s.type, s.value]).sort()]);
 const mountSig = (m) => JSON.stringify([m.species, m.rarity ?? null, m.level, m.baseHp ?? null, m.baseAtk ?? null]);
-const glyphSig = (g) => JSON.stringify([g.glyphType, g.rarity, !!g.sealed, g.secondary?.stat ?? null, g.secondary ? glyphSecondaryValue(g.secondary) : null]);
+const glyphSig = (g) => JSON.stringify([g.glyphType, g.rarity, !!g.sealed, g.secondary?.stat ?? null, g.secondary ? glyphSecondaryValue(g.secondary) : null, g.property ?? null]);
 
 /** "Mythic Core (Crit Chance +3%, Health +4.5%)": the core's rarity and secondaries (base rolls). */
 export function petText(character, pet) {
@@ -112,10 +132,10 @@ export function mountText(character, mount) {
   return `${name} (level ${mount.level}${rolls ? ` · ${rolls}` : ''})${twinsText(character.mounts, mount, mountSig)}`;
 }
 
-/** "Quickstep (Common · Health +4.5%)": type, rarity and the rolled stat. */
+/** "Quickstep (Common · Health +4.5%)": type, rarity, the property of a crafted mythic glyph and the rolled stat. */
 export function glyphText(character, glyph) {
   if (!glyph) return 'Empty';
   const name = glyphTypeInfo(glyph.glyphType)?.name ?? glyph.glyphType;
   const stat = glyph.secondary ? glyphStatLine(glyph.secondary) : '';
-  return `${name} (${[glyph.rarity, stat].filter(Boolean).join(' · ')})${twinsText(character.glyphs, glyph, glyphSig)}`;
+  return `${name} (${[glyph.rarity, mythicGlyphProperty(glyph.property)?.name, stat].filter(Boolean).join(' · ')})${twinsText(character.glyphs, glyph, glyphSig)}`;
 }

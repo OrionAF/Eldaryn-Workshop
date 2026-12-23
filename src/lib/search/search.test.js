@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { optimize, optimizeMore, prepare, resolveEffort, EXHAUSTIVE_MAX } from './search.js';
+import { optimize, optimizeMore, prepare, resolveEffort, EXHAUSTIVE_MAX, FINALIST_MAX } from './search.js';
 import { BLOCKS, createBuildSpace } from './space.js';
 import { changesOf, writesOf } from './effect.js';
 import { rowViolations } from './result.js';
@@ -35,6 +35,16 @@ const timeless = (r) => ({ ...r, stats: { ...r.stats, ms: 0 }, phases: r.phases.
 
 describe('optimize: time budget (simulation.md §Time budget)', { timeout: 120000 }, () => {
   const req = { character: fixtureCharacter('WARRIOR'), presetId: 'p1', target: SHORT, space: only('talents', 'relics', 'pet'), effort: TINY, seed: 4 };
+
+  it('Rough sits one step below Quick: twice the zone, a quarter of the fights', () => {
+    const rough = resolveEffort('rough', { deltaKind: 'absolute' });
+    const quick = resolveEffort('quick', { deltaKind: 'absolute' });
+    expect(rough).toMatchObject({ level: 'rough', delta: 0.04, maxN: 2048, n0: 8 });
+    expect(rough.delta).toBe(quick.delta * 2);
+    expect(rough.maxN).toBe(quick.maxN / 4);
+    expect(resolveEffort('rough', { deltaKind: 'relative' }).delta).toBe(0.02);
+    expect(resolveEffort('nonsense', { deltaKind: 'absolute' }).level).toBe('standard');
+  });
 
   it('resolveEffort keeps a positive budget and drops anything else', () => {
     expect(resolveEffort({ level: 'quick', budgetMs: 30000 }, { deltaKind: 'relative' }).budgetMs).toBe(30000);
@@ -298,7 +308,7 @@ describe('optimize: coverage (#52, #57, #70)', { timeout: 120000 }, () => {
     // 299 sets in all: the ones tried plus the ones dominance pruned (heal sigils are interchangeable on the dummy)
     const sigils = r.search.blocks.find((b) => b.id === 'sigils');
     expect(sigils.domain + sigils.pruned.length).toBe(299);
-    expect(r.search.blocks.filter((b) => !b.enabled).map((b) => b.id)).toEqual(['relicUpgrades', 'relicPurchases', 'awakening']);
+    expect(r.search.blocks.filter((b) => !b.enabled).map((b) => b.id)).toEqual(['forge', 'relicUpgrades', 'relicPurchases', 'awakening']);
     expect(r.search.blocks.map((b) => b.status).filter((s) => s === 'not-reached')).toEqual([]);
   }, 120000);
 
@@ -472,5 +482,65 @@ describe('prepare: residual override (Drop Check deep check)', () => {
     expect(own.requestEcho.residualKey).toBeUndefined();
     expect(given.requestEcho.residualKey).toBeTruthy();
     expect(given.requestKey).not.toBe(own.requestKey);
+  });
+});
+
+describe('optimize: a block that accepts is raced again at once (simulation.md §Search, local strategy)', { timeout: 120000 }, () => {
+  const req = { character: relicless(), presetId: 'p1', target: SHORT, space: only('talents', 'relics', 'pet'), effort: TINY, seed: 4 };
+  const visitsOf = (r, id) => r.search.steps.find((s) => s.id === id).pass;
+
+  it('resolveEffort re-races by default; rerace: false is the benchmark switch and changes the run key', () => {
+    expect(resolveEffort({ level: 'quick' }, { deltaKind: 'relative' }).rerace).toBe(true);
+    expect(resolveEffort({ level: 'quick', rerace: false }, { deltaKind: 'relative' }).rerace).toBe(false);
+    expect(prepare({ ...req, effort: { ...TINY, rerace: false } }).requestKey).not.toBe(prepare(req).requestKey);
+  });
+
+  it('the block that accepts (relics) gets more visits than one that never does (pet); with rerace: false they match', async () => {
+    const on = await optimize(req);
+    const off = await optimize({ ...req, effort: { ...TINY, rerace: false } });
+    for (const r of [on, off]) {
+      expect(r.search.strategy).toBe('local');
+      expect(r.search.stopped).toBe('converged');
+      expect(r.search.steps.find((s) => s.id === 'relics').improved).toBe(true);
+      expect(r.search.steps.find((s) => s.id === 'pet').improved).toBe(false);
+    }
+    // pet is visited once per pass; every accept of relics adds a visit of relics before pet is reached
+    expect(visitsOf(on, 'relics')).toBeGreaterThan(visitsOf(on, 'pet'));
+    expect(visitsOf(off, 'relics')).toBe(visitsOf(off, 'pet'));
+  });
+});
+
+describe('optimize: Minimise takes a limited number of finalists (simulation.md §Search, Finalists)', { timeout: 120000 }, () => {
+  const character = edit((raw) => {
+    addNearEqualGlyphs(raw);
+  });
+  // δ = 0 keeps a near-equal glyph row open, so the search ends with its optimum and one contender
+  const req = { character, presetId: 'p1', target: SHORT, space: only('minorGlyphs'), effort: { ...TINY, delta: 0 }, seed: 3 };
+
+  it('a win-rate style objective defaults to FINALIST_MAX and any other to no limit; an override is a benchmark switch and changes the run key', () => {
+    expect(resolveEffort({ level: 'quick' }, { deltaKind: 'absolute' }).maxFinalists).toBe(FINALIST_MAX);
+    expect(resolveEffort({ level: 'quick' }, { deltaKind: 'relative' }).maxFinalists).toBe(Infinity);
+    expect(resolveEffort({ level: 'quick', maxFinalists: Infinity }, { deltaKind: 'absolute' }).maxFinalists).toBe(Infinity);
+    for (const bad of [0, -1, 2.5, '3', null]) expect(resolveEffort({ level: 'quick', maxFinalists: bad }, { deltaKind: 'absolute' }).maxFinalists).toBe(FINALIST_MAX);
+    expect(prepare({ ...req, effort: { ...req.effort, maxFinalists: 3 } }).requestKey).not.toBe(prepare(req).requestKey);
+  });
+
+  it('finer looks are on for a PVP win rate only; an override is a benchmark switch and changes the run key', () => {
+    expect(resolveEffort('standard', { kind: 'pvp-winrate', deltaKind: 'absolute' }).fineLooks).toBe(true);
+    expect(resolveEffort('standard', { kind: 'win-chance', deltaKind: 'absolute' }).fineLooks).toBe(false);
+    expect(resolveEffort('standard', { kind: 'dps', deltaKind: 'relative' }).fineLooks).toBe(false);
+    expect(resolveEffort({ level: 'standard', fineLooks: false }, { kind: 'pvp-winrate', deltaKind: 'absolute' }).fineLooks).toBe(false);
+    expect(resolveEffort({ level: 'standard', fineLooks: true }, { kind: 'dps', deltaKind: 'relative' }).fineLooks).toBe(true);
+    expect(resolveEffort({ level: 'standard', fineLooks: 'yes' }, { kind: 'dps', deltaKind: 'relative' }).fineLooks).toBe(false);
+    expect(prepare({ ...req, effort: { ...req.effort, fineLooks: true } }).requestKey).not.toBe(prepare(req).requestKey);
+    expect(prepare({ ...req, effort: { ...req.effort, fineLooks: true } }).effort.fineLooks).toBe(true);
+  });
+
+  it('the optimum always goes through; contenders past the limit are left out', async () => {
+    const all = await optimize(req);
+    const one = await optimize({ ...req, effort: { ...req.effort, maxFinalists: 1 } });
+    expect(all.rows.map((x) => x.vsBaseline.verdict)).toEqual(['better', 'unresolved']);
+    expect(one.rows.map((x) => x.key)).toEqual([all.rows[0].key]);
+    expect(one.phases.find((p) => p.id === 'minimise').fights).toBeLessThanOrEqual(all.phases.find((p) => p.id === 'minimise').fights);
   });
 });

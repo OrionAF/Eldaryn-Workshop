@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { parseDropBatch, prepareBatch, entryResults, judgeEntry, rankEntries, screenKeep, screenScore, withQualityVariants, dropKeyOf } from './dropBatch.js';
+import { parseDropBatch, prepareBatch, entryResults, judgeEntry, rankEntries, screenKeep, screenScore, withQualityVariants, dropKeyOf, removedDrops } from './dropBatch.js';
 import { secondaryStatMaxValue, itemAtFullQuality } from '../model/equipment.js';
 import { runSwapMetrics } from './swap.js';
 import { fixtureCharacter } from '../build/fixtures.js';
@@ -70,6 +70,17 @@ describe('parseDropBatch', () => {
     const r = parseDropBatch(bag, locked);
     expect(r.entries.map((e) => e.name)).toEqual(['Test Helm']);
     expect(r.skipped).toEqual([{ name: 'Void Belt', reason: expect.stringContaining('not unlocked') }]);
+  });
+
+  it('a Rift hunt response lists the Rift bag under pendingItems: each item goes to its own realm', () => {
+    const rift = (o) => bagItem({ realm: 'OBLIVION', ...o });
+    const hunt = { realm: 'OBLIVION', pendingItems: [rift({ id: 'a', name: 'Rift Core', slot: 'RIFT_CORE' }), rift({ id: 'b', name: 'Void Belt', slot: 'BELT' })] };
+    const r = parseDropBatch(hunt, warrior());
+    expect(r.skipped).toEqual([]);
+    expect(r.entries.map((e) => [e.key, e.name, e.realm])).toEqual([['oblivion:0', 'Rift Core', 'oblivion'], ['oblivion:1', 'Void Belt', 'oblivion']]);
+    // the same item in both lists counts once
+    const both = parseDropBatch({ ...hunt, oblivionPendingItems: hunt.pendingItems }, warrior());
+    expect(both.entries.map((e) => e.key)).toEqual(['oblivion:0', 'oblivion:1']);
   });
 
   it('a base item in an Oblivion-only slot is skipped', () => {
@@ -300,5 +311,29 @@ describe('Quality 100 variants', () => {
     ]);
     expect(request.entries.map((e) => e.key)).toEqual(list.map((e) => e.key));
     expect(prepareBatch(warrior(), [helm, full], { ...goalOpts, combine: true }).request.pools).toBeUndefined();
+  });
+});
+
+describe('removedDrops', () => {
+  const bagOf = (items) => parseDropBatch({ pendingItems: items }, warrior()).entries;
+  const all = real.pendingItems;
+
+  it('names the drops a later reading no longer holds, by content (keys shift)', () => {
+    const cur = bagOf(all);
+    expect(removedDrops(cur, bagOf(all))).toEqual([]);
+    expect(removedDrops(cur, bagOf(all.filter((_, i) => i !== 1)))).toEqual([cur[1].key]);
+    expect(removedDrops(cur, [])).toEqual(cur.map((e) => e.key));
+  });
+
+  it('is null when the later reading holds a drop the list does not', () => {
+    const cur = bagOf(all);
+    expect(removedDrops(cur, bagOf([...all.slice(1), { ...all[0], name: 'Another' }]))).toBeNull();
+    expect(removedDrops(bagOf(all.slice(1)), cur)).toBeNull();
+  });
+
+  it('counts identical drops: one of two gone removes the later one', () => {
+    const cur = bagOf([all[0], all[1], all[0]]);
+    expect(removedDrops(cur, bagOf([all[0], all[1]]))).toEqual([cur[2].key]);
+    expect(removedDrops(cur, bagOf([all[0], all[0], all[0]]))).toBeNull();
   });
 });

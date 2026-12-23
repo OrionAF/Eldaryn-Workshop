@@ -75,9 +75,9 @@ describe('real raid log (raid_4 step 8, Mystic L74, lost at 2450 ms)', () => {
     k.totalDuration = 2460;
     expect(rule(check(k), 'mob-swings').status).toBe('fail');
     const e = clone();
-    at(e, 2450, 4).timestamp -= 10; // 1 660 is a legal gap (a carry of 7-9 ms after the first swing)
+    at(e, 2450, 4).timestamp -= 10; // 1 660 after the first swing: its start point is known, so this is off too
     e.totalDuration = 2440;
-    expect(rule(check(e), 'mob-swings').status).toBe('pass');
+    expect(rule(check(e), 'mob-swings').status).toBe('fail');
   });
 
   it('a wrong bystander hit size fails', () => {

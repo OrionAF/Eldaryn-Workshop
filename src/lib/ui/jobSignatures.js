@@ -18,11 +18,25 @@ export function dropSignature(character, extra = '') {
   return jobSignature({ characterKey: c?.id ?? '', presetId: '', inputs: JSON.stringify([c?.equipment, c?.presets, c?.drop ?? null, c?.dropCheck ?? null, extra]) });
 }
 
-/** One duel job; null when the character, opponent or preset is gone. */
-export function duelSignature(character, presetId, opponentId, seatId, n) {
+/**
+ * One duel job; null when the character, opponent or preset is gone. `realm` is the one the run used
+ * (`meta.realm`; jobs saved before it existed fought with base gear), not the one the character is in: switching
+ * realm does not make a run stale, the page says which gear it used instead.
+ */
+export function duelSignature(character, presetId, opponentId, seatId, n, realm = 'base') {
   const o = character?.opponents.find((x) => x.id === opponentId);
   if (!character || !o || !character.presets.some((p) => p.id === presetId)) return null;
-  const inputs = metricKey('duel-inputs', presetDuelFighter(character, presetId), opponentFighter(o), seatId, n);
+  const inputs = metricKey('duel-inputs', presetDuelFighter(character, presetId, { realm }), opponentFighter(o), seatId, n);
+  return jobSignature({ characterKey: character.id, presetId, inputs });
+}
+
+/**
+ * One Fortress boss run of the Duel page; null when the character or preset is gone. Only the fortress group is
+ * part of it: stars, the shield and defender kills scale the credit after the run (features/fortressDuel.js).
+ */
+export function fortressDuelSignature(character, presetId, group, n, realm = 'base') {
+  if (!character || !character.presets.some((p) => p.id === presetId)) return null;
+  const inputs = metricKey('fortress-duel-inputs', presetDuelFighter(character, presetId, { realm }), group, n);
   return jobSignature({ characterKey: character.id, presetId, inputs });
 }
 
@@ -51,7 +65,9 @@ export function restoredJobSignature(job, findCharacter) {
     case 'optimiser':
       return character.presets.some((p) => p.id === m.presetId) ? signatureOf(character, m.presetId) : null;
     case 'duel':
-      return duelSignature(character, m.presetId, m.opponentId, m.seat, m.n);
+      return m.boss
+        ? fortressDuelSignature(character, m.presetId, m.boss.group, m.n, m.realm)
+        : duelSignature(character, m.presetId, m.opponentId, m.seat, m.n, m.realm);
     case 'oblivion-floors':
       return floorScanSignature(character, job.meta?.opts);
     case 'drop':

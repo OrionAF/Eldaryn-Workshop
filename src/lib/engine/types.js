@@ -6,7 +6,7 @@
 
 /**
  * SecondaryStatType enum names (stats.md §1.2, L665656-665713).
- * @typedef {'ATTACK_SPEED'|'DOUBLE_HIT'|'CRIT_CHANCE'|'CRIT_DAMAGE'|'HP_REGEN'|'LIFESTEAL'|'HEALTH_PERCENT'|'ATTACK_PERCENT'|'DAMAGE_REDUCTION'|'BLOCK_CHANCE'|'MISS_CHANCE'|'BLIND_CHANCE'|'PARALYZE_CHANCE'|'PENETRATION'|'PVP_ATTACK'|'PVP_DEFENSE'|'SPELL_DAMAGE'|'SPELL_RESIST'|'SPELL_CRIT_CHANCE'|'SPELL_VAMP'|'DISRUPTION_CHANCE'|'FEAR_CHANCE'|'MINION_ATTACK'|'MINION_HEALTH'|'MINION_CRIT_CHANCE'|'MINION_LIFESTEAL'|'SOUL_LINK'|'MINION_ATTACK_SPEED'|'OBLIVION_POWER'} SecondaryStatType
+ * @typedef {'ATTACK_SPEED'|'DOUBLE_HIT'|'CRIT_CHANCE'|'CRIT_DAMAGE'|'HP_REGEN'|'LIFESTEAL'|'HEALTH_PERCENT'|'ATTACK_PERCENT'|'DAMAGE_REDUCTION'|'BLOCK_CHANCE'|'MISS_CHANCE'|'BLIND_CHANCE'|'PARALYZE_CHANCE'|'PENETRATION'|'PVP_ATTACK'|'PVP_DEFENSE'|'SPELL_DAMAGE'|'SPELL_RESIST'|'SPELL_CRIT_CHANCE'|'SPELL_VAMP'|'DISRUPTION_CHANCE'|'FEAR_CHANCE'|'MINION_ATTACK'|'MINION_HEALTH'|'MINION_CRIT_CHANCE'|'MINION_LIFESTEAL'|'SOUL_LINK'|'MINION_ATTACK_SPEED'|'MINION_PENETRATION'|'OBLIVION_POWER'} SecondaryStatType
  */
 
 /**
@@ -24,6 +24,16 @@
  * @property {{attack: number, hp: number}} primaryStats
  * @property {SecondaryStat[]} secondaryStats
  * @property {{type: 'FLAME'|'EARTHEN'|'DARK', value: number}|null} [conduit]
+ * @property {{effect: string, rarity: string}} [godstone]  the Godstone of the Weapon or Offhand slot it is worn in (Game/forge.md §6)
+ * @property {ForgePieces} [upgrades]  the gem, seal and kits that work on it (engine/sources/forge.js)
+ */
+
+/**
+ * Gem, seal and enhancement kits of one item or slot (model/forge.js); keys are absent when empty.
+ * @typedef {Object} ForgePieces
+ * @property {{rarity: string, stats: string[]}} [gem]
+ * @property {{rarity: string, stat: string}} [seal]
+ * @property {{p0?: string, p1?: string, p2?: string}} [kits]  kit rarity per secondary
  */
 
 /**
@@ -113,6 +123,7 @@
  * @property {number} minionLifesteal
  * @property {number} soulLink
  * @property {number} minionAttackSpeed
+ * @property {number} minionPenetration  since 3.0.2
  */
 
 /**
@@ -156,6 +167,7 @@
  * @property {number|null} spellVampFlat
  * @property {number|null} minionHealthPercent  since 2.7.4 (Radiant Necromancer)
  * @property {number|null} soulLinkFlat  since 2.7.4 (Radiant Necromancer)
+ * @property {number|null} minionPenetrationFlat  since 3.0.2 (Shadow Necromancer)
  */
 
 /** @typedef {StoneBonuses} UnusedBonuses  (a7: never populated by the client; pass undefined) */
@@ -183,6 +195,7 @@
  * a10 mount bonuses (L1216801-1216883): no flat Attack/HP, no PVP. Both hpPercent and
  * healthPercent feed the HP% bucket.
  * @typedef {Object} MountBonuses
+ * @property {{property: string, rarity: string}} [mythicGlyph]  the socketed mythic glyph's property
  * @property {number} attackPercent
  * @property {number} hpPercent
  * @property {number} healthPercent
@@ -209,6 +222,7 @@
  * @property {number} minionCritChance
  * @property {number} minionLifesteal
  * @property {number} minionAttackSpeed
+ * @property {number} minionPenetration  since 3.0.2
  * @property {number} soulLink
  */
 
@@ -217,6 +231,10 @@
  * Attack/HP are floored; Attack Speed / Crit Damage totals are multipliers to 2 dp.
  * `raw*` is present only when the raw value exceeds the soft cap.
  * @typedef {Object} ComputedStats
+ * @property {import('./core/godstones.js').GodstoneProc[]} [godstoneStrike]  fight effects, absent when there are none
+ * @property {import('./core/godstones.js').GodstoneProc[]} [godstoneGuard]
+ * @property {import('./core/godstones.js').GodstoneProc[]} [godstoneSpell]
+ * @property {import('./core/mythicGlyph.js').MythicProc} [mythicGlyph]
  * @property {number} [stanceDazeChance]
  * @property {number} [stanceDazeDurationMs]
  * @property {number} [stanceDazePenFactor]
@@ -252,6 +270,7 @@
  * @property {number} totalMinionLifesteal
  * @property {number} totalSoulLink
  * @property {number} totalMinionAttackSpeed
+ * @property {number} totalMinionPenetration  since 3.0.2
  * @property {number} totalDominion
  * @property {number} totalOblivionPower
  * @property {number} totalFlameConduit
@@ -276,6 +295,7 @@
  * @property {number} [rawMinionCritChance]
  * @property {number} [rawMinionLifesteal]
  * @property {number} [rawSoulLink]
+ * @property {number} [rawMinionPenetration]
  */
 
 /**

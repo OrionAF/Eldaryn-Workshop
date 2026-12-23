@@ -222,6 +222,10 @@ describe('player swing: negate and penetration (L1086436-1086449, L1086762-10868
     // base 20, crit x2 = 40, DR 50 -> 20
     expect(r.events[0].damage).toBe(20);
     expect(rng.draws).toBe(2);
+    // 2.10.2: the row carries the crit (combat-pve.md §5.4); a non-crit pierce has no isCrit key
+    expect(r.events[0].isCrit).toBe(true);
+    const plain = run(player({ penetration: 20, critChance: 50 }), mob({ blockChance: 30 }), { timers: P_DUE, rng: scripted([0.05, 0.99]) });
+    expect('isCrit' in plain.r.events[0]).toBe(false);
   });
   it('a defender with any Miss fully avoids: no pierce', () => {
     const { r } = run(player({ penetration: 50 }), mob({ blockChance: 5, missChance: 25 }), { timers: P_DUE, rng: scripted([0.05]) });
@@ -372,6 +376,28 @@ describe('minion swing (L1086910-1086950)', () => {
     expect(types).toEqual(['attacker_hit', 'minion_crit']);
     expect(r.events[1].damage).toBe(100); // round(50 * 2)
     expect(rng.draws).toBe(2);
+  });
+  it('3.0.1: the enemy Block stops the swing: 0 damage, a plain minion_hit flagged swingBlocked, no Reap', () => {
+    const m = minionFor({ timer: 900, critChance: 10, reap: { chancePercent: 100, paralyzeMs: 1000, cooldownMs: 5000 } });
+    const rng = scripted([PASS, 0.29]); // minion crit, then blocked
+    const { r, types } = run(player(), mob({ blockChance: 30 }), { timers: IDLE, rng, opts: { minion: m } });
+    expect(types).toEqual(['minion_hit']);
+    expect(r.events[0]).toMatchObject({ damage: 0, defenderHp: 1000, swingBlocked: true });
+    expect(rng.draws).toBe(2);
+  });
+  it('3.0.1: a blocked swing leaks attack x Penetration through DR; any enemy Miss Chance makes it a miss', () => {
+    const m = minionFor({ timer: 900, penetration: 40 });
+    const a = run(player(), mob({ blockChance: 30, damageReduction: 20 }), { timers: IDLE, rng: scripted([PASS]), opts: { minion: m } });
+    expect(a.r.events[0]).toMatchObject({ type: 'minion_hit', damage: 16, swingBlocked: true }); // round(50 * 0.4) = 20, * 0.8
+    const n = minionFor({ timer: 900, penetration: 40 });
+    const b = run(player(), mob({ blockChance: 30, missChance: 5 }), { timers: IDLE, rng: scripted([PASS]), opts: { minion: n } });
+    expect(b.r.events[0]).toMatchObject({ type: 'minion_hit', damage: 0, swingMissed: true });
+  });
+  it('3.0.1: a swing past the Block / Miss roll lands as before', () => {
+    const m = minionFor({ timer: 900 });
+    const rng = scripted([0.3]);
+    const { r } = run(player(), mob({ blockChance: 30 }), { timers: IDLE, rng, opts: { minion: m } });
+    expect(r.events[0]).toEqual({ timestamp: r.events[0].timestamp, type: 'minion_hit', damage: 50, attackerHp: r.events[0].attackerHp, defenderHp: 950 });
   });
   it('a dead minion does not swing and draws nothing', () => {
     const m = minionFor({ timer: 900, alive: false, hp: 0 });

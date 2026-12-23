@@ -6,6 +6,9 @@ import { normaliseCharacter } from '../model/index.js';
 import { BLOCKS } from '../search/space.js';
 import { metricKey, clearMetricCache } from '../engine/metrics.js';
 import { searchCharacter, runIsStale } from '../ui/optimiserSetup.js';
+import { pickCelestialHold } from '../search/celestialObjective.js';
+import { resolveTarget, makeObjective } from '../search/objectives.js';
+import { buildFighter } from '../build/fighter.js';
 
 beforeEach(() => clearMetricCache());
 
@@ -69,6 +72,32 @@ describe('deepCheck', () => {
     expect(['pass', 'below', 'unresolved', 'fail']).toContain(r.guards[0].guard.status);
   });
 
+  it('a Celestial goal on Hold: the hold count is picked once, and both searches and the confirmation use it', async () => {
+    const c = warrior();
+    const target = { kind: 'celestial', difficulty: 'NORMAL', level: 40, partner: null, tactics: { focus: 'HOLD' } };
+    const goal = { id: 'cel', target, objective: { kind: 'win-chance' } };
+    const guard = { id: 'gd', target: { ...target }, objective: { kind: 'win-chance' }, role: 'guard', guard: { target: 0.5 } };
+    const picked = pickCelestialHold(target, { character: c, fighter: buildFighter(c, c.presets[0].id), objective: goal.objective }).target;
+    expect(Number.isInteger(picked.tactics.holdCount)).toBe(true);
+    // the confirmation's goals carry the number, the judge and the guard alike
+    const confirmed = [];
+    const phaseScope = () => ({
+      sampleFor: (g) => {
+        confirmed.push(g.target.tactics.holdCount);
+        return makeObjective(g.objective, resolveTarget(g.target, { character: c, partner: null })).sample;
+      },
+      close: () => {},
+    });
+    const o = { goal, guards: [guard], space: only('mount'), effort: { ...TINY, maxN: 8 }, n0: 8, maxN: 16 };
+    const auto = await deepCheck(req(c, o), { phaseScope });
+    expect(auto.status).toBe('done');
+    expect(confirmed.length).toBeGreaterThan(0);
+    expect(new Set(confirmed)).toEqual(new Set([picked.tactics.holdCount]));
+    // and the whole check is the one with that count typed into the goal: no phase picked another
+    const typed = await deepCheck(req(c, { ...o, goal: { ...goal, target: picked }, guards: [{ ...guard, target: picked }] }));
+    expect(stable(typed)).toEqual(stable(auto));
+  }, 120_000);
+
   it('runs through the worker task inline (no pool)', async () => {
     const r = await dropDeepCheck(req(warrior()));
     expect(r.status).toBe('done');
@@ -84,7 +113,7 @@ describe('reusableRun and winnerOf', () => {
   const pid = c.presets[0].id;
   const run = (o = {}) => ({
     schema: 2, id: 'r1', presetId: pid, headline: { aborted: false }, target: { kind: 'dummy', key: null }, objective: { kind: 'dps' },
-    space: only(...BLOCKS.filter((b) => !['relicUpgrades', 'relicPurchases', 'awakening'].includes(b))),
+    space: only(...BLOCKS.filter((b) => !['forge', 'relicUpgrades', 'relicPurchases', 'awakening'].includes(b))),
     characterKey: metricKey('character', searchCharacter(c)),
     detail: { baseline: { candidate: { b: 1 } }, rows: [{ rank: 1, isBaseline: false, candidate: { x: 1 }, vsBaseline: { verdict: 'better' } }] }, ...o,
   });
@@ -97,6 +126,7 @@ describe('reusableRun and winnerOf', () => {
     // a changed character, another preset, another target, another space, or a cancelled run: no reuse
     expect(reusableRun([run({ target: { key: tk }, characterKey: 'old' })], { presetId: pid, goal: GOAL, character: c, isCurrent })).toBeNull();
     expect(reusableRun([run({ target: { key: tk }, presetId: 'other' })], { presetId: pid, goal: GOAL, character: c, isCurrent })).toBeNull();
+    expect(reusableRun([run({ target: { key: tk } })], { presetId: pid, goal: GOAL, realm: 'oblivion', character: c, isCurrent })).toBeNull(); // a base-gear run
     expect(reusableRun([run({ target: { key: 'x' } })], { presetId: pid, goal: GOAL, character: c, isCurrent })).toBeNull();
     expect(reusableRun([run({ target: { key: tk } })], { presetId: pid, goal: GOAL, space: DEEP_SPACES.light, character: c, isCurrent })).toBeNull();
     expect(reusableRun([run({ target: { key: tk }, headline: { aborted: true } })], { presetId: pid, goal: GOAL, character: c, isCurrent })).toBeNull();

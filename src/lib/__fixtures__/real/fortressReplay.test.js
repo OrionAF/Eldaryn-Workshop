@@ -8,6 +8,7 @@ import { normaliseCharacter } from '../../model/index.js';
 import { gameProfileToCharacter } from '../../model/gameProfile.js';
 import { buildFighter } from '../../build/fighter.js';
 import { fortressReplayCheck, FORTRESS_REPLAY_RULES } from '../../engine/pve/fortressReplay.js';
+import { FORTRESS_FIGHT_RULES } from '../../engine/pve/fortressBoss.js';
 
 const c = normaliseCharacter(gameProfileToCharacter(profile));
 const attacker = buildFighter(c, c.activePresetId);
@@ -88,14 +89,19 @@ describe('real Fortress boss fight (TOP, Sentinel L85)', () => {
 });
 
 describe('real Fortress boss fight (CORE, Necromancer, 2026-11-22 live feed)', () => {
-  it('the CORE boss has spell resist 30, and the check holds the log to it', async () => {
+  it('the CORE log has spell resist 30; a group value from a server log holds a log to it', async () => {
     const core = (await import('./fortress-boss-core-fight.json')).default;
     expect(core.bossName).toBe('Core Overlord');
     expect(core.bossSpellResist).toBe(30);
-    const report = fortressReplayCheck(core, { group: 'CORE' });
+    // this log predates 2.10.2 (40 in the client table since): against the default rules its 30 is a note
+    const now = fortressReplayCheck(core, { group: 'CORE' });
+    expect(now.mismatches.filter((m) => m.rule === 'boss')).toEqual([]);
+    expect(rule(now, 'boss').note).toMatch(/CORE's spell resist is not yet known \(the model assumes 40\); this log says 30/);
+    const logged = { ...FORTRESS_FIGHT_RULES, bossSpellResistByGroup: { CORE: 30 } };
+    const report = fortressReplayCheck(core, { group: 'CORE', rules: logged });
     expect(rule(report, 'boss').failed).toBe(0);
     expect(report.mismatches.filter((m) => m.rule === 'boss')).toEqual([]);
-    const wrong = fortressReplayCheck({ ...core, bossSpellResist: 20 }, { group: 'CORE' });
+    const wrong = fortressReplayCheck({ ...core, bossSpellResist: 20 }, { group: 'CORE', rules: logged });
     expect(wrong.mismatches.find((m) => m.rule === 'boss')).toMatchObject({ expected: 30, actual: 20 });
   });
 
@@ -103,6 +109,6 @@ describe('real Fortress boss fight (CORE, Necromancer, 2026-11-22 live feed)', (
     const report = fortressReplayCheck({ ...clone(), bossName: 'x', bossSpellResist: 45 }, { group: 'BOTTOM' });
     const boss = rule(report, 'boss');
     expect(report.mismatches.filter((m) => m.rule === 'boss' && /SpellResist/.test(m.message))).toEqual([]);
-    expect(boss.note).toMatch(/BOTTOM's spell resist is not yet known \(the model assumes 20\); this log says 45/);
+    expect(boss.note).toMatch(/BOTTOM's spell resist is not yet known \(the model assumes 40\); this log says 45/);
   });
 });
