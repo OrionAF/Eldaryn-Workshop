@@ -23,6 +23,7 @@
     min = null,
     max = null,
     nullable = false,
+    placeholder = null, // a number shown greyed while the field is empty (what a blank field stands for)
     error = '',
     disabled = false,
     hideLabel = false, // the label stays for assistive tech and tests, visually hidden (a column header names it)
@@ -79,6 +80,7 @@
         autocomplete="off"
         {disabled}
         value={shown}
+        placeholder={placeholder == null ? undefined : fmt(placeholder)}
         aria-invalid={shownError ? 'true' : undefined}
         aria-describedby={describedBy}
         oninput={(e) => (draft = e.currentTarget.value)}
@@ -147,6 +149,7 @@
   input {
     flex: 1;
     width: 100%;
+    height: 100%; /* the whole box takes the tap, not only the text line */
     min-width: 0;
     padding: 0;
     border-radius: 0;
@@ -156,6 +159,7 @@
     font: inherit;
     text-align: right;
   }
+  input::placeholder { color: var(--text-muted); opacity: 1; }
   input:focus-visible { outline: none; }
   .input:has(input:focus-visible) { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-offset); }
   .unit { color: var(--text-muted); font-family: var(--font-ui); font-size: var(--fs-12); }

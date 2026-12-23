@@ -5,13 +5,17 @@
    * and the Optimiser read this library; this page is where it is written.
    */
   import { rosterStore } from '../../lib/rosterStore.svelte.js';
+  import { activeRealmOf } from '../../lib/model/oblivion.js';
   import { go } from '../../lib/router.svelte.js';
   import { requestImportFocus } from '../../lib/importFlow.svelte.js';
   import { prefs } from '../../lib/prefs.svelte.js';
   import { loadUi, saveUi } from '../../lib/uiState.js';
+  import { noteOpponentViewed } from '../../lib/ui/lastOpponent.js';
   import { SPECS, classLabel } from '../../lib/game/classes.js';
   import { MAX_OPPONENTS } from '../../lib/model/opponents.js';
   import { opponentFighter, missingStats } from '../../lib/features/duel.js';
+  import { deleteAllOpponentsWithUndo } from '../../lib/deleteUndo.js';
+  import ConfirmButton from '../ConfirmButton.svelte';
   import Panel from '../ui/Panel.svelte';
   import Select from '../ui/Select.svelte';
   import Button from '../ui/Button.svelte';
@@ -41,6 +45,7 @@
   function pick(id) {
     selectedId = id;
     saveUi({ opponents: { selectedId: id } });
+    noteOpponentViewed(character.id, id);
   }
   let newSpec = $state('WARRIOR_DPS');
   let cloneSpecPick = $state(null); // null: follow the chosen preset's talent-set spec
@@ -78,11 +83,14 @@
     if (id) pick(id);
     else setStatus(`At most ${MAX_OPPONENTS} saved opponents.`);
   }
+  function removeAll() {
+    if (deleteAllOpponentsWithUndo()) pick(null);
+  }
   function clone() {
     const id = rosterStore.cloneOpponentFromPreset(clonePreset, cloneSpec);
     if (id) {
       pick(id);
-      setStatus('Copied your preset. Adjust the stats to match the real opponent.');
+      setStatus(`Copied your preset${activeRealmOf(character) === 'oblivion' ? ' in your Oblivion gear' : ''}. Adjust the stats to match the real opponent.`);
     } else setStatus(`At most ${MAX_OPPONENTS} saved opponents.`);
   }
 </script>
@@ -113,6 +121,10 @@
               </li>
             {/each}
           </ul>
+          <div class="clear">
+            <ConfirmButton size="small" variant="ghost" label="Remove all" confirmLabel="Confirm remove all"
+              prompt={`Remove all ${character.opponents.length} saved opponents?`} onConfirm={removeAll} />
+          </div>
         {:else if allRows.length}
           <EmptyState title="No opponent matches" text="Clear the filter to see all saved opponents." />
         {:else}
@@ -221,4 +233,5 @@
   .state { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--text-muted); font-size: var(--fs-12); }
   .state.warn { color: var(--verdict-warn, var(--text-soft)); }
   .note { margin: 0; font-size: var(--fs-13); color: var(--text-soft); }
+  .clear { display: flex; justify-content: flex-end; margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--line-hairline); }
 </style>

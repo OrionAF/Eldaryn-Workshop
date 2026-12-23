@@ -101,7 +101,7 @@ describe('world boss', () => {
     const n = worldBossMob('NONE');
     expect([n.hp, n.blockChance, n.fightDurationMs]).toEqual([20000000000, 0, 60000]);
     const f = worldBossMob('FORTIFIED');
-    expect([f.blockChance, f.stats.spellResist]).toEqual([80, 30]);
+    expect([f.blockChance, f.stats.spellResist]).toEqual([80, 60]); // 60 since 2.10.2
     const e = worldBossMob('ENRAGED');
     expect([e.attackSpeed, e.fightDurationMs, e.affinity.lethal]).toEqual([1, 360000, true]);
     expect(worldBossMob('x')).toBeNull();

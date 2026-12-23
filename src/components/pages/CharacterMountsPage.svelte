@@ -74,14 +74,9 @@
   const mountList = (list) => (list.length ? list.map((m) => mountName(m.id)).join(', ') : null);
 
   const verdicts = $derived(glyphVerdicts(glyphs, mounts));
-  const usage = $derived(glyphUsage(character?.runs));
-  const ZERO = { all: 0, pvp: 0, pve: 0 };
-  /** {picked, results} for a glyph the results could have picked (unsealed, its tier searched at least once), else null. */
-  const usageOf = (g) => {
-    const results = usage.results[glyphTier(g.glyphType)];
-    if (g.sealed || !results || results.all === 0 || (glyphTier(g.glyphType) === 'minor' && !g.secondary)) return null;
-    return { picked: usage.picked.get(g.id) ?? ZERO, results };
-  };
+  const usage = $derived(glyphUsage(character?.runs, character?.ownedSince));
+  /** {picked, results} over the results whose search had this glyph; null for one no result has had, or a sealed one. */
+  const usageOf = (g) => (g.sealed || (glyphTier(g.glyphType) === 'minor' && !g.secondary) ? null : usage.of(g.id, glyphTier(g.glyphType)));
   const FILTERS = {
     all: () => true,
     usable: (g) => !g.sealed,
@@ -207,7 +202,7 @@
             {:else}
               Each glyph says how often the best build of a saved Optimiser result picked it:
               <span class="mono">{usage.results.minor.all}</span> {usage.results.minor.all === 1 ? 'result' : 'results'} searched minor glyphs,
-              <span class="mono">{usage.results.major.all}</span> major. It covers only the targets you have run.
+              <span class="mono">{usage.results.major.all}</span> major. A glyph counts from the first result known to have had it, so a new one says nothing until it has been in a run. It covers only the targets you have run.
             {/if}
           </p>
           {#if basis}

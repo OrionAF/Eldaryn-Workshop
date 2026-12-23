@@ -176,6 +176,7 @@ export function resolveCelestialTarget(raw, { character, partner } = {}) {
   const timeLimitMs = celestialDifficulty(difficulty).timeLimitMs;
   return {
     kind: CELESTIAL_TARGET_KIND, spec, key: stableStringify({ ...spec, level, partnerKey }),
+    // Normal and Hard can only be started from the base realm (Game/pve-content.md §9)
     realm: 'base', enemy: null, maxMs: timeLimitMs, seconds: timeLimitMs / 1000, opts: {},
     mode: 'celestial', fidelity: 'server-model',
     assumptions: [...Object.values(CELESTIAL_ASSUMPTIONS).map((a) => ({ id: a.key, label: a.text })), partnerLabel(mate)],

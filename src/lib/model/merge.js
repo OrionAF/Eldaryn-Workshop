@@ -5,12 +5,12 @@
 // is kept. Character-wide data the profile carries (class, level, both gear sets, stones, talents,
 // pets, mounts, glyphs, sigils, relics, awakening, transcendence, skills, fortress, Oblivion) comes from
 // the profile. Kept from the existing character: id, name, the base residual, saved opponents, run
-// history and the Drop Check state and goals. Presets are merged (mergePresets; rule in data-model.md §7.1).
+// history, the Drop Check state and goals, and the profession (a profile does not carry it). Presets are merged (mergePresets; rule in data-model.md §7.1).
 import { normaliseCharacter } from './index.js';
 import { MAX_PRESETS } from './presets.js';
 
 /** Fields the existing character keeps. `presets` / `activePresetId` are merged; everything else comes from the profile. */
-export const KEPT_ON_UPDATE = Object.freeze(['id', 'name', 'baseResidual', 'opponents', 'runs', 'drop', 'dropCheck']);
+export const KEPT_ON_UPDATE = Object.freeze(['id', 'name', 'baseResidual', 'opponents', 'runs', 'ownedSince', 'drop', 'dropCheck', 'crafting']);
 
 /** Preset fields the game owns: everything but the id and the sheet. */
 const GAME_PRESET_FIELDS = ['name', 'equipmentSet', 'talentSet', 'petId', 'mountId', 'relicIds', 'sigilSpecies', 'utilitySigilSpecies', 'ancientSigilSpecies', 'transcendencePresetId'];
@@ -86,6 +86,8 @@ export function mergeProfileIntoCharacter(existing, incoming, { report } = {}) {
     merged[key] = KEPT_ON_UPDATE.includes(key) ? clone(existing[key]) : clone(incoming[key]);
   }
   for (const key of KEPT_ON_UPDATE) if (!(key in merged)) merged[key] = clone(existing[key]);
+  // a profile that does not say how much Ichor is earned (an older capture) keeps the figure already known
+  if (merged.transcendence && merged.transcendence.ichorEarned == null) merged.transcendence.ichorEarned = existing.transcendence?.ichorEarned ?? null;
 
   const { presets, activePresetId, liveId, dropped } = mergePresets(existing, incoming);
   merged.presets = presets;
@@ -129,11 +131,13 @@ export function describeProfileUpdate(existing, incoming) {
   if (existing.class !== incoming.class) lines.push(`class ${existing.class ?? 'none'} to ${incoming.class}`);
   if (existing.level !== incoming.level) lines.push(`level ${existing.level} to ${incoming.level}`);
   for (const [key, label] of SETS) {
-    const a = existing.equipment?.[key]?.items ?? {};
-    const b = incoming.equipment?.[key]?.items ?? {};
-    const slots = new Set([...Object.keys(a), ...Object.keys(b)]);
+    // a slot is its item plus what stays on the slot: the Godstone and the permanent Forge pieces
+    const a = existing.equipment?.[key];
+    const b = incoming.equipment?.[key];
+    const at = (equip, slot) => [equip?.items?.[slot] ?? null, equip?.godstones?.[slot] ?? null, equip?.forge?.[slot] ?? null];
+    const slots = new Set([...Object.keys(a?.items ?? {}), ...Object.keys(b?.items ?? {})]);
     let changed = 0;
-    for (const slot of slots) if (!same(a[slot] ?? null, b[slot] ?? null)) changed++;
+    for (const slot of slots) if (!same(at(a, slot), at(b, slot))) changed++;
     if (changed) lines.push(`gear changed in ${label}: ${changed} slot${changed === 1 ? '' : 's'}`);
   }
   const stoneDelta = (incoming.enchantStones?.length ?? 0) - (existing.enchantStones?.length ?? 0);

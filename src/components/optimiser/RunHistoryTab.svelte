@@ -103,6 +103,7 @@
             <button type="button" class="open" aria-expanded={openId === run.id} onclick={() => toggleOpen(run.id)}>{run.name}</button>
           {/if}
           <span class="meta num">{when(run.at)}</span>
+          {#if run.realm === 'oblivion'}<span class="tag rift">Oblivion gear</span>{/if}
           {#if run.pinned}<span class="tag">pinned</span>{/if}
           {#if run.applied}<span class="tag">applied</span>{/if}
           {#if run.schema !== 2}<span class="tag">older run</span>{/if}
@@ -144,6 +145,8 @@
               <OptimiserResults
                 {view}
                 presetName={run.presetName || 'the preset'}
+                character={rosterStore.current}
+                presetId={run.presetId ?? null}
                 unmeasured={() => run.schema !== 2}
                 onapply={onapply ? (row) => onapply(run, row) : null}
                 applyBlocked={runApplyBlock(run, rosterStore.current)}
@@ -186,6 +189,7 @@
   .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
   .text { margin: 0; color: var(--text-soft); font-size: var(--fs-13); }
   .tag { font-size: var(--fs-11); color: var(--text-soft); border: 1px solid var(--line-control); border-radius: var(--r-1); padding: 1px 6px; }
+  .tag.rift { color: var(--scope-oblivion); border-color: var(--frame-oblivion); }
   .body { display: grid; gap: var(--sp-3); }
   .edit { align-items: flex-end; }
   .name { display: grid; gap: 4px; flex: 1; min-width: 160px; }

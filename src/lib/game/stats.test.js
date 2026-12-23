@@ -12,7 +12,7 @@ import {
 describe('game/stats', () => {
   it('exposes every row of stats.json', () => {
     expect(STATS.length).toBe(statsData.stats.length);
-    expect(STATS.length).toBe(29);
+    expect(STATS.length).toBe(30);
   });
   it('looks up by computedKey and enum', () => {
     expect(statByKey('totalAttackSpeed').enumName).toBe('ATTACK_SPEED');
@@ -55,7 +55,7 @@ describe('game/classes', () => {
     }
   });
   it('attunement and sigil unlocks', () => {
-    expect([attunementBonus('WARRIOR'), attunementBonus('MYSTIC'), attunementBonus('NECROMANCER'), attunementBonus()]).toEqual([0, 1, 1, 0]);
+    expect([attunementBonus('WARRIOR'), attunementBonus('MYSTIC'), attunementBonus('NECROMANCER'), attunementBonus()]).toEqual([0, 1, 2, 0]);
     expect(sigilUnlockLevel('WARRIOR')).toBe(25);
     expect(sigilUnlockLevel('NECROMANCER')).toBe(17);
     expect(sigilUnlockLevel('X')).toBe(25);
@@ -63,6 +63,6 @@ describe('game/classes', () => {
   it('xp table and unique lists come from the JSON', () => {
     expect(XP_TABLE).toBe(classesData.xpTable);
     expect(XP_TABLE).toHaveLength(99);
-    expect(CLASS_UNIQUE_SECONDARY_STATS.NECROMANCER).toHaveLength(9);
+    expect(CLASS_UNIQUE_SECONDARY_STATS.NECROMANCER).toHaveLength(10);
   });
 });

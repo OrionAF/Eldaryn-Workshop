@@ -36,7 +36,7 @@
   import { dropFights } from '../../lib/calibration.js';
   import RunEstimate from '../ui/RunEstimate.svelte';
   import { dropHasStats } from '../../lib/model/drop.js';
-  import { parseDropBatch, prepareBatch, rankEntries, entryResults, judgeEntry, goalCharacter, withQualityVariants, dropKeyOf, BATCH_SIM } from '../../lib/features/dropBatch.js';
+  import { parseDropBatch, prepareBatch, rankEntries, entryResults, judgeEntry, goalCharacter, withQualityVariants, dropKeyOf, removedDrops, BATCH_SIM } from '../../lib/features/dropBatch.js';
   import { setCards, setLabelOf, chipFor, goalFigure, tally, tallyChips, runMoreRequest, isDowngrade, bagSummaryText, comboView } from '../../lib/features/dropView.js';
   import { EQUIP_SETS } from '../../lib/model/equipment.js';
   import { forestDomain } from '../../lib/ui/forestScale.js';
@@ -276,6 +276,8 @@
   const bagResults = $derived(bagJob?.result?.results ?? []);
   // Items applied to a set leave the list (view state, kept with the bag); the job's results stay indexed by import order.
   const applied = $derived(new Set(bag?.applied ?? []));
+  // drops that left the bag in the game are hidden the same way, and counted apart
+  const appliedCount = $derived(applied.size - (bag?.discarded ?? 0));
   // Quality (dropBatch.js withQualityVariants): a drop below Quality 100 is in the bag twice, as dropped and as
   // its Quality 100 variant. The list shows one of the two per drop; `applied` holds drop keys.
   const QUALITY = [
@@ -398,6 +400,18 @@
       return;
     }
     batchError = '';
+    // The same bag read again with drops gone from it (discarded in the game): they leave the list, and the
+    // check that already ran still stands for the rest. Anything else is a new bag.
+    const gone = bag && bagJob && !bagStale && bagJob.status !== 'failed' && bagJob.status !== 'cancelled' ? removedDrops(liveDrops, parsed.entries) : null;
+    if (gone) {
+      if (gone.length) {
+        if (gone.includes(expandedKey) || gone.includes(expandedKey?.replace('@q100', ''))) expandedKey = null;
+        keptBags.set(character.id, { ...bag, skipped: parsed.skipped, applied: [...(bag.applied ?? []), ...gone], discarded: (bag.discarded ?? 0) + gone.length });
+        bump += 1;
+        setStatus?.(`${gone.length} drop${gone.length === 1 ? '' : 's'} left the bag; the check was kept.`);
+      }
+      return;
+    }
     expandedKey = null;
     runBatch(parsed);
     const n = parsed.entries.length;
@@ -555,6 +569,7 @@
                         >Copy into drop</Button>
                       </div>
                       <span class="soft">{itemSummary(e.item)}</span>
+                      {#if e.item?.forge}<span class="soft" data-testid="forge-lost">Its temporary gem, seal and kits leave with it.</span>{/if}
                     </li>
                   {/each}
                 </ul>
@@ -621,6 +636,7 @@
                 <summary>How this works</summary>
                 <p>
                   Each comparison starts with a few fights and adds more until the item is clearly better or clearly worse, or until it reaches a limit and is reported as too close to call.
+                  A drop gets the Godstone and the permanent gem, seal and kits of its slot. The temporary ones leave with the item it replaces.
                   Every goal is checked on its own, and a preset's verdict weighs all its goals together.
                   Effort sets the smallest difference it tries to spot: {EFFORT.map(({ value: k }) => k).map((k) => `${+(DROP_PRECISION[k].rel * 100).toFixed(2)}%`).join(', ')} of DPS, clear time or reward, and {EFFORT.map(({ value: k }) => k).map((k) => +(DROP_PRECISION[k].prob * 100).toFixed(2)).join(', ')} points of a clear chance, survival or win rate (Quick, Standard, Thorough).
                   The limit is {EFFORT.map(({ value: k }) => k).map((k) => fmtCount(DROP_PRECISION[k].maxN)).join(', ')} fights per build and goal.
@@ -818,7 +834,7 @@
         {:else if !bag.entries.length}
           <Panel title="Drops, best first" level="primary" scope="tool">
             <Banner variant="warn" lead="No usable items in that loot bag.">
-              {#each bag.skipped as sk (sk.name + sk.reason)}<div>{sk.name}: {sk.reason}</div>{/each}
+              {#each bag.skipped as sk, i (i)}<div>{sk.name}: {sk.reason}</div>{/each}
             </Banner>
           </Panel>
         {:else}
@@ -842,8 +858,11 @@
                 <Button variant="ghost" size="small" onclick={() => runBatch(liveBag(), { all: true })}>Check all</Button>
               </p>
             {/if}
-            {#if applied.size}
-              <p class="hint" data-testid="bag-applied">{applied.size} applied item{applied.size === 1 ? '' : 's'} removed from the list.{liveCount ? ' Check again to compare the rest with your new gear.' : ''}</p>
+            {#if appliedCount}
+              <p class="hint" data-testid="bag-applied">{appliedCount} applied item{appliedCount === 1 ? '' : 's'} removed from the list.{liveCount ? ' Check again to compare the rest with your new gear.' : ''}</p>
+            {/if}
+            {#if bag.discarded}
+              <p class="hint" data-testid="bag-discarded">{bag.discarded} drop{bag.discarded === 1 ? '' : 's'} left the bag in the game and {bag.discarded === 1 ? 'was' : 'were'} removed from the list.</p>
             {/if}
             <div class="summary" aria-label="Summary">
               <span class="v up"><span aria-hidden="true">▲</span> <span class="num">{counts.upgrade}</span> upgrade</span>
@@ -955,7 +974,7 @@
                   </div>
                 {/if}
               {/each}
-              {#each bag.skipped as sk (sk.name + sk.reason)}
+              {#each bag.skipped as sk, i (i)}
                 <div class="trow skipped" role="row">
                   <div role="cell" class="item"><span class="name soft">{sk.name}</span><span class="meta">Skipped: {sk.reason}</span></div>
                   <span role="cell" class="vd"><span class="skip"><span aria-hidden="true">!</span> Skipped</span></span>

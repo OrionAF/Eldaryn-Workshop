@@ -5,11 +5,12 @@
 //
 // A candidate's writes fall in three scopes (data-model.md §2):
 //   preset     the preset's own choices (gear set, talent set, pet, mount, relics, sigils, board link)
-//   character  the chosen talent set's allocation and the activation conditions (one per owned sigil)
+//   character  the gear sets' stones and Forge pieces, the chosen talent set's allocation and the activation conditions (one per owned sigil)
 //   mount      the sockets of the candidate's mount
 // The Candidate shape: docs/Reference/simulation.md §Build space.
 import { DEFAULT_CONDITION, withBoardAncients } from '../model/sigils.js';
 import { resolveTranscendencePreset } from '../model/legality.js';
+import { fitForgePieces } from './forgePieces.js';
 
 export const SCOPES = Object.freeze(['preset', 'character', 'mount']);
 
@@ -50,6 +51,7 @@ export function candidateWrites(character, presetId, cand) {
       ...(cand.awakening ? { awakening: { ...cand.awakening } } : {}),
       ...(cand.relicLevels ? { relicLevels: { ...cand.relicLevels } } : {}),
       ...(cand.stoneAssignment ? { stoneAssignment: { setKey: cand.stoneAssignment.setKey, slots: { ...cand.stoneAssignment.slots } } } : {}),
+      ...(cand.forgePieces ? { forgePieces: JSON.parse(JSON.stringify(cand.forgePieces)) } : {}),
       talentAllocation: cand.talentAllocation ? { talentSet: cand.talentSet, allocation: { ...cand.talentAllocation } } : null,
       sigilConditions: { ...(cand.sigilConditions ?? {}) },
     },
@@ -84,6 +86,8 @@ export function applyCandidate(character, presetId, cand, { include = SCOPES } =
         ...character.equipment[stones.setKey], enchantSlots: { ...stones.slots },
       } };
     }
+    const pieces = w.character.forgePieces;
+    if (pieces) out.equipment = { ...out.equipment, [pieces.setKey]: fitForgePieces(out.equipment[pieces.setKey], pieces.slots) };
     const ta = w.character.talentAllocation;
     if (ta) out.talentSets = character.talentSets.map((s, i) => (i === ta.talentSet ? { ...s, allocation: ta.allocation } : s));
     const conds = Object.entries(w.character.sigilConditions);

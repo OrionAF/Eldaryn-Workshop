@@ -9,6 +9,9 @@ import { absorbWithShield, regenShieldRefillAmount } from '../core/shield.js';
 import { damageMinion, minionDeathMeta } from '../core/minions.js';
 import { lane } from '../rng.js';
 import { rampDamage } from './balance.js';
+import { rollGodstoneMitigate, rollGodstoneStrikes } from '../core/godstones.js';
+import { mythicCcMs, rollMythicRiposte } from '../core/mythicGlyph.js';
+import { arenaBarrierSurge, shieldJustBroke, surgeExtra } from './procs.js';
 
 /** Regen pulse period (module 5399 slot9, L1457661-1457662). */
 export const REGEN_PULSE_MS = 100;
@@ -59,7 +62,7 @@ export function applyRegen(e, timer, buffedMaxHp) {
 // port of processAttack.mitigate L1452937-1453003 (same sequence on the penetration path L1453430-1453528)
 // Not applyDamageReduction: the client applies DR whenever dr > 0, even for 0 damage (gives 1).
 // 2.8.2 ends both copies with the fight's damage ramp (L1604232, L1604719; updates-2.8.2.md §2).
-function mitigate(x, atk, def, damageMult) {
+export function mitigate(x, atk, def, damageMult) {
   if (def.damageReduction > 0) x = Math.max(1, Math.round(x * (1 - def.damageReduction / 100)));
   if (atk.pvpAttack > 0) x = Math.round(x * (1 + pvpRatingToFraction(atk.pvpAttack)));
   if (def.pvpDefense > 0) x = Math.max(1, Math.round(x * (1 - pvpRatingToFraction(def.pvpDefense))));
@@ -81,6 +84,20 @@ function strike(def, dmg) {
   def.shieldHp = r.shieldHp;
   def.hp -= r.hpDamage;
 }
+
+/**
+ * The Godstone and mythic glyph runtimes of one swing (3.0.2), reused from swing to swing. The two `Broke`
+ * flags are set here when that side's shield breaks; the resolver clears them (Shatter).
+ * @typedef {Object} SwingProcs
+ * @property {Object|null} strikerGod  the swinger's Godstone runtime
+ * @property {Object|null} targetGod
+ * @property {Object|null} strikerMyth  the swinger's mythic glyph runtime
+ * @property {Object|null} targetMyth
+ * @property {number} strikerShieldBase  shieldBaseFor, the base of Barrier Surge
+ * @property {number} targetShieldBase
+ * @property {boolean} strikerBroke
+ * @property {boolean} targetBroke
+ */
 
 // port of processAttack L1452841-1453843
 /**
@@ -108,9 +125,10 @@ function strike(def, dmg) {
  * @param {() => number} rng
  * @param {boolean} [log=true]
  * @param {number} [damageMult=1] the fight's damage ramp this tick (resolver; pvp/balance.js)
+ * @param {SwingProcs|null} [procs=null] null when neither side has a Godstone or a mythic glyph
  * @returns {Array<Object>} events in order ([] when log is false)
  */
-export function processAttack(atk, def, t, atkIsAttacker, maxHp, defMinion, rng, log = true, damageMult = 1) {
+export function processAttack(atk, def, t, atkIsAttacker, maxHp, defMinion, rng, log = true, damageMult = 1, procs = null) {
   const events = [];
   const cap = maxHp == null ? atk.maxHp : maxHp;
   const S = atkIsAttacker ? 'attacker' : 'defender'; // swinger side
@@ -120,6 +138,18 @@ export function processAttack(atk, def, t, atkIsAttacker, maxHp, defMinion, rng,
     if (!log) return;
     const ev = { timestamp: t, type, damage, attackerHpAfter: Math.max(0, atk.hp), defenderHpAfter: Math.max(0, def.hp) };
     events.push(extra ? Object.assign(ev, extra) : ev);
+  };
+
+  const strikerMyth = procs === null ? null : procs.strikerMyth;
+  // after damage to a shield that had `before` HP (3.0.2 surgeAfter): the break flag, then Barrier Surge
+  const surgeAfter = (entity, before) => {
+    if (procs === null || !shieldJustBroke(entity, before)) return;
+    const own = entity === atk;
+    if (own) procs.strikerBroke = true;
+    else procs.targetBroke = true;
+    const surge = arenaBarrierSurge(
+      entity, own ? procs.strikerGod : procs.targetGod, before, own ? procs.strikerShieldBase : procs.targetShieldBase);
+    if (surge > 0) emit(`${own ? S : T}_regen`, 0, surgeExtra(entity, surge));
   };
 
   const rollDaze = () => {
@@ -136,9 +166,12 @@ export function processAttack(atk, def, t, atkIsAttacker, maxHp, defMinion, rng,
   if (atk.blinded) { atk.blinded = false; emit(`${S}_blind`, 0); rollDaze(); return events; } // L1452903-1452905, 1453755-1453787
 
   if (defMinion && defMinion.alive) { // L1452906-1452912, 1453570-1453754
-    const roll = rollAttackDamage(atk, X);
-    const strikes = [{ damage: roll.damage, isCrit: roll.isCrit, doubleHit: false }];
-    if (roll.isDoubleHit) strikes.push({ damage: roll.doubleHitDamage, isCrit: false, doubleHit: true });
+    const roll = rollAttackDamage(atk, X, strikerMyth);
+    const strikes = [{ damage: roll.damage, isCrit: roll.isCrit, doubleHit: false, tag: roll.mythicGlyph }];
+    if (roll.isDoubleHit) {
+      const dhc = roll.doubleHitCrit === true;
+      strikes.push({ damage: roll.doubleHitDamage, isCrit: dhc, doubleHit: true, tag: dhc ? 'twin_fang' : undefined });
+    }
     let thorns = 0;
     for (const s of strikes) {
       if (!defMinion.alive) break;
@@ -149,14 +182,18 @@ export function processAttack(atk, def, t, atkIsAttacker, maxHp, defMinion, rng,
       if (s.isCrit) extra.isCrit = true;
       if (s.doubleHit) extra.doubleHit = true;
       if (r.blocked) extra.minionBlocked = true;
+      const tag = r.undying ? 'undying_servant' : s.tag;
+      if (tag !== undefined) extra.mythicGlyph = tag;
       emit(`${T}_minion_damaged`, r.dealt, extra);
       if (r.died) emit(`${T}_minion_dead`, 0, minionDeathMeta(defMinion));
     }
     if (thorns > 0 && atk.hp > 0 && def.hp > 0) {
-      const absorbed = absorbWithShield(atk.shieldHp, thorns);
+      const before = atk.shieldHp;
+      const absorbed = absorbWithShield(before, thorns);
       atk.shieldHp = absorbed.shieldHp;
       atk.hp -= absorbed.hpDamage;
       emit(`${T}_minion_thorns`, thorns);
+      surgeAfter(atk, before);
     }
     return events;
   }
@@ -166,6 +203,7 @@ export function processAttack(atk, def, t, atkIsAttacker, maxHp, defMinion, rng,
   if (avoid > 0 && lane(X, 'avoid')() * 100 < avoid) { // L1452914-1452927: one roll for block and miss together
     // AVOIDED path L1453403-1453569
     let dealt = 0;
+    const before = def.shieldHp;
     if (atk.penetration > 0 && miss === 0) {
       const base = Math.round((atk.attack * atk.penetration) / 100);
       const raw = Math.round(base * rollPenetrationCritMult(atk, X));
@@ -173,12 +211,15 @@ export function processAttack(atk, def, t, atkIsAttacker, maxHp, defMinion, rng,
       strike(def, dealt);
       applyLifesteal(atk, dealt, cap);
     }
-    emit(`${T}_${miss > 0 ? 'miss' : 'block'}`, dealt);
+    const riposte = procs !== null && def.hp > 0 && rollMythicRiposte(procs.targetMyth);
+    emit(`${T}_${miss > 0 ? 'miss' : 'block'}`, dealt, riposte ? { mythicGlyph: 'riposte' } : undefined);
+    surgeAfter(def, before);
     if (miss === 0 && def.hp > 0) {
-      const stun = rollShieldBash(def, lane(X, 'bash'));
-      if (stun > 0) {
+      const bash = rollShieldBash(def, lane(X, 'bash'));
+      if (bash > 0) {
+        const stun = procs === null ? bash : mythicCcMs(procs.targetMyth, bash);
         atk.paralyzedMs = Math.max(atk.paralyzedMs ?? 0, stun);
-        emit(`${S}_paralyzed`, 0, { paralyzeMs: stun, stunSource: 'SHIELD_BASH', shieldBash: true });
+        emit(`${S}_paralyzed`, 0, { paralyzeMs: stun, stunSource: 'SHIELD_BASH', shieldBash: true, ...(stun !== bash ? { mythicGlyph: 'lingering_shock' } : {}) });
       }
     }
     rollDaze();
@@ -186,16 +227,39 @@ export function processAttack(atk, def, t, atkIsAttacker, maxHp, defMinion, rng,
   }
 
   // HIT path L1452929-1453400
-  const roll = rollAttackDamage(atk, X);
-  const dmg = mitigate(roll.damage, atk, def, damageMult);
+  const roll = rollAttackDamage(atk, X, strikerMyth);
+  let dmg = mitigate(roll.damage, atk, def, damageMult);
+  let extra;
+  if (procs !== null) { // Aegis cuts the main hit only
+    const m = rollGodstoneMitigate(def, procs.targetGod, dmg);
+    dmg = m.damage;
+    if (m.id !== undefined || roll.mythicGlyph !== undefined) {
+      extra = { ...(m.id !== undefined ? { godstone: m.id } : {}), ...(roll.mythicGlyph !== undefined ? { mythicGlyph: roll.mythicGlyph } : {}) };
+    }
+  }
+  let before = def.shieldHp;
   strike(def, dmg);
   applyLifesteal(atk, dmg, cap);
-  emit(`${S}_${roll.isCrit ? 'crit' : 'hit'}`, dmg);
-  if (roll.isDoubleHit && def.hp > 0) { // L1453096-1453141: never re-rolls avoid, never crits
+  emit(`${S}_${roll.isCrit ? 'crit' : 'hit'}`, dmg, extra);
+  surgeAfter(def, before);
+  if (roll.isDoubleHit && def.hp > 0) { // L1453096-1453141: never re-rolls avoid, crits only with Twin Fang
     const d2 = mitigate(roll.doubleHitDamage, atk, def, damageMult);
+    before = def.shieldHp;
     strike(def, d2);
     applyLifesteal(atk, d2, cap);
-    emit(`${S}_hit`, d2, { doubleHit: true });
+    if (roll.doubleHitCrit) emit(`${S}_crit`, d2, { doubleHit: true, mythicGlyph: 'twin_fang' });
+    else emit(`${S}_hit`, d2, { doubleHit: true });
+    surgeAfter(def, before);
+  }
+  if (procs !== null) { // the weapon Godstone's extra strikes (3.0.2)
+    for (const g of rollGodstoneStrikes(atk, procs.strikerGod, def, def.maxHp)) {
+      const d = mitigate(g.raw, atk, def, damageMult);
+      before = def.shieldHp;
+      strike(def, d);
+      applyLifesteal(atk, d, cap);
+      emit(`${S}_hit`, d, { godstone: g.id });
+      surgeAfter(def, before);
+    }
   }
 
   // On-hit procs, once per swing, after the double hit (L1453143-1453400).
@@ -204,24 +268,27 @@ export function processAttack(atk, def, t, atkIsAttacker, maxHp, defMinion, rng,
     emit(`${T}_blinded`, 0);
   }
   if (atk.paralyzeChance > 0 && !(def.paralyzedMs > 0) && def.hp > 0 && lane(X, 'paralyze')() * 100 < atk.paralyzeChance) { // L1453193-1453246
-    def.paralyzedMs = PARALYZE_DURATION_MS;
-    emit(`${T}_paralyzed`, 0);
+    const ms = mythicCcMs(strikerMyth, PARALYZE_DURATION_MS);
+    def.paralyzedMs = ms;
+    emit(`${T}_paralyzed`, 0, ms !== PARALYZE_DURATION_MS ? { paralyzeMs: ms, mythicGlyph: 'lingering_shock' } : undefined);
   }
   if (atk.disruptionChance > 0 && def.hp > 0) { // L1453248-1453400
-    const d = rollDisruption(atk, def.silencedMs ?? 0, def.staggerStacks ?? 0, def.fearedMs ?? 0, X);
+    const d = rollDisruption(atk, def.silencedMs ?? 0, def.staggerStacks ?? 0, def.fearedMs ?? 0, X, strikerMyth);
     // An unknown disruptionEffect returns undefined after drawing (the client would throw); treat as no proc.
     if (d && d.procced) {
       def.silencedMs = d.silencedMs;
       def.staggerStacks = d.staggerStacks;
       def.fearedMs = d.fearedMs;
-      if (d.procced === 'SILENCE') emit(`${T}_silenced`, 0);
+      const tag = d.mythicGlyph === undefined ? {} : { mythicGlyph: d.mythicGlyph };
+      if (d.procced === 'SILENCE') emit(`${T}_silenced`, 0, d.mythicGlyph === undefined ? undefined : { silenceMs: d.silencedMs, ...tag });
       else if (d.procced === 'STAGGER') {
-        emit(`${T}_staggered`, 0, { staggerStacks: d.staggerStacks });
+        emit(`${T}_staggered`, 0, { staggerStacks: d.staggerStacks, ...(d.mythicGlyph === 'crushing_weight' ? tag : {}) });
         if (d.staggerStunned) {
-          def.paralyzedMs = Math.max(def.paralyzedMs ?? 0, STAGGER_STUN_MS);
-          emit(`${T}_paralyzed`, 0, { paralyzeMs: STAGGER_STUN_MS });
+          const ms = d.staggerStunMs ?? STAGGER_STUN_MS;
+          def.paralyzedMs = Math.max(def.paralyzedMs ?? 0, ms);
+          emit(`${T}_paralyzed`, 0, { paralyzeMs: ms, ...(ms !== STAGGER_STUN_MS ? { mythicGlyph: 'lingering_shock' } : {}) });
         }
-      } else emit(`${T}_feared`, 0, { fearMs: d.fearedMs });
+      } else emit(`${T}_feared`, 0, { fearMs: d.fearedMs, ...tag });
     }
   }
   rollDaze();

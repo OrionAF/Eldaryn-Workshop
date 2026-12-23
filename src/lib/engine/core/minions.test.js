@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import {
-  createMinion, minionSwing, minionAttackSpeed, minionSwingIntervalMs, minionCurrentAttack,
+  createMinion, minionPenetration, minionSwing, minionAttackSpeed, minionSwingIntervalMs, minionCurrentAttack,
   advanceMinionRespawn, elapseMinionRespawn, resummonIfDead, damageMinion, killMinion, summonMinion,
   soulLinkHeal, healMinionLifesteal, endMinionEmpower, carryMinionIntoNewFight, minionMsUntilSwing,
   mitigateMinionHit, openingSummonWindowMs, openingSwingTimerStart, minionCurrentLifesteal, currentSoulLink,
   minionDeathMeta, minionDeathWardLeft, expireMinionDeathWard, rollMinionReap, endMinionBastion, summonDominionTier, minionTieBreakHp, minionBaseMaxHp,
+  rollMinionSwingAvoidance, minionSwingDamage, minionSwingFlag,
 } from './minions.js';
 import { applyCombatCeiling, capConfig, softCapGainFromSheet } from './caps.js';
 import { scripted } from '../rng.js';
@@ -286,5 +287,55 @@ describe('minionTieBreakHp (2.9.9 L1117897-1117930)', () => {
     const e = m({ maxHp: 1200, hp: 1200, empowerBonusHp: 200 });
     expect(minionBaseMaxHp(e)).toBe(1000);
     expect(minionTieBreakHp(5000, e, 0.4)).toBe(5400);
+  });
+});
+
+describe('rollMinionSwingAvoidance (3.0.0 L1144309-1144372)', () => {
+  const m = (over = {}) => ({ attack: 200, ...over });
+  it('no draw when Block + Miss is 0 or negative', () => {
+    const r = scripted([]);
+    expect(rollMinionSwingAvoidance(m(), 0, 0, r)).toEqual({ avoided: false, isMiss: false, leak: 0 });
+    expect(rollMinionSwingAvoidance(m(), -5, undefined, r)).toEqual({ avoided: false, isMiss: false, leak: 0 });
+    expect(r.draws).toBe(0);
+  });
+  it('one draw against the sum: avoided when draw * 100 is below it', () => {
+    expect(rollMinionSwingAvoidance(m(), 20, 10, scripted([0.3])).avoided).toBe(false);
+    expect(rollMinionSwingAvoidance(m(), 20, 10, scripted([0.2999])).avoided).toBe(true);
+    expect(rollMinionSwingAvoidance(m(), 20, -10, scripted([0.25])).avoided).toBe(false); // negative Miss counts as 0
+  });
+  it('a block leaks round(current attack x Penetration / 100); no Penetration, no leak', () => {
+    expect(rollMinionSwingAvoidance(m({ penetration: 35 }), 50, 0, scripted([0]))).toEqual({ avoided: true, isMiss: false, leak: 70 });
+    expect(rollMinionSwingAvoidance(m({ penetration: 35, frenzy: { attackPercent: 50 } }), 50, 0, scripted([0])).leak).toBe(105);
+    expect(rollMinionSwingAvoidance(m(), 50, 0, scripted([0]))).toEqual({ avoided: true, isMiss: false, leak: 0 });
+  });
+  it('any Miss Chance on the target makes the avoided swing a miss, which never leaks', () => {
+    expect(rollMinionSwingAvoidance(m({ penetration: 35 }), 50, 1, scripted([0]))).toEqual({ avoided: true, isMiss: true, leak: 0 });
+  });
+  it('minionSwingDamage: landed is mitigated, avoided deals the mitigated leak or 0', () => {
+    expect(minionSwingDamage(100, { avoided: false, isMiss: false, leak: 0 }, 20)).toBe(80);
+    expect(minionSwingDamage(100, { avoided: true, isMiss: false, leak: 70 }, 20)).toBe(56);
+    expect(minionSwingDamage(100, { avoided: true, isMiss: false, leak: 0 }, 20)).toBe(0);
+    expect(minionSwingDamage(100, { avoided: true, isMiss: true, leak: 0 }, 20)).toBe(0);
+  });
+  it('minionSwingFlag names the log flag', () => {
+    expect(minionSwingFlag({ avoided: false })).toBeNull();
+    expect(minionSwingFlag({ avoided: true, isMiss: false })).toEqual({ swingBlocked: true });
+    expect(minionSwingFlag({ avoided: true, isMiss: true })).toEqual({ swingMissed: true });
+  });
+  it('createMinion copies the owner Penetration only when it is above 0', () => {
+    const d = { species: 'S', name: 'M', icon: 'i', minion: 'SKELETON', hpPercent: 50, attackPercent: 50 };
+    const p = { maxHp: 1000, attack: 100, attackSpeed: 1, critDamage: 1.5 };
+    expect(createMinion(d, { ...p, penetration: 40 }, {}).penetration).toBe(40);
+    expect('penetration' in createMinion(d, { ...p, penetration: 0 }, {})).toBe(false);
+    expect('penetration' in createMinion(d, p, {})).toBe(false);
+  });
+  it('Minion Penetration adds to the owner Penetration and is ceilinged at 80 (3.0.2 L1144221)', () => {
+    const d = { species: 'S', name: 'M', icon: 'i', minion: 'SKELETON', hpPercent: 50, attackPercent: 50 };
+    const p = { maxHp: 1000, attack: 100, attackSpeed: 1, critDamage: 1.5 };
+    expect(createMinion(d, p, { totalMinionPenetration: 25 }).penetration).toBe(25);
+    expect(createMinion(d, { ...p, penetration: 10 }, { totalMinionPenetration: 25 }).penetration).toBe(35);
+    expect(createMinion(d, { ...p, penetration: 60 }, { totalMinionPenetration: 25 }).penetration).toBe(80);
+    expect(minionPenetration(95, 0)).toBe(95); // without the stat the owner's value is not ceilinged
+    expect(minionPenetration(-5, 10)).toBe(10);
   });
 });

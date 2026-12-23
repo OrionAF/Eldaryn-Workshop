@@ -1,5 +1,5 @@
 // One member's rows of a party Hell Crusade (crusadeReplay.js crusadeMemberCheck), on logs the engine
-// wrote itself: no server party log exists yet.
+// wrote itself: the server log that passed is private (simulation.md, Replay checks).
 import { describe, it, expect } from 'vitest';
 import { simulateCrusade } from './crusade.js';
 import { crusadeMemberCheck } from './crusadeReplay.js';

@@ -16,11 +16,11 @@ import { push as runPush, PUSH_KIND } from '../search/push.js';
 import { poolScope } from './pool.js';
 
 export async function optimize(request = {}, { signal, finishSignal, onProgress, onCheckpoint, pool } = {}) {
-  const { character, partner, presetId, realm, target, objective, space, effort, seed, powerFloor, relicBudget, boardIchorBudget, resumeFrom, jobId, debug } = request;
+  const { character, partner, presetId, realm, target, objective, space, effort, seed, powerFloor, relicBudget, boardIchorBudget, forgeLimit, resumeFrom, jobId, debug } = request;
   const scope = poolScope(pool);
   try {
     const run = objective?.kind === PUSH_KIND ? runPush : runOptimize;
-    return await run({ character, partner, presetId, realm, target, objective, space, effort, seed, powerFloor, relicBudget, boardIchorBudget, resumeFrom, jobId, debug }, { signal, finishSignal, onProgress, onCheckpoint, pool: pool && scope.open });
+    return await run({ character, partner, presetId, realm, target, objective, space, effort, seed, powerFloor, relicBudget, boardIchorBudget, forgeLimit, resumeFrom, jobId, debug }, { signal, finishSignal, onProgress, onCheckpoint, pool: pool && scope.open });
   } finally {
     scope.close();
   }

@@ -16,6 +16,14 @@ export const TRANSCENDENCE_SIGIL_OVERRIDES = transcendenceJson.sigilOverrides;
 /** Necromancer Dominion cells and value (transcendence.md §5). */
 export const TRANSCENDENCE_NECRO_DOMINION = transcendenceJson.necroDominion;
 
+/** Glyph sockets (transcendence.md §8): reach in links, boost percent by rarity, and the three glyph families. */
+export const TRANSCENDENCE_GLYPH_RANGE = transcendenceJson.constants.glyphRangeEdges;
+export const TRANSCENDENCE_GLYPH_STRENGTH_PCT = transcendenceJson.constants.glyphStrengthPct;
+export const TRANSCENDENCE_GLYPH_RARITIES = Object.keys(TRANSCENDENCE_GLYPH_STRENGTH_PCT);
+export const TRANSCENDENCE_GLYPH_FAMILIES = transcendenceJson.constants.glyphFamilies;
+/** { family, defId, name, picks } for a family key, or null. */
+export const transcendenceGlyphFamily = (family) => TRANSCENDENCE_GLYPH_FAMILIES.find((f) => f.family === family) ?? null;
+
 /** The five boards, keyed 'CLASS' or 'CLASS/FLAVOR' (only Mystic's specs split: boardFlavor 2.9.8 L1258167). */
 export const TRANSCENDENCE_BOARDS = transcendenceJson.boards;
 export const TRANSCENDENCE_BOARD_KEYS = Object.keys(TRANSCENDENCE_BOARDS);

@@ -233,7 +233,7 @@ const NOT_OWN = new Set(['boss_paralyzed', 'boss_blinded', 'boss_dazed', 'boss_s
  * before the member's turn and after each tick, whom the boss swings at and when, a swing it loses to a
  * status, the others' deaths and each boss's opening summon window. Compared: that the member's rows come
  * at the same ticks, their damage, the member's HP and its minion's HP.
- * Rules: Game/combat-pve.md §24. No party log has checked this yet (simulation.md, Replay checks).
+ * Rules: Game/combat-pve.md §24. Checked on one server log so far (simulation.md, Replay checks).
  * @param {Object} response  the response or its `result`
  * @param {{fighter: Object, index: number, difficulty: 'NORMAL'|'HARD'|'MYTHIC', mythicPlus?: number, maxMismatches?: number}} o
  * @returns {CrusadeMemberReport}

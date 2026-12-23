@@ -43,8 +43,8 @@ export function available(stat, cls = 'WARRIOR') {
   return (unique[cls] ?? []).includes(stat);
 }
 
-// classes.md §5, L668410-668430, L668930-668943 (literals via register reuse, see doc note)
-export const CLASS_ATTUNEMENT_BONUS = { WARRIOR: 0, SENTINEL: 0, MYSTIC: 1, NECROMANCER: 1 };
+// classes.md §5, 3.0.2 L665055-665075 (Necromancer 2 since 3.0.2)
+export const CLASS_ATTUNEMENT_BONUS = { WARRIOR: 0, SENTINEL: 0, MYSTIC: 1, NECROMANCER: 2 };
 export function attunementBonus(cls) {
   return CLASS_ATTUNEMENT_BONUS[cls] ?? 0;
 }

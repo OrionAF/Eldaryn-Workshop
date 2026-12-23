@@ -129,14 +129,17 @@ export function fortressReplayCheck(response, { attacker = null, group = null, r
   let model = null;
   if (attacker && boss) {
     const a = fortressPlayerDuelArgs(attacker, R);
-    const d = fortressBossDuelArgs(group, R);
+    // the model fights under the log's own spell resist: the server's value changed with 2.10.2 (clan-fortress.md §1.4)
+    const logged = Number.isFinite(response.bossSpellResist) ? response.bossSpellResist : null;
+    const RM = logged == null ? R : { ...R, bossSpellResistByGroup: { ...R.bossSpellResistByGroup, [group]: logged } };
+    const d = fortressBossDuelArgs(group, RM);
     const s = createDuelState({
       attackerStats: a.stats, defenderStats: d.stats, attackerSummon: a.summon, defenderSummon: d.summon,
       attackerShield: a.shield, defenderShield: d.shield, attackerEquipped: a.equipped, defenderEquipped: d.equipped,
       attackerGlyphCombat: a.glyphCombat, defenderGlyphCombat: d.glyphCombat, attackerStackCtx: a.stackCtx,
       defenderStackCtx: d.stackCtx, attackerSpellRuntimes: null, defenderSpellRuntimes: null, rng: () => 0.5,
     });
-    const runs = [1, 2].map((seed) => simulateFortressBoss({ fighter: a, group, rng: laneRng(seed), log: true, rules: R }).combatLog);
+    const runs = [1, 2].map((seed) => simulateFortressBoss({ fighter: a, group, rng: laneRng(seed), log: true, rules: RM }).combatLog);
     const arena = fighterDuelArgs(attacker); // what the arena would have stacked
     model = {
       args: a, P: s.attacker, B: s.defender, runs,

@@ -40,6 +40,23 @@ describe('gear store', () => {
   });
 });
 
+describe('setGodstone', () => {
+  const FLURRY = { effect: 'flurry', rarity: 'EPIC' };
+  it('fills the Weapon or Offhand slot of one set, outlives the item and is not copied to the other set', () => {
+    const set1 = () => rosterStore.current.equipment.set1;
+    rosterStore.setEquipmentItem('set1', 'WEAPON', item);
+    expect(rosterStore.setGodstone('set1', 'WEAPON', FLURRY)).toBe(true);
+    rosterStore.setEquipmentItem('set1', 'WEAPON', { ...item, itemLevel: 10 });
+    expect(set1().godstones).toEqual({ WEAPON: FLURRY });
+    rosterStore.copyEquipmentSet('set1', 'set2');
+    expect(rosterStore.current.equipment.set2).not.toHaveProperty('godstones');
+    expect(rosterStore.setGodstone('set1', 'HEAD', FLURRY)).toBe(false);
+    expect(rosterStore.setGodstone('nope', 'WEAPON', FLURRY)).toBe(false);
+    rosterStore.setGodstone('set1', 'WEAPON', null);
+    expect(set1()).not.toHaveProperty('godstones');
+  });
+});
+
 describe('copyEquipmentSet', () => {
   it('deep-copies items and sockets between base sets', () => {
     const a = rosterStore.addEnchantStone('base', { type: 'PVE_ATTACK', quality: 55, stats: [] });
@@ -103,7 +120,10 @@ describe('stone store', () => {
     expect(rosterStore.socketStone('oblivion', 'HEAD', a)).toBe(false); // base stone in the Oblivion set
     expect(rosterStore.socketStone('set1', 'HEAD', o)).toBe(false); // Oblivion stone in a base set
     expect(rosterStore.socketStone('oblivion', 'HEAD', o)).toBe(true);
-    expect(rosterStore.socketStone('set1', 'BELT', a)).toBe(false); // sockets exist on the 9 base slots only
+    expect(rosterStore.socketStone('set1', 'BELT', a)).toBe(false); // a base set has no rift slots
+    expect(rosterStore.socketStone('oblivion', 'RIFT_CORE', o)).toBe(true); // the rift sockets all twelve slots
+    expect(rosterStore.current.equipment.oblivion.enchantSlots).toMatchObject({ HEAD: null, RIFT_CORE: o });
+    expect(rosterStore.unsocketStone('oblivion', 'RIFT_CORE')).toBe(true);
   });
 
   it('removing a stone clears every socket that held it', () => {
@@ -120,5 +140,24 @@ describe('stone store', () => {
     rosterStore.socketStone('set1', 'HEAD', a);
     expect(rosterStore.unsocketStone('set1', 'HEAD')).toBe(true);
     expect(rosterStore.current.equipment.set1.enchantSlots.HEAD).toBeNull();
+  });
+});
+
+describe('setSlotForge', () => {
+  it('puts permanent pieces on one slot of one set; they outlive the item and are not copied', () => {
+    const set1 = () => rosterStore.current.equipment.set1;
+    const forge = { seal: { rarity: 'EPIC', stat: 'ATTACK_PERCENT' } };
+    rosterStore.setEquipmentItem('set1', 'HEAD', { ...item, forge: { kits: { p0: 'RARE' } } });
+    expect(rosterStore.setSlotForge('set1', 'HEAD', forge)).toBe(true);
+    expect(set1().items.HEAD.forge).toEqual({ kits: { p0: 'RARE' } });
+    rosterStore.setEquipmentItem('set1', 'HEAD', item);
+    expect(set1().items.HEAD).not.toHaveProperty('forge');
+    expect(set1().forge).toEqual({ HEAD: forge });
+    rosterStore.copyEquipmentSet('set1', 'set2');
+    expect(rosterStore.current.equipment.set2).not.toHaveProperty('forge');
+    expect(rosterStore.setSlotForge('set1', 'BELT', forge)).toBe(false);
+    expect(rosterStore.setSlotForge('nope', 'HEAD', forge)).toBe(false);
+    rosterStore.setSlotForge('set1', 'HEAD', null);
+    expect(set1()).not.toHaveProperty('forge');
   });
 });

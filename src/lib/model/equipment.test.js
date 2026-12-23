@@ -29,13 +29,14 @@ const legendary = {
 };
 
 describe('equipment shape', () => {
-  it('has three sets with 9/9/12 item slots and 9 sockets each', () => {
+  it('has three sets with 9/9/12 item slots and one socket per slot (stones.md §4)', () => {
     const { equipment } = defaultEquipment();
     expect(Object.keys(equipment.set1.items)).toEqual(BASE_SLOTS);
     expect(Object.keys(equipment.set2.items)).toEqual(BASE_SLOTS);
     expect(Object.keys(equipment.oblivion.items)).toEqual(slotsForRealm('oblivion'));
     expect(Object.keys(equipment.oblivion.items)).toHaveLength(12);
-    for (const k of ['set1', 'set2', 'oblivion']) expect(Object.keys(equipment[k].enchantSlots)).toEqual(BASE_SLOTS);
+    for (const k of ['set1', 'set2']) expect(Object.keys(equipment[k].enchantSlots)).toEqual(BASE_SLOTS);
+    expect(Object.keys(equipment.oblivion.enchantSlots)).toEqual(slotsForRealm('oblivion'));
   });
 
   it('normalise is idempotent and drops slots that do not exist in the set', () => {

@@ -12,11 +12,19 @@ import { createPlayerEntity } from '../core/entity.js';
 import { absorbWithShield } from '../core/shield.js';
 import { lane } from '../rng.js';
 import { rampDamage } from './balance.js';
-import { critDownChance } from '../core/debuffs.js';
+import { critDownChance, woundedLifesteal } from '../core/debuffs.js';
+import {
+  createGodstoneRuntime, godstoneGuardId, godstoneSecondWind, godstoneSpellsFor, hasGodstoneGuard, rollGodstoneReflect, splitReprisalThorns,
+} from '../core/godstones.js';
+import {
+  attachMythicGlyphToMinion, createMythicRuntime, entityTargetState, foldMythicIntoAttacker, mythicDeathPactDamage, mythicDefiance,
+  mythicShatter, rollMythicRiposte, rollMythicSpikedFury, takeMinionDeathPact,
+} from '../core/mythicGlyph.js';
+import { arenaBarrierSurge, shieldJustBroke, surgeExtra } from './procs.js';
 import { applyBulwarkDr, applyElusiveBuff, applySunderToTarget, createStackCombat } from '../core/stacks.js';
 import {
   createMinion, killMinion, minionDeathMeta, minionSwing, mitigateMinionHit, healMinionLifesteal, soulLinkHeal,
-  damageMinion, minionDeathWardLeft, rollMinionReap, REAP_STUN_SOURCE,
+  damageMinion, minionDeathWardLeft, rollMinionReap, REAP_STUN_SOURCE, rollMinionSwingAvoidance, minionSwingFlag,
 } from '../core/minions.js';
 
 /**
@@ -39,6 +47,18 @@ import {
  * @property {Array<Object>|null} defenderSpellRuntimes   slot 13
  * @property {boolean} hasMinions            either side has a minion
  * @property {boolean} hasShields            either side has shieldMax > 0
+ * @property {SideProcs} attackerProcs       3.0.2: Godstones and mythic glyph of each side
+ * @property {SideProcs} defenderProcs
+ * @property {boolean} hasProcs              either side has one; without it none of their code runs
+ */
+
+/**
+ * @typedef {Object} SideProcs
+ * @property {Object|null} god    Godstone runtime (core/godstones.js)
+ * @property {Object|null} myth   mythic glyph runtime (core/mythicGlyph.js)
+ * @property {Object|undefined} spells  godstoneSpellsFor: the procs of this side's spell pass
+ * @property {number} shieldBase  shieldBaseFor, the base of Barrier Surge
+ * @property {boolean} broke      this side's shield broke since the last flushMythicBlasts (Shatter)
  */
 
 /**
@@ -115,6 +135,15 @@ export function capSummon(entity, summon, cap) {
   return { ...summon, hpPercent: (summon.hpPercent * cap) / ratio };
 }
 
+// the Godstone and mythic glyph side of one duelist (3.0.2); their rng is the side's own
+function sideProcs(entity, minion, rng, side) {
+  const own = rng ? lane(rng, side) : null;
+  const god = createGodstoneRuntime(entity, own);
+  const myth = createMythicRuntime(entity, own);
+  attachMythicGlyphToMinion(minion, myth);
+  return { god, myth, spells: godstoneSpellsFor(entity, god), shieldBase: shieldBaseFor(entity), broke: false };
+}
+
 export function createDuelState(a) {
   const attacker = createPlayerEntity(a.attackerStats);
   const defender = createPlayerEntity(a.defenderStats);
@@ -125,6 +154,8 @@ export function createDuelState(a) {
   initEntityShield(defender, a.defenderShield);
   const attackerStack = createStackCombat(a.attackerEquipped, true, a.attackerGlyphCombat?.stack, a.attackerStackCtx);
   const defenderStack = createStackCombat(a.defenderEquipped, true, a.defenderGlyphCombat?.stack, a.defenderStackCtx);
+  const attackerProcs = sideProcs(attacker, attackerMinion, a.rng, 'attacker');
+  const defenderProcs = sideProcs(defender, defenderMinion, a.rng, 'defender');
   return {
     attacker,
     defender,
@@ -143,13 +174,16 @@ export function createDuelState(a) {
     defenderSpellRuntimes: a.defenderSpellRuntimes ?? null,
     hasMinions: attackerMinion != null || defenderMinion != null,
     hasShields: attacker.shieldMax > 0 || defender.shieldMax > 0,
+    attackerProcs,
+    defenderProcs,
+    hasProcs: [attackerProcs, defenderProcs].some((p) => p.god !== null || p.myth !== null),
   };
 }
 
 const NOOP = () => {};
 
 /**
- * The ten closures over one duel state.
+ * The closures over one duel state.
  * @param {DuelState} s
  * @param {ReactionDeps} deps
  */
@@ -230,6 +264,132 @@ export function createReactions(s, deps) {
     return () => { swinger.critChance = saved; };
   }
 
+  // port of applyWoundToSwinger 3.0.0 L1728528-1728558
+  /** Temporarily cuts the swinger's lifesteal by the Wounds on it (3.0.1). Returns an undo function. */
+  function applyWoundToSwinger(swinger, debuffState) {
+    const cut = woundedLifesteal(swinger.lifesteal, debuffState);
+    if (cut === swinger.lifesteal) return NOOP;
+    const saved = swinger.lifesteal;
+    swinger.lifesteal = cut;
+    return () => { swinger.lifesteal = saved; };
+  }
+
+  // port of applyMythicToSwinger (3.0.2, module 6317)
+  /**
+   * Temporarily gives the swinger what its mythic glyph adds against this target: Pack Hunt's attack,
+   * Predator's Feast's lifesteal, Defiance's attack speed. Returns an undo function.
+   */
+  function applyMythicToSwinger(swinger, myth, target) {
+    if (myth == null) return NOOP;
+    const b = foldMythicIntoAttacker(swinger, myth, entityTargetState(target), mythicDefiance(myth, swinger.hp, swinger.maxHp));
+    if (b === swinger) return NOOP;
+    const { attack, lifesteal, attackSpeed } = swinger;
+    swinger.attack = b.attack;
+    swinger.lifesteal = b.lifesteal;
+    swinger.attackSpeed = b.attackSpeed;
+    return () => {
+      swinger.attack = attack;
+      swinger.lifesteal = lifesteal;
+      swinger.attackSpeed = attackSpeed;
+    };
+  }
+
+  const procsOf = (side) => (side === 'attacker' ? s.attackerProcs : s.defenderProcs);
+  const minionOf = (side) => (side === 'attacker' ? s.attackerMinion : s.defenderMinion);
+  const other = (side) => (side === 'attacker' ? 'defender' : 'attacker');
+  const bothAlive = () => s.attacker.hp > 0 && s.defender.hp > 0;
+
+  // port of surgeOn (3.0.2)
+  /** After damage to `side`'s shield, which had `before` HP: notes a break for Shatter and fires Barrier Surge. */
+  function surgeOn(side, before) {
+    const e = s[side];
+    if (!s.hasProcs || !shieldJustBroke(e, before)) return;
+    const p = procsOf(side);
+    p.broke = true;
+    const surge = arenaBarrierSurge(e, p.god, before, p.shieldBase);
+    if (surge > 0) s.events.push({ timestamp: s.timestamp, type: `${side}_regen`, damage: 0, ...hpAfter(), ...surgeExtra(e, surge) });
+  }
+
+  // port of secondWind (3.0.2)
+  /** Second Wind's once-per-duel heal on `side`, up to `maxHp` (its buffed max HP this tick). */
+  function secondWind(side, maxHp) {
+    const e = s[side];
+    const { god } = procsOf(side);
+    if (!(e.hp > 0) || !hasGodstoneGuard(e, god, 'heal')) return;
+    const heal = Math.min(godstoneSecondWind(e, god, e.hp), Math.max(0, maxHp - e.hp));
+    if (!(heal > 0)) return;
+    e.hp += heal;
+    s.events.push({ timestamp: s.timestamp, type: `${side}_regen`, damage: 0, ...hpAfter(), godstone: godstoneGuardId(e, 'heal') });
+  }
+
+  // port of mythicBlast (3.0.2)
+  // A burst from `side` (Shatter, Death Pact): ramped, cut by the foe's PVP Defense, capped again at its share
+  // of the foe's max HP; a living minion takes it for its owner.
+  function mythicBlast({ side, raw, id, capPct }) {
+    const foeSide = other(side);
+    const foe = s[foeSide];
+    if (!(raw > 0) || foe.hp <= 0) return;
+    let damage = deps.pvpRatedDamage(rampDamage(raw, s.damageMult ?? 1), 0, foe.pvpDefense);
+    if (capPct !== undefined && foe.maxHp > 0) damage = Math.min(damage, Math.max(1, Math.floor((foe.maxHp * capPct) / 100)));
+    const minion = minionOf(foeSide);
+    if (minion?.alive) {
+      const r = damageMinion(minion, damage);
+      s.events.push({ timestamp: s.timestamp, type: `${foeSide}_minion_damaged`, damage: r.dealt, ...hpAfter(), mythicGlyph: id });
+      if (r.died) s.events.push({ timestamp: s.timestamp, type: `${foeSide}_minion_dead`, damage: 0, ...hpAfter(), ...minionDeathMeta(minion) });
+      return;
+    }
+    const before = foe.shieldHp;
+    const r = absorbWithShield(before, damage);
+    foe.shieldHp = r.shieldHp;
+    foe.hp -= r.hpDamage;
+    s.events.push({ timestamp: s.timestamp, type: `${side}_spell_damage`, damage, ...hpAfter(), mythicGlyph: id });
+    surgeOn(foeSide, before);
+  }
+
+  function collectShatter(side, foeResistBonus) {
+    const { myth } = procsOf(side);
+    if (myth === null || !bothAlive()) return null;
+    const own = s[side];
+    const foe = s[other(side)];
+    const raw = mythicShatter(myth, s.timestamp, own.shieldMax, own.spellDamage, foe.spellResist + foeResistBonus, foe.maxHp);
+    return raw > 0 ? { side, raw, id: 'shatter', capPct: myth.proc.capPct } : null;
+  }
+
+  function collectDeathPact(side, foeResistBonus) {
+    const { myth } = procsOf(side);
+    const pending = takeMinionDeathPact(minionOf(side));
+    if (!(pending > 0) || myth === null || !bothAlive()) return null;
+    const foe = s[other(side)];
+    const raw = mythicDeathPactDamage(pending, foe.spellResist + foeResistBonus, foe.maxHp, myth.proc.capPct);
+    return raw > 0 ? { side, raw, id: 'death_pact', capPct: myth.proc.capPct } : null;
+  }
+
+  // port of flushMythicBlasts (3.0.2)
+  /**
+   * Fires the bursts this tick's damage set off: Shatter for each shield that broke, Death Pact for each
+   * minion that was killed. A burst can set off another, so up to three rounds run. The bonuses are the
+   * Spell Resist of each side's active buffs at the start of the tick.
+   */
+  function flushMythicBlasts(attackerResistBonus, defenderResistBonus) {
+    const pA = s.attackerProcs;
+    const pD = s.defenderProcs;
+    if (pA.myth === null && pD.myth === null) return;
+    for (let round = 0; round < 3; round++) {
+      const brokeA = pA.broke;
+      const brokeD = pD.broke;
+      pA.broke = false;
+      pD.broke = false;
+      const blasts = [
+        brokeA ? collectShatter('attacker', defenderResistBonus) : null,
+        brokeD ? collectShatter('defender', attackerResistBonus) : null,
+        collectDeathPact('attacker', defenderResistBonus),
+        collectDeathPact('defender', attackerResistBonus),
+      ];
+      for (const b of blasts) if (b) mythicBlast(b);
+      if (!pA.broke && !pD.broke && !(s.attackerMinion?.mythicDeathPactPending > 0) && !(s.defenderMinion?.mythicDeathPactPending > 0)) return;
+    }
+  }
+
   // port of reactToAttack L1454929-1455279
   /**
    * Stack and thorns reactions to the events of one attack. Event names are from the evader's view:
@@ -243,12 +403,18 @@ export function createReactions(s, deps) {
    * active buff thorns percent, each rounded separately. Reflected damage is absorbed by the target's
    * shield, hits the target's HP, and is logged as one `<side>_thorns_reflect` event; nothing is reflected
    * when either side is already dead. The attacker's thorns hit the defender, and are applied first.
+   * Reprisal (3.0.2) adds a share of its owner's attack per hit taken, logged as its own row, and Spiked Fury
+   * may crit the total.
    * @param {Iterable<Object>} events the events produced by the attack
+   * @param {Object} [aView] the attacker as it fought this swing (its buffed copy)
+   * @param {Object} [dView]
    */
-  function reactToAttack(events) {
+  function reactToAttack(events, aView = s.attacker, dView = s.defender) {
     const thornsA = s.attackerSpellRuntimes ? deps.activeBuffThornsPercent(s.attackerSpellRuntimes) : 0;
     const thornsD = s.defenderSpellRuntimes ? deps.activeBuffThornsPercent(s.defenderSpellRuntimes) : 0;
-    if (!s.stacksActive && s.attackerIronBastionPercent === 0 && s.defenderIronBastionPercent === 0 && thornsA === 0 && thornsD === 0) {
+    const reprisesA = hasGodstoneGuard(s.attacker, s.attackerProcs.god, 'reflect');
+    const reprisesD = hasGodstoneGuard(s.defender, s.defenderProcs.god, 'reflect');
+    if (!reprisesA && !reprisesD && !s.stacksActive && s.attackerIronBastionPercent === 0 && s.defenderIronBastionPercent === 0 && thornsA === 0 && thornsD === 0) {
       return;
     }
     const ironA = s.attackerIronBastionPercent > 0 && s.attackerSpellRuntimes != null
@@ -295,14 +461,40 @@ export function createReactions(s, deps) {
           break;
       }
     }
-    const reflect = (damage, victim, type) => {
-      const r = absorbWithShield(victim.shieldHp, damage);
-      victim.shieldHp = r.shieldHp;
-      victim.hp -= r.hpDamage;
-      s.events.push({ timestamp: s.timestamp, type, damage, ...hpAfter() });
+    let reprisalA = 0; // Reprisal's part of toDefender
+    let reprisalD = 0; // and of toAttacker
+    if (reprisesA || reprisesD) {
+      for (const ev of events) {
+        if (reprisesD && (ev.type === 'attacker_hit' || ev.type === 'attacker_crit')) reprisalD += rollGodstoneReflect(dView, s.defenderProcs.god);
+        else if (reprisesA && (ev.type === 'defender_hit' || ev.type === 'defender_crit')) reprisalA += rollGodstoneReflect(aView, s.attackerProcs.god);
+      }
+      toDefender += reprisalA;
+      toAttacker += reprisalD;
+    }
+    if (toDefender > 0 && bothAlive()) reflectThorns('attacker', aView, toDefender, reprisalA);
+    if (toAttacker > 0 && bothAlive()) reflectThorns('defender', dView, toAttacker, reprisalD);
+  }
+
+  // port of reflectThorns and the Spiked Fury roll before it (3.0.2)
+  /** `side` (as `view`) reflects `damage` onto its foe; `reprisal` is the part Reprisal added, logged on its own row. */
+  function reflectThorns(side, view, damage, reprisal) {
+    const victimSide = other(side);
+    const victim = s[victimSide];
+    const fury = rollMythicSpikedFury(procsOf(side).myth, view.critChance, view.critDamage, damage);
+    const [own, extra] = splitReprisalThorns(fury.damage, fury.crit ? Math.round(reprisal * view.critDamage) : reprisal);
+    const hpBefore = victim.hp;
+    const before = victim.shieldHp;
+    const r = absorbWithShield(before, fury.damage);
+    victim.shieldHp = r.shieldHp;
+    victim.hp -= r.hpDamage;
+    const row = {
+      timestamp: s.timestamp, type: `${side}_thorns_reflect`, damage: own, ...hpAfter(), ...(fury.crit ? { isCrit: true, mythicGlyph: 'spiked_fury' } : {}),
     };
-    if (toDefender > 0 && s.attacker.hp > 0 && s.defender.hp > 0) reflect(toDefender, s.defender, 'attacker_thorns_reflect');
-    if (toAttacker > 0 && s.defender.hp > 0 && s.attacker.hp > 0) reflect(toAttacker, s.attacker, 'defender_thorns_reflect');
+    if (extra > 0) {
+      if (own > 0) s.events.push({ ...row, [`${victimSide}HpAfter`]: Math.max(0, hpBefore - absorbWithShield(before, own).hpDamage) });
+      s.events.push({ ...row, damage: extra, godstone: godstoneGuardId(view, 'reflect') });
+    } else s.events.push(row);
+    surgeOn(victimSide, before);
   }
 
   // port of tagShieldSnapshots L1455280-1455312
@@ -425,6 +617,7 @@ export function createReactions(s, deps) {
       s.events.push({
         timestamp: s.timestamp, type: `${foe}_minion_damaged`, damage: r.dealt, ...hpAfter(),
         ...(swing.isCrit ? { isCrit: true } : {}), minionVsMinion: true, ...(r.blocked ? { minionBlocked: true } : {}),
+        ...(r.undying ? { mythicGlyph: 'undying_servant' } : {}),
       });
       if (r.died) {
         s.events.push({ timestamp: s.timestamp, type: `${foe}_minion_dead`, damage: 0, ...hpAfter(), ...minionDeathMeta(foeMinion) });
@@ -433,14 +626,21 @@ export function createReactions(s, deps) {
     }
     const undo = applyStackToTarget(drTarget, ownStack, foeStack);
     const dr = drTarget.damageReduction;
+    // 3.0.1 (3.0.0 L1729471-1729476): Block and Miss are read with the stack modifiers still applied
+    const av = rollMinionSwingAvoidance(minion, drTarget.blockChance, drTarget.missChance, lane(minionLane, 'avoid'));
     undo();
-    let damage = mitigateMinionHit(swing.damage, dr);
-    if (ownerAtk > 0) damage = Math.round(damage * (1 + deps.pvpRatingToFraction(ownerAtk))); // 2.9.3
-    if (target.pvpDefense > 0) {
-      damage = Math.max(1, Math.round(damage * (1 - deps.pvpRatingToFraction(target.pvpDefense))));
+    // an avoided swing without a leak deals 0 and skips the rating and ramp steps (L1729478-1729484)
+    let damage = 0;
+    if (!av.avoided || av.leak > 0) {
+      damage = mitigateMinionHit(av.avoided ? av.leak : swing.damage, dr);
+      if (ownerAtk > 0) damage = Math.round(damage * (1 + deps.pvpRatingToFraction(ownerAtk))); // 2.9.3
+      if (target.pvpDefense > 0) {
+        damage = Math.max(1, Math.round(damage * (1 - deps.pvpRatingToFraction(target.pvpDefense))));
+      }
+      damage = rampDamage(damage, s.damageMult ?? 1); // 2.8.2 L1607780-1607782
     }
-    damage = rampDamage(damage, s.damageMult ?? 1); // 2.8.2 L1607780-1607782
-    const r = absorbWithShield(target.shieldHp, damage);
+    const before = target.shieldHp;
+    const r = absorbWithShield(before, damage);
     target.shieldHp = r.shieldHp;
     target.hp -= r.hpDamage;
     if (drTarget !== target) {
@@ -448,12 +648,19 @@ export function createReactions(s, deps) {
       drTarget.shieldHp = target.shieldHp;
     }
     healMinionLifesteal(minion, damage);
+    const crit = swing.isCrit && !av.avoided; // an avoided swing logs as a plain hit (L1729562-1729587)
     const type = side === 'attacker'
-      ? (swing.isCrit ? 'attacker_minion_crit' : 'attacker_minion_hit')
-      : (swing.isCrit ? 'defender_minion_crit' : 'defender_minion_hit');
-    s.events.push({ timestamp: s.timestamp, type, damage, ...hpAfter() });
-    // Reap (Reaper's Call Dominion 4-5; 2.8.2 L1607846-1607893): stuns a target the hit left alive
-    const reap = target.hp > 0 ? rollMinionReap(minion, lane(minionLane, 'reap')) : 0;
+      ? (crit ? 'attacker_minion_crit' : 'attacker_minion_hit')
+      : (crit ? 'defender_minion_crit' : 'defender_minion_hit');
+    const riposte = av.avoided && target.hp > 0 && rollMythicRiposte(procsOf(other(side)).myth);
+    s.events.push({
+      timestamp: s.timestamp, type, damage, ...hpAfter(), ...minionSwingFlag(av), ...(riposte ? { mythicGlyph: 'riposte' } : {}),
+    });
+    surgeOn(other(side), before);
+    if (drTarget !== target) drTarget.shieldHp = target.shieldHp;
+    // Reap (Reaper's Call Dominion 4-5; 2.8.2 L1607846-1607893): stuns a target the hit left alive;
+    // since 3.0.1 not after an avoided swing (L1729625-1729633)
+    const reap = !av.avoided && target.hp > 0 ? rollMinionReap(minion, lane(minionLane, 'reap')) : 0;
     if (reap > 0) {
       target.paralyzedMs = Math.max(target.paralyzedMs ?? 0, reap);
       if (drTarget !== target) drTarget.paralyzedMs = target.paralyzedMs;
@@ -468,7 +675,12 @@ export function createReactions(s, deps) {
     applyStackToTarget,
     applyElusiveToSwinger,
     applyCritDownToSwinger,
+    applyWoundToSwinger,
+    applyMythicToSwinger,
     reactToAttack,
+    surgeOn,
+    secondWind,
+    flushMythicBlasts,
     tagShieldSnapshots,
     tagMinionSnapshots,
     finishMinionTick,

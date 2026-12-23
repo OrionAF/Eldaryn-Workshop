@@ -42,10 +42,10 @@ export function oblivionFighter(character, presetId) {
  * Start a floor scan through the task facade. Returns { promise, cancel, fighter }.
  * @param {object} character  plain or $state character (JSON-cloned)
  */
-export function runFloorScan(character, { presetId, from = 1, to = 30, n = 64, seed = 1, threshold = WIN_THRESHOLD, maxMs, applyOutputCut } = {}, hooks = {}) {
+export function runFloorScan(character, { presetId, from = 1, to = 30, n = 64, seed = 1, threshold = WIN_THRESHOLD, maxMs } = {}, hooks = {}) {
   const plain = JSON.parse(JSON.stringify(character));
   const fighter = oblivionFighter(plain, presetId);
-  const task = runOptimizerTask({ mode: 'oblivionFloors', fighter, from, to, n, seed, threshold, maxMs, applyOutputCut }, hooks);
+  const task = runOptimizerTask({ mode: 'oblivionFloors', fighter, from, to, n, seed, threshold, maxMs }, hooks);
   return { ...task, fighter };
 }
 
@@ -56,11 +56,11 @@ export const FLOOR_EFFORT = { quick: 32, standard: 64, thorough: 256 };
  * Worker request for a floor scan job (the request runFloorScan sends), so the job store can run it.
  * @param {object} character  plain or $state character (JSON-cloned)
  */
-export function floorScanRequest(character, { presetId, from = 1, to = 30, effort = 'standard', threshold = WIN_THRESHOLD, applyOutputCut = false } = {}) {
+export function floorScanRequest(character, { presetId, from = 1, to = 30, effort = 'standard', threshold = WIN_THRESHOLD } = {}) {
   const plain = JSON.parse(JSON.stringify(character));
   return {
     mode: 'oblivionFloors', fighter: oblivionFighter(plain, presetId), from, to,
-    n: FLOOR_EFFORT[effort] ?? FLOOR_EFFORT.standard, seed: 1, threshold, applyOutputCut,
+    n: FLOOR_EFFORT[effort] ?? FLOOR_EFFORT.standard, seed: 1, threshold,
   };
 }
 

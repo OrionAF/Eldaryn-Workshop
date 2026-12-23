@@ -7,6 +7,7 @@ import { applyCandidate as writeCandidate, SCOPES } from '../search/patch.js';
 import { legalityOf } from '../search/legality.js';
 import { relicLevelViolations } from '../search/relicProgression.js';
 import { boardAllocationViolations } from '../search/boardAllocation.js';
+import { forgePiecesViolations } from '../search/forgePieces.js';
 import { awakeningViolations } from '../search/awakeningChoices.js';
 import { ancientActive, effectiveTranscendencePreset } from '../model/legality.js';
 
@@ -30,6 +31,7 @@ export function createApplyStore(ctx) {
       const errors = [
         ...relicLevelViolations(plain, cand).map((detail) => ({ gate: 'relics', field: 'relicLevels', detail })),
         ...boardAllocationViolations(plain, cand).map((detail) => ({ gate: 'boardAllocation', field: 'boardAllocation', detail })),
+        ...forgePiecesViolations(plain, cand.forgePieces).map((detail) => ({ gate: 'forge', field: 'forgePieces', detail })),
         ...awakeningViolations(plain, cand).map((detail) => ({ gate: 'awakening', field: 'awakening', detail })),
       ];
       if (errors.length) return { ok: false, violations: errors };

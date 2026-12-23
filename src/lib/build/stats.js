@@ -14,9 +14,29 @@ export function sheetFor(character, preset, realm = 'base') {
   return (realm === 'oblivion' ? character?.oblivion?.sheet : preset?.sheet) ?? null;
 }
 
-// The base residual (args[0]) is left out: absorbing a sheet gap changes it, not the build.
+const EQUIPMENT_ARG = 1;
+const MOUNTS_ARG = 10;
+
+/** An argument of the totals without the parts that change no stat (Godstones, the mythic glyph's property). */
+function statPartOf(arg, i) {
+  if (i === EQUIPMENT_ARG && Object.values(arg ?? {}).some((item) => item?.godstone)) {
+    return Object.fromEntries(Object.entries(arg).map(([slot, item]) => {
+      if (!item?.godstone) return [slot, item];
+      const { godstone, ...rest } = item; // eslint-disable-line no-unused-vars
+      return [slot, rest];
+    }));
+  }
+  if (i === MOUNTS_ARG && arg?.mythicGlyph) {
+    const { mythicGlyph, ...rest } = arg; // eslint-disable-line no-unused-vars
+    return rest;
+  }
+  return arg;
+}
+
+// The base residual (args[0]) is left out: absorbing a sheet gap changes it, not the build. So are the fight
+// effects: baking a Godstone moves no number on the sheet, so it must not mark the sheet out of date.
 function inputsKeyOf(inputs, level) {
-  return metricKey('sheet', inputs.args.slice(1), inputs.ctx, inputs.realm, level);
+  return metricKey('sheet', inputs.args.map(statPartOf).slice(1), inputs.ctx, inputs.realm, level);
 }
 
 /**

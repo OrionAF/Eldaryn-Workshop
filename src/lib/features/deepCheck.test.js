@@ -113,7 +113,7 @@ describe('reusableRun and winnerOf', () => {
   const pid = c.presets[0].id;
   const run = (o = {}) => ({
     schema: 2, id: 'r1', presetId: pid, headline: { aborted: false }, target: { kind: 'dummy', key: null }, objective: { kind: 'dps' },
-    space: only(...BLOCKS.filter((b) => !['relicUpgrades', 'relicPurchases', 'awakening'].includes(b))),
+    space: only(...BLOCKS.filter((b) => !['forge', 'relicUpgrades', 'relicPurchases', 'awakening'].includes(b))),
     characterKey: metricKey('character', searchCharacter(c)),
     detail: { baseline: { candidate: { b: 1 } }, rows: [{ rank: 1, isBaseline: false, candidate: { x: 1 }, vsBaseline: { verdict: 'better' } }] }, ...o,
   });
@@ -126,6 +126,7 @@ describe('reusableRun and winnerOf', () => {
     // a changed character, another preset, another target, another space, or a cancelled run: no reuse
     expect(reusableRun([run({ target: { key: tk }, characterKey: 'old' })], { presetId: pid, goal: GOAL, character: c, isCurrent })).toBeNull();
     expect(reusableRun([run({ target: { key: tk }, presetId: 'other' })], { presetId: pid, goal: GOAL, character: c, isCurrent })).toBeNull();
+    expect(reusableRun([run({ target: { key: tk } })], { presetId: pid, goal: GOAL, realm: 'oblivion', character: c, isCurrent })).toBeNull(); // a base-gear run
     expect(reusableRun([run({ target: { key: 'x' } })], { presetId: pid, goal: GOAL, character: c, isCurrent })).toBeNull();
     expect(reusableRun([run({ target: { key: tk } })], { presetId: pid, goal: GOAL, space: DEEP_SPACES.light, character: c, isCurrent })).toBeNull();
     expect(reusableRun([run({ target: { key: tk }, headline: { aborted: true } })], { presetId: pid, goal: GOAL, character: c, isCurrent })).toBeNull();

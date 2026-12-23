@@ -9,6 +9,7 @@ import { fightRng, mulberry32, hashSeed } from '../engine/rng.js';
 import { simulatePve, preparePveFighter, trainingDummy } from '../engine/pve/fight.js';
 import { oblivionFloorMob } from '../engine/pve/enemies.js';
 import { runDuel, fighterDuelArgs } from '../engine/pvp/resolver.js';
+import { simulateFortressBoss, fortressPlayerDuelArgs } from '../engine/pve/fortressBoss.js';
 import { makeObjective, resolveTarget } from '../search/objectives.js';
 import { duelFighter } from '../features/duel.js';
 
@@ -56,6 +57,29 @@ export const KERNELS = {
   },
 
   /**
+   * The Duel page's Fortress boss run (tasks/fortressDuel.js): fight i is the optimiser's Fortress fight
+   * (search/objectives.js fortressSampler, fightRng(seed, i)), so both report the same damage for one build.
+   * args: {group, seed}. main: the boss HP lost; side: the fight's length, the player dead, the boss dead.
+   */
+  fortress: {
+    prepare: ({ fighter }) => fortressPlayerDuelArgs(duelFighter(fighter)),
+    run(player, { group, seed }, from, to) {
+      const damage = [];
+      const ms = [];
+      const died = [];
+      const killed = [];
+      for (let i = from; i < to; i++) {
+        const r = simulateFortressBoss({ fighter: player, group, rng: fightRng(seed, i) });
+        damage.push(r.damageDealt);
+        ms.push(r.timeMs);
+        died.push(r.playerDied ? 1 : 0);
+        killed.push(r.bossHpLeft <= 0 ? 1 : 0);
+      }
+      return { main: [damage], side: { ms: [ms], died: [died], killed: [killed] } };
+    },
+  },
+
+  /**
    * Fixed probes as engine/metrics.js draws them: the speed calibration's dummy and dungeon fights
    * (tasks/calibrate.js). Drop Check runs its goals on `objective` since 2026-11-10.
    * args: {metric: 'sim' | 'survival' | 'pvp:<opponent id>', fighter, seed}.
@@ -83,36 +107,17 @@ export const KERNELS = {
     },
   },
 
-  /**
-   * Stat weights (features/statWeights.js runStatWeights), each metric as engine/metrics.js draws it. The
-   * enemy rides in args because the reference enemy's Attack is searched during the job.
-   * args: {metric: 'dps' | 'survival', fighter, enemy?, seed}.
-   */
-  statWeights: {
-    prepare: ({ seconds = 60, survivalSeconds = 60 }) => ({ seconds, survivalSeconds }),
-    run(p, { metric, fighter, enemy, seed }, from, to) {
-      const prepared = preparePveFighter(fighter);
-      if (metric === 'dps') {
-        const dummy = trainingDummy();
-        return { main: [range(from, to, (i) => simulatePve({ fighter: prepared, enemy: dummy, maxMs: p.seconds * 1000, rng: fightRng(seed, i) }).damageDealt / p.seconds)], side: {} };
-      }
-      if (metric !== 'survival') throw new Error(`statWeights kernel: unknown metric '${metric}'`);
-      const alive = (i) => (simulatePve({ fighter: prepared, enemy, maxMs: p.survivalSeconds * 1000, rng: fightRng(seed, i) }).hpLeft > 0 ? 1 : 0);
-      return { main: [range(from, to, alive)], side: {} };
-    },
-  },
-
   /** Oblivion floors (tasks/oblivionFloors.js): fight k of a floor uses mulberry32(hashSeed(seed, k)). args: {floor, seed}. */
   oblivion: {
-    prepare: ({ fighter, power, applyOutputCut = false, maxMs }) => ({ prepared: preparePveFighter(fighter), power, applyOutputCut, maxMs }),
-    run({ prepared, power, applyOutputCut, maxMs }, { floor, seed }, from, to) {
+    prepare: ({ fighter, power, maxMs }) => ({ prepared: preparePveFighter(fighter), power, maxMs }),
+    run({ prepared, power, maxMs }, { floor, seed }, from, to) {
       const mob = oblivionFloorMob(floor);
       const won = [];
       const ms = [];
       const timedOut = [];
       for (let k = from; k < to; k++) {
         const r = simulatePve({
-          fighter: prepared, enemy: mob, mode: 'oblivion', oblivion: { power }, applyOutputCut,
+          fighter: prepared, enemy: mob, mode: 'oblivion', oblivion: { power },
           ...(maxMs != null ? { maxMs } : {}), rng: mulberry32(hashSeed(seed, k)),
         });
         won.push(r.won ? 1 : 0);

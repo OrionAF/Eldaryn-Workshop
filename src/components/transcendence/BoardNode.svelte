@@ -3,8 +3,12 @@
    * TranscendenceNode.svelte - one node in the Transcendence grid, positioned
    * absolutely by its caller (TranscendenceGrid) via CSS custom properties.
    * Drawn like the in-game board (design-system §4.29): dark round common nodes and rounded-square
-   * uncommon nodes carrying the extracted emblem, a gold core, teal "Soon" glyph sockets and a large
+   * uncommon nodes carrying the extracted emblem, a gold core, teal glyph sockets and a large
    * round Ancient Sigil node.
+   *
+   * A socket is a button only when the caller passes its `socket` state (boardGlyphView): it then shows
+   * its glyph's family letter in the glyph's rarity colour, dimmed while the glyph sleeps. `boosted`
+   * marks a node a glyph empowers and `inReach` rings the nodes within a socket's reach.
    *
    * Purely presentational + a click handler - adjacency/unlock validity is
    * decided by the caller (the store rejects an invalid allocation), this component just reflects `unlocked`/`unlockable`
@@ -12,26 +16,40 @@
    */
   import { KIND_LABEL } from './statLabels.js';
   import { transcendenceImage } from '../../lib/assets/transcendence.js';
+  import { rarityClass } from '../../lib/format.js';
+  import { glyphLabel, glyphRarityName, isSleeping, SOCKET_STATE_TEXT } from '../../lib/build/transcendenceGlyphs.js';
 
-  let { node, unlocked = false, unlockable = false, highlighted = false, removed = false, readOnly = false, cost = null, onSelect = null, onHover = null } = $props();
+  let {
+    node, unlocked = false, unlockable = false, highlighted = false, removed = false, readOnly = false, cost = null,
+    socket = null, boosted = false, inReach = false, onSelect = null, onHover = null,
+  } = $props();
 
   const SIDE_ICON = { attack: 'sword', defense: 'shield' };
   const icon = $derived(node.kind === 'socket' ? 'hex' : (SIDE_ICON[node.side] ?? null));
   const emblem = $derived(transcendenceImage(node));
-  const inert = $derived(node.kind === 'socket' || node.kind === 'start');
+  const glyph = $derived(node.kind === 'socket' ? socket?.glyph ?? null : null);
+  const sleeping = $derived(!!glyph && isSleeping(socket.state));
+  const inert = $derived(node.kind === 'start' || (node.kind === 'socket' && !socket));
   const showCost = $derived(unlockable && cost != null);
   const checked = $derived(unlocked && (node.kind === 'notable' || node.kind === 'sigil'));
-  const stateText = $derived(readOnly ? (removed ? ', removed by this build' : unlocked ? ', allocated' : ', not allocated') : showCost ? `, costs ${cost} Ichor` : unlocked ? ', allocated' : '');
+  const socketText = $derived(socket ? `, ${glyph ? `${glyphLabel(glyph)}, ` : ''}${SOCKET_STATE_TEXT[socket.state]}` : '');
+  const stateText = $derived(node.kind === 'socket' ? socketText
+    : (readOnly ? (removed ? ', removed by this build' : unlocked ? ', allocated' : ', not allocated') : showCost ? `, costs ${cost} Ichor` : unlocked ? ', allocated' : '')
+      + (boosted ? ', empowered by a glyph' : ''));
 </script>
 
 <button
   type="button"
-  class="tnode {node.kind}"
+  class="tnode {node.kind} {glyph ? rarityClass(glyphRarityName(glyph.rarity)) : ''}"
   class:unlocked
   class:unlockable
   class:highlighted
   class:removed
   class:inert
+  class:filled={!!glyph}
+  class:sleeping
+  class:open={socket?.state === 'empty'}
+  class:in-reach={inReach}
   class:read-only={readOnly}
   disabled={inert && !readOnly}
   style="--col: {node.col + 13}; --row: {node.row + 25};"
@@ -42,7 +60,9 @@
   onfocus={(e) => { const r = e.currentTarget.getBoundingClientRect(); onHover?.(node, r.right, r.top); }}
   onblur={() => onHover?.(null)}
 >
-  {#if emblem}
+  {#if glyph}
+    <span class="family" aria-hidden="true">{glyph.family[0].toUpperCase()}</span>
+  {:else if emblem}
     <img class="emblem" src={emblem} alt="" draggable="false" />
   {:else if icon === 'sword'}
     <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
@@ -70,7 +90,8 @@
       <path d="M12 3.5 19.4 7.75v8.5L12 20.5l-7.4-4.25v-8.5L12 3.5Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" />
     </svg>
   {/if}
-  {#if node.kind === 'socket'}<span class="soon" aria-hidden="true">Soon</span>{/if}
+  {#if sleeping}<span class="soon" aria-hidden="true">Asleep</span>{/if}
+  {#if boosted}<span class="boost" aria-hidden="true"></span>{/if}
   {#if showCost}<span class="cost num" aria-hidden="true">{cost}</span>{/if}
   {#if removed}
     <span class="minus" aria-hidden="true">
@@ -136,8 +157,29 @@
     border: 2px solid var(--tc-sigil);
     color: var(--tc-sigil);
   }
+  /* A socket the page can edit: ready for a glyph (dashed), holding one (the glyph's rarity colour), asleep (dimmed). */
+  .tnode.socket:not(.inert) { cursor: pointer; }
+  .tnode.socket.open { border-style: dashed; }
+  .tnode.socket:not(.inert):hover { background: var(--tc-node); }
+  .tnode.socket.filled {
+    border: 2px solid var(--r-edge);
+    background: linear-gradient(var(--tc-socket-tint), var(--tc-socket-tint)) var(--tc-node);
+    color: var(--r-up);
+    box-shadow: 0 0 8px var(--tc-socket-tint);
+  }
+  .tnode.socket.sleeping { border-style: dashed; box-shadow: none; opacity: 0.7; }
+  .family { font-family: var(--font-display); font-weight: var(--fw-bold); font-size: calc(var(--node-size, 24px) * 0.6); line-height: 1; }
+  /* Within the reach of the socket being looked at: a dotted teal ring outside the node's own border. */
+  .tnode.in-reach::after {
+    content: '';
+    position: absolute;
+    inset: calc(var(--node-size, 24px) * -0.2);
+    border: 1.5px dotted var(--tc-socket);
+    border-radius: inherit;
+    pointer-events: none;
+  }
   .tnode.inert { cursor: default; }
-  /* The Soon and cost pills hang below the node into the next row. Larger nodes' pills reach further,
+  /* The Asleep and cost pills hang below the node into the next row. Larger nodes' pills reach further,
      so they stack higher: a socket's pill over a notable below it, a notable's over a minor. */
   .tnode.unlockable { z-index: 1; }
   .tnode.notable.unlockable { z-index: 2; }
@@ -238,6 +280,18 @@
     background: var(--tc-board);
     border: 1px solid var(--text-ink);
     color: var(--text-ink);
+    pointer-events: none;
+  }
+  /* Empowered by a glyph: a teal pip on the node's top-left edge (the check sits top-right). */
+  .boost {
+    position: absolute;
+    top: calc(var(--node-size, 24px) * -0.14);
+    left: calc(var(--node-size, 24px) * -0.14);
+    width: calc(var(--node-size, 24px) * 0.34);
+    height: calc(var(--node-size, 24px) * 0.34);
+    border-radius: 50%;
+    background: var(--tc-socket);
+    border: 1px solid var(--tc-board);
     pointer-events: none;
   }
   .check svg, .minus svg { width: 100%; height: 100%; }

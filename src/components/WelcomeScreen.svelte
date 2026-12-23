@@ -3,8 +3,8 @@
    * WelcomeScreen.svelte - G0, the first-run page (ia.md §3.1): shown whenever the roster has no
    * character (first visit, after Reset all data, or a backup with none). "Start manually" (name and
    * class required, level optional) is here; restoring a backup (and, while it is switched on, game-data
-   * import) is a link to Settings (`#/settings` works with an empty roster). Stat Priorities needs no
-   * character, so it opens from here too.
+   * import) is a link to Settings (`#/settings` works with an empty roster). Stat Priorities and Professions
+   * need no character, so they open from here too.
    */
   import Panel from './ui/Panel.svelte';
   import Select from './ui/Select.svelte';
@@ -85,6 +85,13 @@
       <div class="browse">
         <p>What leaderboard players keep on their gear, for every class, spec and level. No character needed.</p>
         <Button variant="secondary" onclick={() => go('tools/stat-priorities')}>View stat priority list</Button>
+      </div>
+    </Panel>
+
+    <Panel title="Professions">
+      <div class="browse">
+        <p>A levelling guide for every profession and specialization, and a crafting calculator. No character needed.</p>
+        <Button variant="secondary" onclick={() => go('tools/professions')}>Open profession guides</Button>
       </div>
     </Panel>
 

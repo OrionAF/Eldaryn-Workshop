@@ -45,12 +45,12 @@ export function winnerOf(result) {
 }
 
 /**
- * A saved Optimiser run that can stand in for W0: same preset, same target and objective, the same search space,
+ * A saved Optimiser run that can stand in for W0: same preset, realm, target and objective, the same search space,
  * finished (not cancelled), and still current (`isCurrent(run)`: its character key matches today's character,
  * ui/optimiserSetup.js runIsStale). Returns its winning candidate, or null.
  * @param {Object[]} runs  character.runs
  */
-export function reusableRun(runs, { presetId, goal, space = null, character, isCurrent }) {
+export function reusableRun(runs, { presetId, goal, realm = 'base', space = null, character, isCurrent }) {
   let tKey;
   let spec;
   try {
@@ -63,7 +63,7 @@ export function reusableRun(runs, { presetId, goal, space = null, character, isC
   const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   const toggles = space ?? SPACE_DEFAULTS;
   for (const run of runs ?? []) {
-    if (run?.schema !== 2 || run.presetId !== presetId || run.headline?.aborted || run.headline?.truncated) continue;
+    if (run?.schema !== 2 || run.presetId !== presetId || (run.realm ?? 'base') !== realm || run.headline?.aborted || run.headline?.truncated) continue;
     if (run.target?.key !== tKey || !Object.entries(spec).every(([k, v]) => same(run.objective?.[k], v))) continue;
     if (!BLOCKS.every((b) => !!run.space?.[b] === !!toggles[b])) continue;
     if (!isCurrent(run)) continue;

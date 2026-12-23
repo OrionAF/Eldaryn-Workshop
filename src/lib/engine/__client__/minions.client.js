@@ -102,7 +102,15 @@ export function healMinion(a0, a1) {
   return r1.hp - before;
 }
 
-// transcribed from L1094500-1094612
+// transcribed from 3.0.2 L1144221
+export function minionPenetration(a0, a1) {
+  let r0 = 0;
+  if (a0 > 0) r0 = a0;
+  if (!(a1 > 0)) return r0;
+  return applyCombatCeiling(r0 + a1, COMBAT_CEILINGS.MINION_PENETRATION);
+}
+
+// transcribed from L1094500-1094612; penetration from 3.0.2 L1145263-1145275
 export function createMinion(a0, a1, a2) {
   const r1 = a0;
   const r5 = a1;
@@ -111,7 +119,8 @@ export function createMinion(a0, a1, a2) {
   const r6 = nz(r4.totalMinionAttack) / 100;
   const r0 = nz(r4.totalMinionHealth) / 100;
   const maxHp = Math.max(1, Math.floor(r5.maxHp * r1.hpPercent / 100 * (1 + r0)));
-  return {
+  const pen = minionPenetration(nz(r5.penetration), nz(r4.totalMinionPenetration));
+  const out = {
     species: r1.species,
     name: r1.name,
     icon: r1.icon,
@@ -130,6 +139,8 @@ export function createMinion(a0, a1, a2) {
     respawnMs: 0,
     summonCastMs: nz(r1.summonCastMs),
   };
+  if (pen > 0) out.penetration = pen;
+  return out;
 }
 
 // transcribed from L1094757-1094789
@@ -169,6 +180,26 @@ export function mitigateMinionHit(a0, a1) {
   if (r2 <= 0) return r0;
   if (r0 <= 0) return r0;
   return Math.max(1, Math.round(r0 * (1 - r2 / 100)));
+}
+
+// transcribed from the 3.0.0 client, L1144309-1144372 (the 3.0.1 minion Block / Miss roll)
+export function rollMinionSwingAvoidance(a0, a1, a2, rng) {
+  const r8 = a0;
+  let r1 = a1;
+  const r2 = a2;
+  let r0 = 0;
+  if (r1 > 0) r0 = r1;
+  r1 = 0;
+  if (r2 > 0) r1 = r2;
+  const r3 = r0 + r1;
+  if (r3 <= 0) return { avoided: false, isMiss: false, leak: 0 };
+  if (rng() * 100 >= r3) return { avoided: false, isMiss: false, leak: 0 };
+  const isMiss = r1 > 0;
+  let r6 = r8.penetration;
+  if (r6 == null) r6 = 0;
+  let leak = 0;
+  if (!isMiss && r6 > 0) leak = Math.round((minionCurrentAttack(r8) * r6) / 100);
+  return { avoided: true, isMiss, leak };
 }
 
 // transcribed from L1094947-1094978

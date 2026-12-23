@@ -36,6 +36,16 @@ const timeless = (r) => ({ ...r, stats: { ...r.stats, ms: 0 }, phases: r.phases.
 describe('optimize: time budget (simulation.md §Time budget)', { timeout: 120000 }, () => {
   const req = { character: fixtureCharacter('WARRIOR'), presetId: 'p1', target: SHORT, space: only('talents', 'relics', 'pet'), effort: TINY, seed: 4 };
 
+  it('Rough sits one step below Quick: twice the zone, a quarter of the fights', () => {
+    const rough = resolveEffort('rough', { deltaKind: 'absolute' });
+    const quick = resolveEffort('quick', { deltaKind: 'absolute' });
+    expect(rough).toMatchObject({ level: 'rough', delta: 0.04, maxN: 2048, n0: 8 });
+    expect(rough.delta).toBe(quick.delta * 2);
+    expect(rough.maxN).toBe(quick.maxN / 4);
+    expect(resolveEffort('rough', { deltaKind: 'relative' }).delta).toBe(0.02);
+    expect(resolveEffort('nonsense', { deltaKind: 'absolute' }).level).toBe('standard');
+  });
+
   it('resolveEffort keeps a positive budget and drops anything else', () => {
     expect(resolveEffort({ level: 'quick', budgetMs: 30000 }, { deltaKind: 'relative' }).budgetMs).toBe(30000);
     for (const v of [undefined, null, 0, -5, NaN, Infinity, '30000']) expect(resolveEffort({ level: 'quick', budgetMs: v }, { deltaKind: 'relative' }).budgetMs).toBeNull();
@@ -298,7 +308,7 @@ describe('optimize: coverage (#52, #57, #70)', { timeout: 120000 }, () => {
     // 299 sets in all: the ones tried plus the ones dominance pruned (heal sigils are interchangeable on the dummy)
     const sigils = r.search.blocks.find((b) => b.id === 'sigils');
     expect(sigils.domain + sigils.pruned.length).toBe(299);
-    expect(r.search.blocks.filter((b) => !b.enabled).map((b) => b.id)).toEqual(['relicUpgrades', 'relicPurchases', 'awakening']);
+    expect(r.search.blocks.filter((b) => !b.enabled).map((b) => b.id)).toEqual(['forge', 'relicUpgrades', 'relicPurchases', 'awakening']);
     expect(r.search.blocks.map((b) => b.status).filter((s) => s === 'not-reached')).toEqual([]);
   }, 120000);
 

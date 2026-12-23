@@ -1,8 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   simulateFight, simulatePve, preparePveFighter, sigilStateOf, mobEntityOf, trainingDummy,
-  oblivionCombatState, worldBossHooks, FIGHT_CAP_MS, PVE_SHIELD_MITIGATION, PVE_PLAYER_KEYS, PVE_MODES, pveModeOf,
-  PVE_ASSUMPTIONS, DUNGEON_TICK_MS, DUNGEON_SHIELD_MITIGATION, INTER_MOB_GAP_MS,
+  oblivionCombatState, oblivionMobAttack, riftDefences, riftPlayer, worldBossHooks, FIGHT_CAP_MS, PVE_SHIELD_MITIGATION, PVE_PLAYER_KEYS, PVE_MODES, pveModeOf,
+  PVE_ASSUMPTIONS, DUNGEON_TICK_MS, DUNGEON_SHIELD_MITIGATION, INTER_MOB_GAP_MS, raidSwingStart,
 } from './fight.js';
 import { createPlayerEntity, createMobEntity } from '../core/entity.js';
 import { initSpellRuntimes } from '../core/spells.js';
@@ -539,8 +539,8 @@ describe('world boss hooks (combat-pve.md §16)', () => {
   const enraged = worldBossMob('ENRAGED').affinity;
   it('base hit is 18 % of the max HP at speed 1; the ramp starts at the frenzy', () => {
     const h = worldBossHooks(enraged, 10000);
-    expect(h.enemyAt(0)).toEqual({ attack: 1800, attackSpeed: 1 });
-    expect(h.enemyAt(20000)).toEqual({ attack: 1800, attackSpeed: 1 });
+    expect(h.enemyAt(0)).toMatchObject({ attack: 1800, attackSpeed: 1 });
+    expect(h.enemyAt(20000)).toMatchObject({ attack: 1800, attackSpeed: 1 });
     // 10 s into the frenzy: damage x (1 + 0.03 * 10) = 2340, speed 1 + 0.08 * 10 = 1.8
     const t30 = h.enemyAt(30000);
     expect(t30.attack).toBe(2340);
@@ -553,6 +553,12 @@ describe('world boss hooks (combat-pve.md §16)', () => {
       expect(h.reboundFor({ type }, { attack: 1800 })).toBe(1080);
     }
     expect(h.reboundFor({ type: 'defender_hit' }, { attack: 1800 })).toBe(0);
+    // the frenzy growth counts twice: 10 s in, 1800 * 1.3 * 1.3 * 60 %
+    expect(h.reboundFor({ type: 'defender_paralyze' }, h.enemyAt(30000))).toBe(1825);
+    // the server's rounding: the base hit, then the grown hit, then the rebound (a Sentinel's log, 26 300 ms)
+    const log = worldBossHooks(enraged, 2993863);
+    expect(log.reboundFor({ type: 'defender_blind' }, log.enemyAt(26300))).toBe(457108);
+    expect(log.reboundFor({ type: 'defender_blind' }, log.enemyAt(1000))).toBe(323337);
     // without controlledSwingsRebound only blocks and dodges rebound
     const plain = worldBossHooks({ ...enraged, controlledSwingsRebound: false }, 10000);
     expect(plain.reboundFor({ type: 'defender_paralyze' }, { attack: 1800 })).toBe(0);
@@ -722,8 +728,9 @@ describe('simulatePve', () => {
     expect(free.mode).toBe('oblivion');
     expect(free.log.some((e) => e.type === 'attacker_instability')).toBe(false);
     expect(hard.log.some((e) => e.type === 'attacker_instability')).toBe(true);
-    // the output cut is off by default (see 'Oblivion output cut' below)
-    expect(hard.log.find((e) => e.type === 'attacker_hit').damage).toBe(1e6);
+    // the output cut comes with the strain (see 'Oblivion output cut' below)
+    expect(free.log.find((e) => e.type === 'attacker_hit').damage).toBe(1e6);
+    expect(hard.log.find((e) => e.type === 'attacker_hit').damage).toBeLessThan(1e5);
   });
 
   it('an Oblivion state object is used as given', () => {
@@ -745,9 +752,9 @@ describe('World Boss through simulatePve', () => {
     expect(r.damageTaken).toBe(0);
   });
 
-  it('Fortified: Block 80 % and 30 % spell resist (mob entity)', () => {
+  it('Fortified: Block 80 % and 60 % spell resist (mob entity; 60 since 2.10.2)', () => {
     const e = mobEntityOf(worldBossMob('FORTIFIED'));
-    expect(e).toMatchObject({ blockChance: 80, spellResist: 30, attackSpeed: 0 });
+    expect(e).toMatchObject({ blockChance: 80, spellResist: 60, attackSpeed: 0 });
   });
 
   it('Fortified: only the Penetration share gets through a blocked hit', () => {
@@ -788,13 +795,14 @@ describe('World Boss through simulatePve', () => {
     expect(reflected.every((e) => e.damage % 1080 === 0)).toBe(true);
   });
 
-  it('wrath cuts swings to wrathDirectDamagePct % from wrathStartMs on; the rebound stays whole', () => {
+  it('wrath cuts swings to wrathDirectDamagePct % after wrathStartMs, not at it; the rebound stays whole', () => {
     const none = worldBossMob('NONE');
     const wrathful = { ...none, affinity: { ...none.affinity, wrathStartMs: 30000, wrathDirectDamagePct: 10 } };
     const r = simulatePve({ fighter: f(), enemy: wrathful, rng: rng(), log: true });
     const hits = r.log.filter((e) => e.type === 'attacker_hit');
-    expect(hits.filter((e) => e.timestamp < 30000).every((e) => e.damage === 1000)).toBe(true);
-    expect(hits.filter((e) => e.timestamp >= 30000).every((e) => e.damage === 100)).toBe(true);
+    expect(hits.some((e) => e.timestamp === 30000)).toBe(true);
+    expect(hits.filter((e) => e.timestamp <= 30000).every((e) => e.damage === 1000)).toBe(true);
+    expect(hits.filter((e) => e.timestamp > 30000).every((e) => e.damage === 100)).toBe(true);
     expect(r.damageDealt).toBe(hits.reduce((a, e) => a + e.damage, 0));
     const enraged = simulatePve({
       fighter: f({ totalHp: 1e9, totalBlockChance: 85, totalAttack: 1 }), enemy: worldBossMob('ENRAGED'),
@@ -970,7 +978,7 @@ describe('PVE modes (combat-pve.md §2, §13, §14)', () => {
     expect(PVE_MODES.raid.assumptions.map((a) => a.key)).toContain('raid-group');
     expect(PVE_MODES.raid.allMobsSwing).toBe(true);
     expect(PVE_MODES.dungeon.allMobsSwing).toBe(false);
-    expect(PVE_MODES.oblivion.assumptions.map((a) => a.key)).toEqual(['server-fight', 'oblivion-constants', 'oblivion-output-cut']);
+    expect(PVE_MODES.oblivion.assumptions.map((a) => a.key)).toEqual(['server-fight', 'oblivion-constants', 'oblivion-rift']);
   });
 
   // combat-pve.md §21: on the server every living raid mob swings at once
@@ -992,16 +1000,17 @@ describe('PVE modes (combat-pve.md §2, §13, §14)', () => {
       expect(r.damageTaken).toBe(100 * target.length + 200 * hits(1).length + 300 * hits(2).length);
     });
 
-    it('a swing clock starts at a random point of its swing, after the opening gap', () => {
-      const firsts = new Set();
-      for (let s = 1; s <= 12; s++) {
+    it('a swing clock starts at the fixed point its place sets, after the opening gap, on every seed', () => {
+      // of 3 mobs, mob i starts (i + 1) / 4 into its swing: 750, 500 and 500 ms of its interval are left
+      for (let s = 1; s <= 5; s++) {
         const r = simulatePve({ fighter: tough(), enemy: pack(), maxMs: 3000, rng: mulberry32(s), log: true });
-        const first = r.log.find((e) => e.type === 'defender_hit' && e.mobIndex === 1).timestamp;
-        expect(first).toBeGreaterThan(INTER_MOB_GAP_MS);
-        expect(first).toBeLessThanOrEqual(INTER_MOB_GAP_MS + 1000);
-        firsts.add(first);
+        const first = (i) => r.log.find((e) => e.type === 'defender_hit' && e.mobIndex === i).timestamp;
+        expect([undefined, 1, 2].map(first)).toEqual([1250, 1000, 1000]);
       }
-      expect(firsts.size).toBeGreaterThan(6);
+    });
+
+    it('the start point is rounded to the ms (server logs: 909 ms, fifth of five, swings at 660 then 1 560)', () => {
+      expect([0, 1, 2, 3, 4].map((i) => raidSwingStart(909, i, 5))).toEqual([152, 303, 455, 606, 758]);
     });
 
     it('a dungeon still meets its mobs one at a time', () => {
@@ -1121,24 +1130,74 @@ describe('live-loop transform (chapter, L1074747-1074773, L1074900-1074909)', ()
   });
 });
 
-describe('Oblivion output cut (pve-content.md §11, plan Q2)', () => {
+describe('Oblivion output cut (pve-content.md §11.1)', () => {
   const fighter = () => ({ stats: stats({ totalHp: 1e9, totalAttack: 1e6 }), class: 'WARRIOR', spec: 'WARRIOR_TANK', sigils: [] });
   const rng = () => mulberry32(hashSeed('cut', 1));
   const floor = () => ({ ...oblivionFloorMob(10), hp: 1e7, blockChance: 0 });
 
-  it('is off by default: the client fight never reads playerDamageMult', () => {
+  it('always applies: a swing lands the cut share of its damage', () => {
     const r = simulatePve({ fighter: fighter(), enemy: floor(), oblivion: { power: 0 }, rng: rng(), log: true });
-    expect(r.log.find((e) => e.type === 'attacker_hit').damage).toBe(1e6);
-  });
-
-  it('when on, it scales the landed damage, not the Attack', () => {
-    const r = simulatePve({ fighter: fighter(), enemy: floor(), oblivion: { power: 0 }, applyOutputCut: true, rng: rng(), log: true });
     const inst = floor().instability;
     const mult = oblivionCombatState(oblivionEffectiveInstability(inst, 0), inst).playerDamageMult;
-    expect(r.log.find((e) => e.type === 'attacker_hit').damage).toBe(Math.round(1e6 * mult));
+    // the cut is on the Attack itself, unrounded: a plain hit lands the fraction
+    expect(r.log.find((e) => e.type === 'attacker_hit').damage).toBe(1e6 * mult);
   });
 
-  it('when on, thorns are cut too', () => {
+  it('riftPlayer: the band and the cut Attack; outside the rift nothing changes', () => {
+    const p = { attack: 1000, maxHp: 5, damageReduction: 10, blockChance: 50, missChance: 0, blindChance: 0 };
+    const st = oblivionCombatState(36, 147);
+    const r = riftPlayer(p, st);
+    expect(r.attack).toBe(1000 * st.playerDamageMult);
+    expect(r.damageReduction).toBe(35);
+    expect(r.blockChance).toBe(15);
+    expect(riftPlayer(p, null)).toBe(p);
+  });
+
+  it('spells are cut at their source, so the heal from Spell Vamp follows the cut damage', () => {
+    const bolt = { species: 'B', name: 'B', icon: null, spell: { spellType: 'DAMAGE', baseDamage: 0, isDoT: false, attackPercent: 100, cooldownMs: 8000 } };
+    const run = (outputMult) => simulateFight(hero({ totalAttack: 1000, totalAttackSpeed: 0.01, totalSpellVamp: 20 }), mob(), {
+      spells: initSpellRuntimes([bolt]).map((rt) => ({ ...rt, cooldownRemaining: 0 })), maxMs: 100, outputMult,
+    }, never).ticks;
+    const of = (rows, type) => rows.find((e) => e.type === type).damage;
+    const full = run(1);
+    const half = run(0.5);
+    expect(of(full, 'spell_damage')).toBe(1000);
+    expect(of(half, 'spell_damage')).toBe(500);
+    expect(of(full, 'spell_heal_tick')).toBe(200);
+    expect(of(half, 'spell_heal_tick')).toBe(100);
+    expect(1e9 - half.at(-1).defenderHp).toBe(500);
+  });
+
+  // the 2026-12-06 server logs, floors 8 and 9 (pve-content.md §11.1)
+  it('the server log of floor 9 at 111 Oblivion Power: the swing, the mob hit and the DR floor', () => {
+    const f = { stats: stats({ totalHp: 6169547, totalAttack: 2144891, totalOblivionPower: 111 }), class: 'WARRIOR', spec: 'WARRIOR_TANK', sigils: [] };
+    const r = simulatePve({ fighter: f, enemy: { ...oblivionFloorMob(9), blockChance: 0 }, oblivion: { power: 111 }, rng: () => 0.99, log: true });
+    expect(r.log.find((e) => e.type === 'attacker_instability').damage).toBe(133262);
+    // the server's row carries the fraction too: 78839.2367567569
+    expect(r.log.find((e) => e.type === 'attacker_hit').damage).toBeCloseTo(78839.2367567569, 6);
+    // 4 % of Max Health is over 4 x the mob's 54,191 Attack, so the hit is 216,764, less the 35 % floor
+    expect(r.log.find((e) => e.type === 'defender_hit').damage).toBe(140897);
+  });
+
+  it('the mob hit: 4 % of Max Health, never under its Attack, at most 4 times it', () => {
+    const st = oblivionCombatState(36, 147);
+    expect(oblivionMobAttack(54191, 6169547, st)).toBe(216764);
+    expect(oblivionMobAttack(54191, 2e6, st)).toBe(80000);
+    expect(oblivionMobAttack(54191, 1e6, st)).toBe(54191);
+    expect(oblivionMobAttack(54191, 6169547, oblivionCombatState(0, 0))).toBe(54191);
+  });
+
+  it('the rift band: Damage Reduction floored at 35, Block / Miss / Blind capped at 15 / 10 / 8', () => {
+    const band = oblivionCombatState(36, 147).defenceBand;
+    expect(riftDefences({ damageReduction: 0, blockChance: 40, missChance: 5, blindChance: 30 }, band))
+      .toEqual({ damageReduction: 35, blockChance: 15, missChance: 5, blindChance: 8 });
+    expect(riftDefences({ damageReduction: 50, blockChance: 0, missChance: 20, blindChance: 0 }, band))
+      .toMatchObject({ damageReduction: 50, missChance: 10 });
+    const p = { damageReduction: 0 };
+    expect(riftDefences(p, null)).toBe(p);
+  });
+
+  it('thorns are cut too', () => {
     const iron = {
       species: 'IRON_BASTION', name: 'Iron', icon: null,
       spell: { spellType: 'BUFF', effects: [], durationMs: 5000, cooldownMs: 15000 },

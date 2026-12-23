@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { defaultSetup, normaliseSetup, setupFromRun, requestOf, withTimeReserve, TIME_LIMITS, searchCharacter, signatureOf, runIsStale, runApplyBlock, powerFloorPicks, currentCrusadeGate, retiredGoalBlock, RETIRED_GOAL_REASON } from './optimiserSetup.js';
+import { defaultSetup, normaliseSetup, setupFromRun, requestOf, withTimeReserve, TIME_LIMITS, searchCharacter, signatureOf, runIsStale, runApplyBlock, fightRealm, realmMismatch, powerFloorPicks, currentCrusadeGate, retiredGoalBlock, RETIRED_GOAL_REASON } from './optimiserSetup.js';
 import { fixtureCharacter } from '../build/fixtures.js';
 import { normaliseCharacter } from '../model/index.js';
+import { resolveTarget } from '../search/objectives.js';
+import { prepare } from '../search/search.js';
 import { cloneAsOpponent } from '../features/duel.js';
 import { SPACE_DEFAULTS } from '../search/space.js';
 import { runFromResult } from '../model/runs.js';
@@ -93,6 +95,13 @@ describe('request and signature', () => {
     expect(Object.keys(req.space).sort()).toEqual(Object.keys(SPACE_DEFAULTS).sort());
     for (const k of ['maxMs', 'finalMs', 'maxEvals', 'maxPasses', 'budget']) expect(req).not.toHaveProperty(k);
   });
+  it('a blank Ichor capacity goes out as the Ichor the game profile says is earned; a typed one wins', () => {
+    const s = { ...defaultSetup('quick'), presetId: 'p1' };
+    expect(requestOf(s, character()).boardIchorBudget).toBeNull();
+    const earned = character((raw) => { raw.transcendence = { ...raw.transcendence, ichorEarned: 150 }; });
+    expect(requestOf(s, earned).boardIchorBudget).toBe(150);
+    expect(requestOf({ ...s, boardIchorBudget: 90 }, earned).boardIchorBudget).toBe(90);
+  });
   it('a time limit goes out as the effort object with budgetMs; no limit keeps the plain level', () => {
     const s = { ...defaultSetup('quick'), presetId: 'p1', timeLimit: 30 };
     expect(requestOf(s, character()).effort).toEqual({ level: 'quick', budgetMs: 30000 });
@@ -147,6 +156,46 @@ describe('a saved run against the character as it is now', () => {
     expect(runApplyBlock(runFor(c, { presetId: 'gone' }), c)).toMatch(/no longer exists/);
     expect(runApplyBlock(runFor(c, { schema: 1 }), c)).toMatch(/saved before/);
     expect(runApplyBlock(runFor(c), character((raw) => { raw.presets[0].relicIds = []; }))).toMatch(/character changed/);
+  });
+});
+
+describe('the realm a run optimises', () => {
+  const inRealm = (activeRealm) => character((raw) => { raw.oblivion = { ...raw.oblivion, unlocked: true, activeRealm }; });
+  const setupFor = (c, target) => normaliseSetup({ target }, c);
+  const CELESTIAL = { kind: 'celestial', difficulty: 'NORMAL', partner: null };
+
+  it('a fight with no realm of its own uses the gear of the realm the character is in', () => {
+    for (const target of [{ kind: 'dummy', seconds: 60 }, { kind: 'worldBoss', affinity: 'NONE' }, { kind: 'crusade', difficulty: 'NORMAL' }]) {
+      for (const realm of ['base', 'oblivion']) {
+        const c = inRealm(realm);
+        const p = prepare(requestOf(setupFor(c, target), c));
+        expect([target.kind, p.realm]).toEqual([target.kind, realm]);
+        expect(p.requestEcho.realm).toBe(realm);
+      }
+    }
+  });
+  it('Celestial stays on base gear and an Oblivion floor on Oblivion gear, whatever the realm', () => {
+    for (const realm of ['base', 'oblivion']) {
+      const c = inRealm(realm);
+      expect(prepare(requestOf(setupFor(c, CELESTIAL), c)).realm).toBe('base');
+      expect(prepare(requestOf(setupFor(c, { kind: 'oblivion', floor: 1 }), c)).realm).toBe('oblivion');
+    }
+  });
+  it('fightRealm says the same before the run', () => {
+    const c = inRealm('oblivion');
+    expect(fightRealm(resolveTarget({ kind: 'dummy' }), c)).toBe('oblivion');
+    expect(fightRealm(resolveTarget(CELESTIAL, { character: c }), c)).toBe('base');
+    expect(fightRealm(null, inRealm('base'))).toBe('base');
+  });
+  it('switching realm does not make a run stale; realmMismatch says it used the other gear', () => {
+    const base = inRealm('base');
+    const rift = inRealm('oblivion');
+    expect(signatureOf(rift, 'p1')).toBe(signatureOf(base, 'p1'));
+    expect(realmMismatch({ target: { kind: 'dummy' }, realm: 'base' }, rift)).toBe(true);
+    expect(realmMismatch({ target: { kind: 'dummy' }, realm: 'oblivion' }, rift)).toBe(false);
+    expect(realmMismatch({ target: { kind: 'dummy' }, realm: 'oblivion' }, base)).toBe(true);
+    expect(realmMismatch({ target: { kind: 'celestial' }, realm: 'base' }, rift)).toBe(false);
+    expect(realmMismatch({ target: { kind: 'oblivion' }, realm: 'oblivion' }, base)).toBe(false);
   });
 });
 

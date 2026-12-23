@@ -30,6 +30,10 @@ export function migrateOblivionFromV1(v1Character) {
   return { value: defaultOblivion(), idMap: {} };
 }
 
+/** The realm the character is in. Every fight the game does not tie to a realm uses that realm's gear (Game/pve-content.md §9). */
+export const activeRealmOf = (character) =>
+  (character?.oblivion?.unlocked === true && character.oblivion.activeRealm === 'oblivion' ? 'oblivion' : 'base');
+
 /** The Oblivion sheet's owner must still be a preset; a lost owner leaves the sheet ownerless (data-model.md §6). */
 export function reconcileOblivion(character) {
   const sheet = character?.oblivion?.sheet;

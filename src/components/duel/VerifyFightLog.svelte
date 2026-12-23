@@ -10,10 +10,9 @@
    * fought it: those are picked here, and a rule that needs one that is not set reports skipped.
    */
   import {
-    FIGHT_KINDS, DUNGEON_OPTIONS, RAID_OPTIONS, STEP_OPTIONS, AFFINITY_OPTIONS, FORTRESS_OPTIONS,
-    detectFightKind, verifyFightLog, describeFight, fightKindLabel, fortressGroupOf, isPveKind, celestialSeatOf, celestialPartnersOf, crusadeRunOf, crusadeSeatOf, crusadePartnersOf, arenaOpponentOf, bestArenaCheck,
+    FIGHT_KINDS, DUNGEON_OPTIONS, RAID_OPTIONS, STEP_OPTIONS, FLOOR_OPTIONS, AFFINITY_OPTIONS, FORTRESS_OPTIONS, oblivionRunOf,
+    detectFightKind, verifyFightLog, describeFight, fightKindLabel, fortressGroupOf, isPveKind, celestialSeatOf, celestialPartnersOf, crusadeRunOf, crusadeSeatOf, crusadePartnersOf, arenaOpponentOf, bestArenaCheck, bestRealmCheck,
   } from '../../lib/features/verifyLog.js';
-  import { buildFighter } from '../../lib/build/fighter.js';
   import { opponentFighter, missingStats } from '../../lib/features/duel.js';
   import Panel from '../ui/Panel.svelte';
   import ImportPointer from '../import/ImportPointer.svelte';
@@ -26,6 +25,8 @@
    * `duel`: what the Duel tab has picked (`{presetId, opponent}`, the opponent null when it is "All opponents").
    * An Arena log is checked against the opponent it was fought with when that one is saved, else the tab's,
    * and against whichever of the character's presets fits it: the game fights with the preset active there.
+   * No log names the realm it was fought in, so with Oblivion unlocked the gear of both is tried and the one that
+   * fits is named (features/verifyLog.js realmsOfLog).
    * @type {{fighters?: {attacker: Object, defender: Object, label: string}|null, handoff?: {text: string, n: number}|null, pickOne?: boolean, character?: Object|null, duel?: {presetId: string, opponent: Object|null}|null}}
    */
   let { fighters = null, handoff = null, pickOne = false, character = null, duel = null } = $props();
@@ -39,7 +40,7 @@
   let detected = $state(null); // the fight the loaded log says it is; null when it does not say
   let useFighters = $state(false);
   let presetPick = $state(null);
-  let target = $state({ dungeon: '', raid: '', step: '', affinity: '', group: '' });
+  let target = $state({ dungeon: '', raid: '', step: '', floor: '', affinity: '', group: '' });
   let report = $state(null);
   let checkedAs = $state(''); // what the shown report was held against
   let partnerNames = $state([]); // Celestial, party Crusade: the partners whose saved build was checked
@@ -52,6 +53,8 @@
   const loaded = $derived(!!text.trim());
   const pve = $derived(isPveKind(kind));
   const presets = $derived(character?.presets ?? []);
+  /** " in Oblivion gear", only for a character that has two realms to tell apart. */
+  const inGear = (realm) => (character?.oblivion?.unlocked ? ` in ${realm === 'oblivion' ? 'Oblivion' : 'base'} gear` : '');
   const preset = $derived(presets.find((p) => p.id === presetPick) ?? presets.find((p) => p.id === character?.activePresetId) ?? presets[0] ?? null);
   const presetOptions = $derived(presets.map((p) => ({ value: p.id, label: p.name })));
   const kindHint = $derived(
@@ -88,6 +91,12 @@
       // a Celestial log is about the user's own rows: check it against their preset straight away
       // (a Crusade too: a solo run is replayed whole with the preset, a party run from the user's seat)
       if ((kind === 'celestial' || kind === 'crusade') && presets.length) useFighters = true;
+      // an Oblivion floor names itself by its mob's Max Health; it is the user's own fight too
+      if (kind === 'oblivion') {
+        const floor = oblivionRunOf(parsed).floor;
+        if (floor) target.floor = floor;
+        if (presets.length) useFighters = true;
+      }
     }
     arenaInfo = null;
     try {
@@ -99,9 +108,9 @@
         if (best) {
           const nameOf = (id) => presets.find((p) => p.id === id)?.name ?? 'a preset';
           arenaInfo = {
-            preset: nameOf(best.presetId), opponent: opp.name || 'Opponent', known: !!fought, named: typeof parsed.opponentId === 'string',
+            preset: `${nameOf(best.presetId)}${inGear(best.realm)}`, opponent: opp.name || 'Opponent', known: !!fought, named: typeof parsed.opponentId === 'string',
             tab: duel?.presetId && duel.presetId !== best.presetId ? nameOf(duel.presetId) : '',
-            others: best.tried.filter((x) => x.presetId !== best.presetId).map((x) => `${nameOf(x.presetId)}: ${x.differences} difference${x.differences === 1 ? '' : 's'}`),
+            others: best.tried.filter((x) => x.presetId !== best.presetId || x.realm !== best.realm).map((x) => `${nameOf(x.presetId)}${inGear(x.realm)}: ${x.differences} difference${x.differences === 1 ? '' : 's'}`),
           };
           report = best.report;
           checkedAs = `${describeFight(kind, {})}, against ${arenaInfo.preset} vs ${arenaInfo.opponent}`;
@@ -111,12 +120,11 @@
       const seat = kind === 'celestial' ? celestialSeatOf(parsed, character?.name) : null;
       const run = kind === 'crusade' ? crusadeRunOf(parsed) : null;
       const picked = {
-        dungeon: target.dungeon, raid: target.raid, step: Number(target.step) || 0, affinity: target.affinity, group: target.group,
+        dungeon: target.dungeon, raid: target.raid, step: Number(target.step) || 0, floor: Number(target.floor) || 0, affinity: target.affinity, group: target.group,
         ...(seat ? { member: seat.name ?? undefined, difficulty: seat.difficulty ?? undefined } : {}),
         ...(run ? { difficulty: run.difficulty ?? undefined, mythicPlus: run.mythicPlus, seats: run.seats, member: crusadeSeatOf(parsed, character?.name).name ?? undefined } : {}),
       };
       const against = useFighters && canUseFighters;
-      const sides = !against ? {} : pve ? { attacker: buildFighter(character, preset.id) } : { attacker: fighters.attacker, defender: fighters.defender };
       crusadeSeats = run?.seats ?? 1;
       // a partner saved as an opponent (imported from that player's Rankings profile) is checked too
       const others = kind === 'celestial' ? celestialPartnersOf(parsed, character?.name) : kind === 'crusade' ? crusadePartnersOf(parsed, character?.name) : [];
@@ -126,8 +134,9 @@
         return fighter && missingStats(fighter).length === 0 ? { index: p.index, name: p.name ?? o.name, fighter } : null;
       }).filter(Boolean);
       partnerNames = partners.map((p) => p.name);
-      report = verifyFightLog(parsed, { kind, target: picked, partners, ...sides });
-      checkedAs = `${describeFight(kind, picked)}${against ? `, against ${pve ? preset.name : fighters.label}` : ''}`;
+      const best = against && pve ? bestRealmCheck(parsed, { character, presetId: preset.id, kind, target: picked, partners }) : null;
+      report = best?.report ?? verifyFightLog(parsed, { kind, target: picked, partners, ...(against ? { attacker: fighters.attacker, defender: fighters.defender } : {}) });
+      checkedAs = `${describeFight(kind, picked)}${against ? `, against ${best ? `${preset.name}${inGear(best.realm)}` : fighters.label}` : ''}`;
     } catch (e) {
       error = `Could not check this log: ${e.message}`;
     }
@@ -162,6 +171,8 @@
           <Select label="Village Raid" options={withNotSet(RAID_OPTIONS)} bind:value={target.raid} onchange={recheck} />
           <Select label="Step" options={withNotSet(STEP_OPTIONS)} bind:value={target.step} onchange={recheck} />
         </div>
+      {:else if kind === 'oblivion'}
+        <Select label="Floor" options={withNotSet(FLOOR_OPTIONS)} bind:value={target.floor} onchange={recheck} />
       {:else if kind === 'worldBoss'}
         <Select label="Affinity" options={withNotSet(AFFINITY_OPTIONS)} bind:value={target.affinity} onchange={recheck} />
       {:else if kind === 'fortressBoss'}
@@ -228,7 +239,7 @@
             <span data-testid="crusade-party">
               The game server runs the Crusade, and each member is checked from their own seat: the boss's HP, whom it swings at and the
               other members' fate are taken from the log. {partnerNames.length ? `${partnerNames.join(' and ')} is checked from the saved opponent of that name.` : 'Your partners are not checked: the app has no saved opponent imported from those players.'}
-              No party log from the game has tested this check yet, so a difference can be the check's own.
+              Only one party log from the game has tested this check so far, so a difference can still be the check's own.
             </span>
           {:else}
             The game server runs the Crusade. The app replays the whole run with your preset, taking each crit, block, blind and stun from
