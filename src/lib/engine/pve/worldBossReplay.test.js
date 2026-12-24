@@ -150,6 +150,14 @@ describe('tampered logs fail', () => {
     expect(rule(worldBossReplayCheck(res, { attacker: mystic, affinity: 'NONE' }), 'hit-sizes').status).toBe('fail');
   });
 
+  it('a wrong spell size fails spell-sizes', () => {
+    const res = responseOf(mystic, 'FORTIFIED');
+    const sizes = (r) => rule(worldBossReplayCheck(r, { attacker: mystic, affinity: 'FORTIFIED' }), 'spell-sizes');
+    expect(sizes(res).status).toBe('pass');
+    const wrong = withRows(res, (rows) => { for (const e of rows) if (e.type === 'attacker_spell_damage') e.damage += 1; });
+    expect(sizes(wrong).status).toBe('fail');
+  });
+
   it('a wrong damageDealt fails terminal', () => {
     const res = responseOf(sentinel, 'FORTIFIED');
     const report = worldBossReplayCheck({ ...res, damageDealt: res.damageDealt + 1 }, { attacker: sentinel, affinity: 'FORTIFIED' });

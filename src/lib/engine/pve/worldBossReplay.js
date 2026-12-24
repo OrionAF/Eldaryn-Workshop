@@ -22,8 +22,8 @@ import { laneRng } from '../rng.js';
 
 export const MAX_PER_RULE = 5;
 export const WORLD_BOSS_REPLAY_RULES = Object.freeze([
-  'shape', 'terminal', 'tick-grid', 'player-swings', 'boss-swings', 'spell-schedule', 'hit-sizes', 'regen',
-  'hp-chain', 'affinity',
+  'shape', 'terminal', 'tick-grid', 'player-swings', 'boss-swings', 'spell-schedule', 'hit-sizes', 'spell-sizes',
+  'regen', 'hp-chain', 'affinity',
 ]);
 const TICK = WORLD_BOSS_CONSTANTS.tickIntervalMs;
 const REGEN_PULSE_MS = 100;
@@ -558,6 +558,31 @@ export function worldBossReplayCheck(response, { attacker = null, affinity = nul
     });
     if (!playerSizesFixed) c.note('an attack, crit-damage or penetration buff or a stack sigil changes the player\'s sizes: only boss hits compared');
     if (wrath || aff.blockChance > 0 || aff.hitDamagePctOfMaxHp > 0) c.note(`the wrath cut, the boss's block (penetration path) and its hits are ${MODEL}`);
+  });
+
+  // ---- spell-sizes: spell hits and DoT ticks against the app's own, for the same crit, stacks and wrath ----
+  run('spell-sizes', (c) => {
+    if (!model) return c.skip(needBoth);
+    if (P.mythicGlyph || P.godstoneSpell?.length) return c.skip('a mythic glyph or a Godstone changes the spell sizes by draws');
+    const isSize = (e) => (e.type === 'attacker_spell_damage' || e.type === 'attacker_spell_debuff_tick') && e.damage > 0;
+    const keyOf = (e) => [e.type, e.spell?.species ?? e.spell?.name, !!e.isCrit, e.momentumStacks ?? 0, e.debuffStacks ?? 0, e.timestamp > wrathAfter].join('|');
+    const sizes = new Map();
+    for (const e of model.runs.flat()) {
+      if (!isSize(e)) continue;
+      const k = keyOf(e);
+      if (!sizes.has(k)) sizes.set(k, new Set());
+      sizes.get(k).add(e.damage);
+    }
+    let unknown = 0;
+    rows.forEach((e, i) => {
+      if (!isSize(e)) return;
+      // a size the app's fights did not show, or showed with several values, says nothing
+      const want = sizes.get(keyOf(e));
+      if (want?.size !== 1) { unknown++; return; }
+      if (want.has(e.damage)) c.ok();
+      else c.bad(`${e.spell?.name ?? 'spell'} ${e.type === 'attacker_spell_damage' ? 'hit' : 'tick'} size differs from the app's`, { index: i, timestamp: e.timestamp, expected: [...want][0], actual: e.damage });
+    });
+    if (unknown) c.note(`${unknown} spell rows not compared (no single size in the app's fights)`);
   });
 
   // ---- regen: pulses on the 100 ms grid from the opening window, sized from the sheet HP ----
