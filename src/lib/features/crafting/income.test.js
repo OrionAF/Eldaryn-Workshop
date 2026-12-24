@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { RAIDS } from '../../game/crafting.js';
 import { dailyIncome, firstSources } from './income.js';
 
 it('adds Progress and the raid steps that still drop materials', () => {
@@ -13,6 +14,16 @@ it('adds Progress and the raid steps that still drop materials', () => {
   // Gold has no daily limit on steps: 240 + 10 a step
   expect(gold).toBe(120 * 24 + 8 * 240 + 10 * 28);
   expect(rows.find((r) => r.id === 'iron_ore')).toMatchObject({ raid: 9 });
+});
+
+it('a village camp pays x1.1 raid Gold, rounded on every step (raidStepReward 3.0.9 L2375952)', () => {
+  const day = { band: 'D', raid: 'raid_1', raidSteps: 8 };
+  const plain = dailyIncome(day), camped = dailyIncome({ ...day, villageCamp: true });
+  const [first, rise] = RAIDS.find((r) => r.id === 'raid_1').gold;
+  const steps = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => Math.round((first + rise * i) * 1.1));
+  expect(camped.gold).toBe(plain.gold - (8 * first + 28 * rise) + steps.reduce((a, b) => a + b));
+  expect(camped.gold).toBeGreaterThan(plain.gold);
+  expect(camped.items).toEqual(plain.items);
 });
 
 it('gives nothing without sources', () => {

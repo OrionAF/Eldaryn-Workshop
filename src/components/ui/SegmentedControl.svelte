@@ -3,7 +3,7 @@
    * SegmentedControl.svelte - 2-4 mutually exclusive options that change a view immediately
    * (design-system §4.5). A role=group of button[aria-pressed]; Left/Right move the selection.
    *
-   * options: [{ value, label, sub?, disabled? }]; `sub` is the mono sub-label (Effort's N range).
+   * options: [{ value, label, sub?, disabled? }]; `sub` is the quiet sub-label (Effort's N range).
    * Cells are equal width and never wrap: an inline grid of 1fr columns sizes every cell to the widest one, so
    * a long `sub` widens the control instead of spilling into the next cell. `stack` lays them out vertically
    * for a narrow column.
@@ -32,7 +32,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div class="seg" class:stack role="group" aria-label={label || undefined} tabindex="-1" onkeydown={onKeyDown} use:glide={{ on: value, selector: '[aria-pressed="true"]', pseudo: ['::before', '::after'] }}>
+<div class="seg" class:stack role="group" aria-label={label || undefined} tabindex="-1" onkeydown={onKeyDown} use:glide={{ on: value, selector: '[aria-pressed="true"]', pseudo: '::before' }}>
   {#each options as opt (opt.value)}
     <button
       type="button"
@@ -55,10 +55,9 @@
     grid-auto-columns: minmax(min-content, 1fr);
     justify-self: start;
     max-width: 100%;
-    border: 1px solid var(--line-control);
-    border-radius: var(--r-1);
-    background: var(--surface-2);
-    padding: 2px;
+    border-radius: var(--r-2);
+    background: var(--surface-1);
+    padding: 3px;
     gap: 2px;
     isolation: isolate; /* the pressed cell's thumb sits at z-index -1: over this background, under every label */
   }
@@ -84,11 +83,11 @@
     font-size: var(--fs-14);
     transition: color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
   }
-  button:hover { color: var(--text-ink); background: var(--surface-3); }
-  button:active { background: var(--surface-4); }
-  /* The pressed cell draws its fill as a thumb (::before) and its rule as ::after, so both can glide from
-     the cell that was pressed before (lib/motion.js glide). */
-  button[aria-pressed='true'] { background: transparent; color: var(--text-ink); font-weight: var(--fw-bold); }
+  button:hover { color: var(--text-ink); background: var(--surface-2); }
+  button:active { background: var(--surface-3); }
+  /* The pressed cell draws its fill as a thumb (::before), so it can glide from the cell that was pressed
+     before (lib/motion.js glide). Its label is lit. */
+  button[aria-pressed='true'] { background: transparent; color: var(--accent-200); }
   button[aria-pressed='true']::before {
     content: '';
     position: absolute;
@@ -96,15 +95,6 @@
     z-index: -1;
     border-radius: var(--r-1);
     background: var(--surface-4);
-  }
-  button[aria-pressed='true']::after {
-    content: '';
-    position: absolute;
-    left: var(--sp-2);
-    right: var(--sp-2);
-    bottom: 0;
-    height: 3px;
-    background: var(--brass-400);
   }
   button:disabled { color: var(--text-disabled); cursor: not-allowed; background: transparent; }
   .seg.stack { grid-auto-flow: row; }

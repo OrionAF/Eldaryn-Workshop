@@ -2,7 +2,7 @@ import { it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mount, unmount, flushSync } from 'svelte';
 import ToolsDropPage from './ToolsDropPage.svelte';
 import { rosterStore } from '../../lib/rosterStore.svelte.js';
-import { jobsStore, __resetJobs, summaryOf } from '../../lib/jobs.svelte.js';
+import { jobsStore, startJob, __resetJobs, summaryOf } from '../../lib/jobs.svelte.js';
 import { loadImportText, confirmImport, resetImportFlow, importFlow } from '../../lib/importFlow.svelte.js';
 import { prefs, setPrefs, applyPrefs } from '../../lib/prefs.svelte.js';
 import { APP_VERSION as ESTIMATE_VERSION } from '../../lib/calibration.js';
@@ -912,6 +912,7 @@ it('Loot bag: Apply all writes every pick of the combination to its set and take
   paste(lootBag);
   await settle();
   const [a, b] = lootBag.pendingItems;
+  const single = JSON.stringify(rosterStore.current.drop);
   btn('Apply all to Set 1').click();
   flushSync();
   expect(target.textContent).toContain('This puts these 2 items in Set 1');
@@ -921,6 +922,7 @@ it('Loot bag: Apply all writes every pick of the combination to its set and take
   const items = rosterStore.current.equipment.set1.items;
   expect(items[a.slot].primaryStats).toEqual(a.primaryStats);
   expect(items[b.slot].primaryStats).toEqual(b.primaryStats);
+  expect(JSON.stringify(rosterStore.current.drop)).toBe(single); // the Single drop is another item: untouched
   expect(target.querySelectorAll('.trow.rank')).toHaveLength(2);
   expect(target.querySelector('[data-testid="bag-applied"]').textContent).toContain('2 applied items removed');
   expect(target.querySelector('[data-testid="combo-none"]').textContent).toContain('Nothing left to combine');
@@ -1024,10 +1026,12 @@ it('Loot bag: at Quality 100 a row expands to the Quality 100 stats, and Apply w
   row.querySelector('.toggle').click();
   flushSync();
   expect(target.querySelector('[data-testid="q100-basis"]').textContent).toContain(`maximum for item level ${variant.item.itemLevel}`);
+  const single = JSON.stringify(rosterStore.current.drop);
   btn('Apply to Set 1…').click();
   flushSync();
   btn('Confirm apply').click();
   flushSync();
+  expect(JSON.stringify(rosterStore.current.drop)).toBe(single); // the Single drop is another item: untouched
   expect(rosterStore.current.equipment.set1.items[variant.slot].secondaryStats).toEqual(variant.item.secondaryStats);
   const names = () => [...target.querySelectorAll('.trow.rank .name')].map((n) => n.textContent);
   expect(names()).toHaveLength(3);
@@ -1050,4 +1054,54 @@ it('Loot bag: with the Quality 100 check turned off each drop is simulated once 
   checkbox('Also check each drop at Quality 100').click();
   flushSync();
   expect(prefs.dropQuality100).toBe(true);
+});
+
+const applyBtn = (setKey) => [...card(setKey).querySelectorAll('button')].find((b) => /Apply to|Confirm apply/.test(b.textContent));
+const press = (el) => { el.click(); flushSync(); };
+async function checked() {
+  open();
+  change(q('Attack'), '9.000');
+  press(btn('Check drop'));
+  await settle();
+}
+
+it('a changed drop cannot be applied from the old check', async () => {
+  await checked();
+  press(applyBtn('set1'));
+  change(q('Attack'), '500');
+  expect(applyBtn('set1').textContent).toContain('Apply to Set 1');
+  expect(applyBtn('set1').getAttribute('aria-disabled')).toBe('true');
+  change(q('Attack'), '9.000');
+  expect(applyBtn('set1').getAttribute('aria-disabled')).toBeNull();
+});
+
+it('the same judged drop goes into the second set after the first', async () => {
+  await checked();
+  press(applyBtn('set1'));
+  press(applyBtn('set1'));
+  expect(target.textContent).toContain('Out of date.');
+  press(applyBtn('set2'));
+  press(applyBtn('set2'));
+  expect(rosterStore.current.equipment.set2.items.WEAPON.primaryStats.attack).toBe(9000);
+});
+
+it('a stale check whose drop is not known cannot be applied', () => {
+  startJob({ tool: 'drop', title: 't', request: {}, signature: JSON.stringify([rosterStore.current.id, '', 'a']), currentSignature: () => 'b' });
+  open();
+  change(q('Attack'), '9.000');
+  flushSync();
+  expect(target.textContent).toContain('Out of date.');
+  expect(applyBtn('set1')?.getAttribute('aria-disabled')).toBe('true');
+});
+
+it('a cancelled check with a goal still to run shows no verdict on a set', async () => {
+  __resetJobs({
+    run: (request) => ({
+      promise: Promise.resolve({ results: request.items.map((it) => ({ presetId: it.presetId, goals: goalRes(request, it, metric('better')), unfinished: true })), aborted: true }),
+      cancel() {},
+    }),
+  });
+  await checked();
+  expect(card('set1').textContent).toContain('Not simulated');
+  expect(card('set1').querySelector('.vchip.up, .vchip.down')).toBeNull();
 });

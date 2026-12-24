@@ -490,9 +490,9 @@ export function processCombatTick(player, enemy, attackerHp, defenderHp, timers,
         if (defHp > 0) burst(deathPactDamage(minion, enemy, mythic), 'death_pact');
       }
       if (r.thorns > 0 && defHp > 0) {
+        // not in `dealt`, so Soul Link does not heal from it (3.0.9 L1182795-1182870)
         const reflected = Math.min(defHp, cutBy(r.thorns, attackerReflectMult));
         defHp -= reflected;
-        dealt += reflected;
         events.push({ timestamp, type: 'minion_thorns', damage: reflected, attackerHp: atkHp, defenderHp: defHp });
         if (defHp <= 0) events.push({ timestamp, type: 'defender_dead', damage: 0, attackerHp: atkHp, defenderHp: 0 });
       }

@@ -31,7 +31,7 @@
 </script>
 
 <section class="estimate" data-testid="setup-estimate">
-  <h3>Estimate <ProvenanceTag kind="estimate" /></h3>
+  <h3>Size of this run <ProvenanceTag kind="estimate" /></h3>
   {#if !est.ok}
     <p class="hint" data-testid="estimate-none">No estimate for this setup: {est.reason}</p>
   {:else}
@@ -96,17 +96,17 @@
 
 <style>
   .estimate { min-width: 0; display: grid; gap: var(--sp-3); }
-  .estimate h3 { margin: 0; display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-14); color: var(--text-ink); }
+  .estimate h3 { margin: 0; display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-14); font-weight: var(--fw-bold); color: var(--text-ink); }
   /* one grid for every figure, so the values line up whatever each label's width */
   .figures { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-2) var(--sp-3); align-items: baseline; }
   .fig { display: contents; }
-  dt { font-size: var(--fs-12); color: var(--text-muted); }
-  dd { margin: 0; font-size: var(--fs-12); color: var(--text-soft); min-width: 0; }
+  dt { font-size: var(--fs-13); color: var(--text-muted); }
+  dd { margin: 0; font-size: var(--fs-13); color: var(--text-soft); min-width: 0; }
   .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; color: var(--text-ink); }
   .big { font-size: var(--fs-14); }
   .sub { display: block; color: var(--text-muted); }
-  .hint { margin: 0; font-size: var(--fs-12); color: var(--text-muted); }
-  .basis { font-size: var(--fs-12); color: var(--text-muted); }
+  .hint { margin: 0; font-size: var(--fs-13); color: var(--text-muted); }
+  .basis { font-size: var(--fs-13); color: var(--text-muted); }
   .basis summary { cursor: pointer; color: var(--brass-400); }
   .basis ul { margin: var(--sp-2) 0 0; padding-left: var(--sp-4); display: grid; gap: 4px; }
 </style>

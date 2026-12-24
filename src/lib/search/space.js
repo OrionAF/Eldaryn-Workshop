@@ -311,10 +311,18 @@ export function runningSigils(character, cand) {
   return out;
 }
 
-/** Condition options a search mode explores (#51 #62): PVP every option; PVE and the Fortress boss only the self (MY_HP_BELOW) ones. */
+/**
+ * A Druid sigil's form spell can be a buff or a heal while its options follow the base spell (Withering Brand: enemy-HP
+ * options, a buff in Bear form). Buffs and heals check their condition in PVE too (sigils.md §7).
+ */
+const formSpellChecksCondition = (species, spec) =>
+  spec === 'MYSTIC_DRUID' && Object.values(sigilBySpecies(species)?.druidVariant?.formSpell ?? {}).some((s) => s.spellType === 'BUFF' || s.spellType === 'HEAL');
+
+/** Condition options a search mode explores (#51 #62): PVP every option; PVE and the Fortress boss only those that are checked there. */
 export function conditionOptionsFor(species, spec, mode) {
   const all = sigilConditionOptions(species, spec);
-  return mode === 'pvp' ? all : all.filter((o) => o === DEFAULT_CONDITION || SELF_CONDITIONS.includes(o));
+  if (mode === 'pvp' || formSpellChecksCondition(species, spec)) return all;
+  return all.filter((o) => o === DEFAULT_CONDITION || SELF_CONDITIONS.includes(o));
 }
 
 /**

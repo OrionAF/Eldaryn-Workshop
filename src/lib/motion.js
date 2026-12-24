@@ -9,6 +9,17 @@ export function motionOK() {
   return !(typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
 }
 
+/**
+ * Bring the start of `el` on screen (a run's result, after its button was pressed further down the page).
+ * Does nothing when the start already shows in the upper part of the window.
+ */
+export function revealTop(el) {
+  if (typeof el?.scrollIntoView !== 'function') return;
+  const { top } = el.getBoundingClientRect();
+  if (top >= (parseFloat(getComputedStyle(el).scrollMarginTop) || 0) && top < innerHeight * 0.6) return;
+  el.scrollIntoView({ block: 'start', behavior: motionOK() ? 'smooth' : 'auto' });
+}
+
 /** A custom property off :root, as written in app.css (an easing, a colour). */
 export function cssToken(name, fallback = '') {
   if (typeof document === 'undefined') return fallback;

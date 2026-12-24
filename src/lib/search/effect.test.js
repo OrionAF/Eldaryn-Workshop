@@ -68,7 +68,9 @@ describe('changesOf', () => {
     expect(ids(changes)).toEqual(['talents:0', 'glyph:mount-a:minor:1']);
     for (const ch of changes) expect(ch.sideEffects.map((s) => s.presetId)).toEqual(['p2']);
     const groups = writesOf(space, space.start, X);
-    expect(groups.map((w) => [w.scope, w.changeIds])).toEqual([['character', ['talents:0']], ['mount', ['glyph:mount-a:minor:1']]]);
+    // the fixture's board also holds an idle Ancient node the start gives back: said as a group with no change
+    expect(groups.map((w) => [w.scope, w.changeIds])).toEqual([['character', ['talents:0']], ['mount', ['glyph:mount-a:minor:1']], ['character', []]]);
+    expect(groups[2].owner.freesNodes.map((n) => n.id)).toEqual(['sig_13,-25']);
   });
 
   it('a talent change lists only the points that moved (backlog §6)', () => {
@@ -175,5 +177,28 @@ describe('mergeByEngine', () => {
     const r = mergeByEngine(space, [space.start, broken, broken2]);
     expect(r.merged).toBe(0);
     expect(r.arms).toHaveLength(3);
+  });
+});
+
+describe('a stone taken from the Rift Core\'s second place', () => {
+  const stone = (id) => ({ id, type: 'OBLIVION', quality: 80, activated: true, stats: [{ type: 'CRIT_CHANCE', value: 3 }] });
+  const swap = (riftSocket) => {
+    const c = fixture('WARRIOR', (r) => {
+      r.level = 100;
+      r.oblivionUnlocked = true;
+      r.oblivionEnchantStones = [stone('o1'), stone('o2')];
+      r.equipment.oblivion.enchantSlots = { ...r.equipment.oblivion.enchantSlots, WEAPON: 'o1' };
+      if (riftSocket) r.equipment.oblivion.riftSocket = riftSocket;
+    });
+    const space = createBuildSpace(c, 'p1', { realm: 'oblivion' });
+    const cand = { ...space.start, stoneAssignment: { setKey: 'oblivion', slots: { ...c.equipment.oblivion.enchantSlots, WEAPON: 'o2' } } };
+    return changesOf(space, space.start, cand).find((x) => x.id === 'stones:oblivion');
+  };
+  it('says the second place ends up empty', () => {
+    expect(swap({ stone: 'o2' }).costNote).toBe('Takes the stone out of the Rift Core\'s second place, which stays empty.');
+  });
+  it('says nothing for a spare stone', () => {
+    expect(swap(null)).not.toHaveProperty('costNote');
+    expect(swap({ stone: null })).not.toHaveProperty('costNote');
   });
 });

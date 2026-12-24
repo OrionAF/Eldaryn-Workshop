@@ -86,6 +86,19 @@ describe('buildPresetInputs wiring', () => {
     expect(equippedStones(c, 'set2').map((s) => s.id)).toEqual(['st-atk']);
   });
 
+  it("the stone in the Rift Core's second place counts, once (socketedStoneIds 3.0.9 L990349)", () => {
+    const o = fixtureCharacter('WARRIOR');
+    o.oblivionEnchantStones.push({ ...o.oblivionEnchantStones[0], id: 'ob-2' });
+    const attack = () => buildPresetInputs(o, 'p1', { realm: 'oblivion' }).args[5].flatAttack;
+    const ids = () => equippedStones(o, 'oblivion').map((s) => s.id);
+    const before = attack();
+    o.equipment.oblivion.riftSocket = { stone: 'ob-2' };
+    expect(ids()).toEqual(['ob-1', 'ob-2']);
+    expect(attack()).toBeGreaterThan(before);
+    o.equipment.oblivion.riftSocket.stone = 'ob-1';
+    expect(ids()).toEqual(['ob-1']);
+  });
+
   it('fortress groups map to catalogue ids, each group once', () => {
     const f = buildPresetInputs(c, 'p1').args[8];
     expect(f).toEqual(calculateFortressBonuses(['TOP_1', 'CORE'], 'WARRIOR'));

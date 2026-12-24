@@ -14,7 +14,7 @@
 // without the in-game correction the original has. Pure over search/ and features/swap.js; runs in the worker
 // (tasks/deepCheck.js). Cancelling returns what finished: W0 alone when W1 did not.
 import { optimize, prepare } from '../search/search.js';
-import { changesOf } from '../search/effect.js';
+import { changesOf, writesOf } from '../search/effect.js';
 import { residualFor, resolveTarget, makeObjective } from '../search/objectives.js';
 import { BLOCKS, SPACE_DEFAULTS } from '../search/space.js';
 import { computePresetStats } from '../build/stats.js';
@@ -75,7 +75,7 @@ export function reusableRun(runs, { presetId, goal, realm = 'base', space = null
   return null;
 }
 
-const stripChange = (c) => ({ id: c.id, dimension: c.dimension, label: c.label, from: c.from, to: c.to, scope: c.scope });
+const stripChange = (c) => ({ id: c.id, dimension: c.dimension, label: c.label, from: c.from, to: c.to, scope: c.scope, ...(c.net ? { net: c.net } : {}) });
 const runOf = (res, reused = null) => (reused
   ? { reused: true, runId: reused.runId, status: 'done', evaluated: null, ms: 0 }
   : { reused: false, status: res?.status ?? 'failed', evaluated: res?.search?.evaluated ?? null, ms: res?.stats?.ms ?? 0, warnings: (res?.warnings ?? []).map((w) => w.message) });
@@ -157,7 +157,10 @@ export async function deepCheck(request, { signal, onProgress, phaseScope } = {}
   const c1 = winnerOf(w1Res);
   const prep1 = prepare({ ...base, character: withDrop, warmStarts: [c0] });
   const wearsDrop = equipSetKey({ equipmentSet: c1.equipmentSet }, realm) === setKey;
-  const withRes = { run: runOf(w1Res), candidate: c1, wearsDrop, changes: changesOf(prep1.space, prep1.space.start, c1).map(stripChange) };
+  const moved = changesOf(prep1.space, prep1.space.start, c1);
+  const withRes = { run: runOf(w1Res), candidate: c1, wearsDrop, changes: moved.map(stripChange),
+    // applying the re-tune also gives these idle Ancient nodes back, which no change covers
+    freed: writesOf(prep1.space, prep1.space.start, c1, moved).filter((g) => g.owner.freesNodes) };
 
   // 3. confirm on a fresh seed: the drop's worth after both re-tunes, the re-tune alone, and the guards
   progress('confirm');
@@ -184,7 +187,8 @@ export async function deepCheck(request, { signal, onProgress, phaseScope } = {}
   // verdict: the drop's contrast and the guards, as a plain swap is judged (swap.js verdictFor); a re-tuned build
   // that moves the preset off the drop's set never wears it, so the drop is worth nothing to it
   const v = verdictFor({ closed: { pct: null }, rawDelta: {} }, { goals: [...(dropGoal ? [dropGoal] : []), ...guardGoals] });
-  const verdict = !wearsDrop ? 'sidegrade' : v.verdict;
+  // cancelled before every guard ran: no verdict, since a missing guard could be the one that fails
+  const verdict = byId.guards?.unfinished ? null : !wearsDrop ? 'sidegrade' : v.verdict;
   return {
     ...out,
     status: confirm.aborted ? 'cancelled' : 'done',

@@ -19,6 +19,7 @@
    */
   import { RARITIES, secondaryPoolFor, SECONDARY_STAT_POOL, CONDUIT, calculateItemQuality, itemTypesFor } from '../../lib/game/gear.js';
   import { emptyItem, maxItemLevel, secondarySlots, conduitAllowed, secondaryStatMaxValue, itemStatLevel, itemWarnings } from '../../lib/model/equipment.js';
+  import { untrack } from 'svelte';
   import { slotLabel, statLabel, toDisplay, fromDisplay } from './gearFormat.js';
   import { orderStats } from '../../lib/ui/statOrder.js';
   import Select from '../ui/Select.svelte';
@@ -27,7 +28,7 @@
   import RangeMeter from '../ui/RangeMeter.svelte';
   import GodstoneFields from './GodstoneFields.svelte';
   import ForgeSection from './ForgeSection.svelte';
-  import { GODSTONE_SLOTS } from '../../lib/game/professions.js';
+  import { GODSTONE_SLOTS, GODSTONE_EFFECTS } from '../../lib/game/professions.js';
 
   // `ascension` (optional) is the character's Ascension step: an item above what it drops gets a warning.
   // `ongodstone` (Gear page only: a Godstone belongs to the slot, not to the item) shows the Godstone fields on the
@@ -154,6 +155,9 @@
     return pool.filter((s) => !taken.has(s.type));
   }
   const warnings = $derived(itemWarnings(item, { realm, ascension }));
+  const godstoneName = $derived(GODSTONE_EFFECTS.find((e) => e.id === godstone?.effect)?.name ?? 'none');
+  // Open where there is a Godstone when the slot is first shown; after that the player decides.
+  const godstoneOpen = () => untrack(() => !!godstone);
 </script>
 
 <div class="item-editor" data-slot={slot}>
@@ -162,14 +166,15 @@
     {#if score}
       <p class="item-score" title={scoreTitle} data-testid="gear-score">
         {#if score.grade}
-          <span class="roll-grade grade-{score.grade}">{score.grade}</span>
-          <span class="num">Score {pct(score.score)}</span>
+          <span class="grade-box grade-{score.grade}">{score.grade}</span>
+          <span class="score-fig">Score <span class="num">{pct(score.score)}</span></span>
         {/if}
         <span class="score-parts">{#if score.grade}Stats <span class="num">{pct(score.fit)}</span>{' · '}{/if}Roll <span class="num">{pct(score.roll)}</span></span>
       </p>
     {/if}
-    <span class="grow"></span>
-    <Button variant="ghost" size="small" disabled={!value} onclick={() => onchange?.(null)}>Clear slot</Button>
+    <span class="clear">
+      <Button variant="ghost" size="small" disabled={!value} onclick={() => onchange?.(null)}>Clear slot</Button>
+    </span>
   </div>
 
   <div class="grid">
@@ -185,6 +190,10 @@
       </div>
     {/key}
 
+    <div class="cell col-start">
+      <NumberField label="Attack" statKey="totalAttack" value={item.primaryStats.attack} onchange={(n) => emit({ primaryStats: { ...item.primaryStats, attack: n } })} />
+    </div>
+    <NumberField label="Health" statKey="totalHp" value={item.primaryStats.hp} onchange={(n) => emit({ primaryStats: { ...item.primaryStats, hp: n } })} />
     <!-- Quality is a readout in the same box shape as the fields, so the row stays level. -->
     <div class="cell" data-testid="item-quality" title={qualityWhy}>
       <span class="readout-label">Quality</span>
@@ -194,9 +203,6 @@
       </span>
       <span class="caption">{qualityCaption}<span class="visually-hidden">. {qualityWhy}</span></span>
     </div>
-
-    <NumberField label="Attack" statKey="totalAttack" value={item.primaryStats.attack} onchange={(n) => emit({ primaryStats: { ...item.primaryStats, attack: n } })} />
-    <NumberField label="Health" statKey="totalHp" value={item.primaryStats.hp} onchange={(n) => emit({ primaryStats: { ...item.primaryStats, hp: n } })} />
   </div>
 
   {#each warnings as w (w.kind)}
@@ -270,37 +276,56 @@
   {/if}
 
   {#if value && (onslotforge || item.forge)}
-    <div class="sec-head"><h3 class="sub-head">Gem, seal and kits</h3></div>
-    {#key slot}
-      <ForgeSection {item} class={cls} {slotForge} {onslotforge} onitemforge={(forge) => emit({ forge })} />
-    {/key}
+    <div class="extra">
+      <h3 class="sub-head">Gem, seal and kits</h3>
+      {#key slot}
+        <ForgeSection {item} class={cls} {slotForge} {onslotforge} onitemforge={(forge) => emit({ forge })} />
+      {/key}
+    </div>
   {/if}
 
   {#if ongodstone && value && GODSTONE_SLOTS.includes(slot)}
-    <div class="sec-head">
-      <h3 class="sub-head">Godstone</h3>
-      <span class="sec-note">Stays on the slot when you change the item</span>
+    <div class="extra">
+      {#key slot}
+        <details open={godstoneOpen()}>
+          <summary>Godstone: {godstoneName}</summary>
+          <p class="sec-note">Stays on the slot when you change the item</p>
+          <GodstoneFields value={godstone} taken={godstoneTaken} onchange={ongodstone} />
+        </details>
+      {/key}
     </div>
-    <GodstoneFields value={godstone} taken={godstoneTaken} onchange={ongodstone} />
   {/if}
 </div>
 
 <style>
   /* A container, so the same editor lays out for the wide Gear panel and the narrow Drop Check column. */
-  .item-editor { container-type: inline-size; display: flex; flex-direction: column; gap: var(--sp-3); }
+  .item-editor { container-type: inline-size; display: flex; flex-direction: column; gap: var(--sp-4); }
   .editor-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); min-height: var(--control-h); }
-  .grow { flex: 1; }
+  .clear { margin-left: auto; }
   .head-label,
   .sub-head {
     margin: 0;
     font-family: var(--font-ui);
-    font-size: var(--fs-11);
-    font-weight: var(--fw-bold);
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
+    font-size: var(--fs-13);
+    font-weight: var(--fw-medium);
     color: var(--text-soft);
   }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 11rem)); gap: var(--sp-3) var(--sp-4); align-items: start; }
+  /* The score line is the editor's one strong figure. */
+  .item-score { margin: 0; display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); font-size: var(--fs-13); color: var(--text-muted); cursor: help; }
+  .grade-box {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--r-1);
+    background: var(--surface-1);
+    font-size: var(--fs-22);
+    font-weight: var(--fw-bold);
+  }
+  .score-fig { display: inline-flex; align-items: baseline; gap: var(--sp-2); font-size: var(--fs-14); }
+  .score-fig .num { font-size: var(--fs-26); font-weight: var(--fw-bold); }
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); align-items: start; max-width: 52rem; }
+  .col-start { grid-column-start: 1; }
   .cell { display: grid; gap: var(--field-gap); min-width: 0; align-content: start; }
   .readout-label { font-size: var(--fs-12); line-height: var(--field-label-h); font-weight: var(--fw-bold); color: var(--text-soft); }
   .readout {
@@ -310,38 +335,45 @@
     justify-content: flex-end;
     height: var(--control-h);
     padding: 0 var(--sp-3);
-    background: var(--surface-2);
-    border: 1px dashed var(--line-control);
+    background: var(--surface-3);
     border-radius: var(--r-1);
-    font-size: var(--fs-13);
+    font-size: var(--fs-14);
     color: var(--text-ink);
     cursor: help;
   }
   .readout.is-empty { color: var(--text-muted); }
-  .q-bar { position: absolute; left: 3px; right: 3px; bottom: 3px; height: 2px; border-radius: 1px; background: var(--line-hairline); overflow: hidden; }
+  .q-bar { position: absolute; left: var(--sp-2); right: var(--sp-2); bottom: 4px; height: 2px; border-radius: 1px; background: var(--surface-1); overflow: hidden; }
   .q-bar span { display: block; height: 100%; background: var(--brass-400); }
-  .caption { font-size: var(--fs-11); color: var(--text-muted); }
-  .sec-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); margin-top: var(--sp-2); }
-  .sec-note { font-size: var(--fs-12); color: var(--text-muted); }
-  .secondary-rows { display: grid; gap: var(--sp-2); max-width: 52rem; }
+  .caption { font-size: var(--fs-12); color: var(--text-muted); }
+  .sec-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); }
+  .sec-note { margin: 0; font-size: var(--fs-13); color: var(--text-muted); }
+  .secondary-rows { display: grid; gap: var(--sp-2); max-width: 52rem; margin-top: calc(-1 * var(--sp-2)); }
   .sec-cols,
   .secondary-row,
   .conduit-row {
     display: grid;
-    grid-template-columns: minmax(8rem, 15rem) minmax(5.5rem, 7rem) minmax(10rem, 1fr);
+    grid-template-columns: minmax(8rem, 15rem) minmax(5.5rem, 7rem) minmax(12rem, 1fr); /* 12rem: the meter's two ends, bar and percent */
     gap: var(--sp-1) var(--sp-3);
     align-items: center;
   }
-  .conduit-row { align-items: start; max-width: 52rem; }
-  .sec-cols { font-size: var(--fs-11); font-weight: var(--fw-bold); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--text-muted); }
+  .conduit-row { align-items: start; max-width: 52rem; margin-top: calc(-1 * var(--sp-2)); }
+  .sec-cols { font-size: var(--fs-12); font-weight: var(--fw-medium); color: var(--text-muted); }
   .sec-cols .r { text-align: right; }
   .c-meter { min-width: 0; }
   .meter-empty { font-size: var(--fs-12); color: var(--text-disabled); }
   .row-flag { grid-column: 1 / -1; }
-  .hint { color: var(--text-muted); font-size: var(--fs-12); margin: 0; }
+  .hint { color: var(--text-muted); font-size: var(--fs-13); margin: 0; }
   .flag { color: var(--status-warn); font-size: var(--fs-12); margin: 0; }
-  .item-score { margin: 0; display: inline-flex; align-items: baseline; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-muted); cursor: help; }
+  /* Forge and Godstone: quiet rows under a divider, closed unless there is something in them. */
+  .extra { display: grid; gap: var(--sp-2); max-width: 52rem; padding-top: var(--sp-3); border-top: 1px solid var(--line-hairline); }
+  .extra + .extra { margin-top: calc(-1 * var(--sp-2)); }
+  summary { cursor: pointer; font-size: var(--fs-13); color: var(--text-soft); padding: var(--sp-1) 0; }
+  summary:hover { color: var(--text-ink); }
+  details .sec-note { margin: 0 0 var(--sp-2); }
   .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; color: var(--text-ink); }
+  @media (pointer: coarse), (max-width: 700px) {
+    summary { min-height: var(--hit); align-content: center; }
+  }
   /* Narrow (Drop Check column, phone): stat and value side by side, the meter on its own line under them. */
   @container (max-width: 32rem) {
     .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

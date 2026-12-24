@@ -1,10 +1,11 @@
 <script>
   /**
    * PickCard.svelte - a loadout choice with art and a radio dot (design-system §4.23 variants).
-   * role=radio; put several inside a `role="radiogroup"` the caller labels. Selection is by click,
-   * Enter or Space; arrow-key movement between cards is the group's job.
+   * role=radio; put several inside a `role="radiogroup"` the caller labels, with ui/radioKeys.js as its
+   * `onkeydown`: the group is one tab stop (the chosen card) and arrow keys move between cards. Selection is by
+   * click, Enter or Space.
    */
-  let { name, meta = '', art = null, checked = false, disabled = false, tabindex = undefined, onselect = () => {} } = $props();
+  let { name, meta = '', art = null, checked = false, disabled = false, onselect = () => {} } = $props();
 </script>
 
 <button
@@ -13,7 +14,7 @@
   role="radio"
   aria-checked={checked}
   aria-disabled={disabled ? 'true' : undefined}
-  {tabindex}
+  tabindex={checked ? 0 : -1}
   onclick={() => !disabled && onselect()}
 >
   {#if art}<img src={art} alt="" />{:else}<span class="noart" aria-hidden="true"></span>{/if}
@@ -32,7 +33,7 @@
     align-items: center;
     width: 100%;
     padding: var(--sp-2) var(--sp-3);
-    border: 1px solid var(--line-control);
+    border: 1px solid transparent;
     border-radius: var(--r-2);
     background: var(--surface-3);
     color: inherit;
@@ -40,8 +41,8 @@
     text-align: left;
     cursor: pointer;
   }
-  .pick:hover { background: var(--surface-4); border-color: var(--line-control-hover); }
-  .pick[aria-checked='true'] { background: var(--surface-4); border-color: var(--ember-500); box-shadow: 0 0 0 1px var(--ember-500); }
+  .pick:hover { background: var(--surface-4); }
+  .pick[aria-checked='true'] { background: var(--surface-4); border-color: var(--accent-500); box-shadow: 0 0 0 1px var(--accent-500); }
   .pick[aria-disabled='true'] { opacity: 0.6; cursor: not-allowed; }
   img, .noart { width: 48px; height: 48px; object-fit: contain; }
   .text { display: grid; min-width: 0; }

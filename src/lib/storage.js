@@ -16,6 +16,62 @@ import { isGameProfile, gameProfileToCharacter, importedCharacterName } from './
 
 export const KEY = 'eldaryn_optimiser_state_v2';
 export const KEY_V1 = 'eldaryn_optimiser_state_v1';
+/** `<counter>:<tab id>`, rewritten with each save, so a tab that missed another tab's save refuses to overwrite it. */
+export const REV_KEY = 'eldaryn_optimiser_rev_v2';
+/** A stored value that could not be read is kept here (`_<time>` is added when an older, different copy is there). */
+export const UNREADABLE_KEY = `${KEY}_unreadable`;
+
+const TAB_ID = Math.random().toString(36).slice(2, 10);
+/** The revision this tab last read or wrote. */
+let seenRev = null;
+/** {raw, copied} for the value the last loadRoster could not read, else null. */
+let unreadable = null;
+
+/** What the last load could not read (`copied`: a side copy was written), or null. */
+export function loadProblem() {
+  return unreadable;
+}
+
+/** Take the stored revision as this tab's own (after another tab wiped the data). */
+export function syncRevision() {
+  seenRev = localStorage.getItem(REV_KEY);
+  unreadable = null;
+}
+
+function bumpRevision() {
+  const n = parseInt(localStorage.getItem(REV_KEY) ?? seenRev ?? '0', 10) || 0;
+  const next = `${n + 1}:${TAB_ID}`;
+  localStorage.setItem(REV_KEY, next);
+  seenRev = next;
+}
+
+const unreadableKeys = () => Object.keys(localStorage).filter((k) => k.startsWith(UNREADABLE_KEY));
+
+/** The newest side copy of unreadable data (or the value itself when no copy could be written), else null. */
+export function unreadableData() {
+  if (!hasLocalStorage) return null;
+  if (unreadable && !unreadable.copied) return unreadable.raw;
+  const last = unreadableKeys().sort().pop();
+  return last ? localStorage.getItem(last) : null;
+}
+
+export function downloadUnreadableData() {
+  const raw = unreadableData();
+  if (raw !== null) saveTextFile(raw, 'eldaryn-unreadable-data.json');
+}
+
+function keepUnreadable(raw) {
+  let copied = true;
+  try {
+    if (!unreadableKeys().some((k) => localStorage.getItem(k) === raw)) {
+      const key = localStorage.getItem(UNREADABLE_KEY) === null ? UNREADABLE_KEY : `${UNREADABLE_KEY}_${Date.now()}`;
+      localStorage.setItem(key, raw);
+    }
+  } catch {
+    copied = false;
+  }
+  unreadable = { raw, copied };
+}
 
 const hasLocalStorage = (() => {
   try {
@@ -31,11 +87,19 @@ const hasLocalStorage = (() => {
  */
 export function loadRoster() {
   if (!hasLocalStorage) return emptyRoster();
+  let raw = null;
+  unreadable = null;
   try {
-    const raw = localStorage.getItem(KEY) ?? localStorage.getItem(KEY_V1);
+    seenRev = localStorage.getItem(REV_KEY);
+    const current = localStorage.getItem(KEY);
+    raw = current ?? localStorage.getItem(KEY_V1);
     if (!raw) return emptyRoster();
-    return normaliseRoster(JSON.parse(raw));
+    const parsed = JSON.parse(raw);
+    // a v2 value with no character list would normalise to an empty roster and then be saved over
+    if (current !== null && !Array.isArray(parsed?.characters)) throw new Error('not a roster');
+    return normaliseRoster(parsed);
   } catch {
+    if (raw) keepUnreadable(raw);
     return emptyRoster();
   }
 }
@@ -43,14 +107,35 @@ export function loadRoster() {
 /**
  * Persist the roster to localStorage. Run history is first trimmed roster-wide to the byte budget
  * (model/runs.js; mutates `roster`). A failed write is never thrown, but it is reported so the UI can
- * say the work is not saved (store `saveState`).
- * @returns {{ok: boolean, error: string|null, trimmed: number, dropped: number}}
+ * say the work is not saved (store `saveState`). Nothing is written, and `stale` is set, when another tab has
+ * saved since this one last read; nor while the stored value is unreadable and has no side copy.
+ * @returns {{ok: boolean, error: string|null, trimmed: number, dropped: number, stale?: boolean}}
  */
 export function saveRoster(roster, { runsBudget } = {}) {
   if (!hasLocalStorage) return { ok: false, error: 'Browser storage is unavailable', trimmed: 0, dropped: 0 };
   try {
+    const rev = localStorage.getItem(REV_KEY);
+    if (rev !== null && rev !== seenRev) return { ok: false, stale: true, error: 'Another tab changed the data', trimmed: 0, dropped: 0 };
+    const stored = localStorage.getItem(KEY);
+    if (unreadable && !unreadable.copied && stored === unreadable.raw) {
+      return { ok: false, error: 'Your old data could not be read or copied, so it is not saved over', trimmed: 0, dropped: 0 };
+    }
     const { trimmed, dropped } = enforceRosterRunsBudget(roster.characters ?? [], runsBudget ? { byteBudget: runsBudget } : undefined);
-    localStorage.setItem(KEY, JSON.stringify(roster));
+    const json = JSON.stringify(roster);
+    // an unchanged value raises no storage event elsewhere, so it must not move the revision either
+    if (json !== stored) {
+      const before = seenRev;
+      // the revision goes first, so a tab that hears about KEY already sees it
+      bumpRevision();
+      try {
+        localStorage.setItem(KEY, json);
+      } catch (e) {
+        seenRev = before;
+        if (before === null) localStorage.removeItem(REV_KEY);
+        else localStorage.setItem(REV_KEY, before);
+        throw e;
+      }
+    }
     return { ok: true, error: null, trimmed, dropped };
   } catch (e) {
     return { ok: false, error: e?.message || String(e), trimmed: 0, dropped: 0 };
@@ -252,6 +337,10 @@ export function clearAllData() {
     localStorage.removeItem(KEY);
     localStorage.removeItem(KEY_V1);
     localStorage.removeItem(LEGACY_SETTINGS_KEY);
+    for (const k of unreadableKeys()) localStorage.removeItem(k);
+    unreadable = null;
+    // moved, not removed: a tab that missed the event must still be refused
+    bumpRevision();
   } catch {
     // quota / private-mode failures are non-fatal
   }

@@ -77,28 +77,18 @@ export function statRollFraction(typeEnum, value) {
 const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
 
 /**
- * A stone's roll quality, or null when no row grades (e.g. sealed).
- *   fraction  - mean roll fraction of its rows now
- *   potential - the same once attuned to Q100: every row rises by (100 - quality) / 99 of its
- *               range, capped at max (stones.md §6). A floor: the last attune may overshoot.
- *               An unknown quality is taken as the roll's own (never attuned).
- *   grade     - letter on `potential` (format.js gradeLetter). It rates the roll only, never
- *               whether the stat suits a build.
+ * A stone's roll as it stands, or null when no row grades (e.g. sealed).
+ *   fraction - mean roll fraction of its rows, the mean the game's quality is made from
+ *              (calculateEnchantStoneQuality 3.0.9 L2142136)
+ *   grade    - letter on `fraction` (format.js gradeLetter). It rates the roll only, never whether the
+ *              stat suits a build, and it says nothing about what the stone can become: since 3.0.0 Q100
+ *              means every stat at its maximum, which Attuning can bring any stone to (stones.md §6).
  */
 export function stoneRollGrade(stone) {
   const rows = (stone?.stats ?? []).filter((s) => statRollFraction(s.type, s.value) != null);
   if (rows.length === 0) return null;
   const fraction = mean(rows.map((s) => statRollFraction(s.type, s.value)));
-  const quality = stone.quality ?? Math.round(fraction * 99) + 1;
-  const rise = Math.max(0, 100 - quality) / 99;
-  const potential = mean(
-    rows.map((s) => {
-      const def = STONE_STAT_DEFS.get(s.type);
-      const raised = def.min + (def.max - def.min) * (statRollFraction(s.type, s.value) + rise);
-      return statRollFraction(s.type, clampStoneValue(s.type, raised));
-    }),
-  );
-  return { fraction, potential, grade: gradeLetter(potential) };
+  return { fraction, grade: gradeLetter(fraction) };
 }
 
 /** Stat rows of a stone checked against its type's pools: guaranteed first, then the PvP draw, then free stats; each value clamped. */

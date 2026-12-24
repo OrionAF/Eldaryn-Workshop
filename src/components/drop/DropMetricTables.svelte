@@ -22,6 +22,7 @@
   const chipLabel = { better: 'Clearly better', worse: 'Clearly worse', equivalent: 'About the same', unresolved: 'Too close to call' };
 </script>
 
+<div class="tables">
 {#each tables as t (t.id)}
   <div class="tbl" role="table" aria-label="{t.title}: change, with likely range" data-metric-table={t.id}>
     <div class="trow thead" role="row">
@@ -43,9 +44,13 @@
     {/each}
   </div>
 {/each}
+</div>
 
 <style>
-  .cap-label { font-size: var(--fs-11); font-weight: var(--fw-heavy); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--text-soft); }
+  .cap-label { font-size: var(--fs-12); font-weight: var(--fw-medium); color: var(--text-muted); }
+  /* A container, so the rows fold by the room the table has, not by the window. */
+  .tables { container-type: inline-size; display: grid; gap: var(--sp-4); min-width: 0; }
+  .tables:empty { display: none; }
   .tbl { display: grid; min-width: 0; }
   .trow {
     display: grid;
@@ -58,14 +63,17 @@
   }
   .trow.thead { align-items: end; border-bottom-color: var(--line-rule); }
   .right { text-align: right; }
-  .who { font-size: var(--fs-13); color: var(--text-ink); overflow-wrap: anywhere; }
+  .who { font-size: var(--fs-14); color: var(--text-ink); overflow-wrap: anywhere; }
   .delta { display: grid; justify-items: end; font-size: var(--fs-12); }
   .delta .v { font-weight: var(--fw-bold); color: var(--text-ink); }
   .delta .v.up { color: var(--verdict-up); }
   .delta .v.down { color: var(--verdict-down); }
   .delta .ci { color: var(--text-soft); }
-  @media (max-width: 700px) {
-    .trow { grid-template-columns: minmax(0, 1fr); }
-    .delta { justify-items: start; }
+  @container (max-width: 36rem) {
+    .trow { grid-template-columns: minmax(0, 1fr) auto; }
+    .trow > :nth-child(2) { grid-column: 1 / -1; order: 3; }
+    .trow.thead > span:nth-child(n + 3) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .trow.thead > span:first-child { grid-column: 1 / -1; }
+    .delta { grid-column: 1; justify-items: start; }
   }
 </style>

@@ -62,6 +62,7 @@
       </Banner>
     {/if}
 
+    <div class="identity">
     <div class="group">
       <label class="lbl" for="opp-name-{opponent.id}">Name</label>
       <input
@@ -88,20 +89,28 @@
       </div>
       <p class="note">Changing class or spec removes sigils and glyphs the new spec cannot use.</p>
     </div>
+    </div>
 
-    <div class="group">
+    <div class="group section">
       <div class="lbl-row">
-        <span class="lbl">Stat sheet</span>
+        <h3>Stat sheet</h3>
         <Button variant="ghost" size="small" data-testid="opponent-paste" onclick={() => (pasteOpen = true)}>Paste stats</Button>
       </div>
+      <div class="sheet-grid">
       <p class="note">
         Type the numbers from the opponent's arena profile. In plain-number rows "." separates thousands ("48.124" is 48124); in percentage
         rows it is a decimal point. The app adds the PVP Health buff (x8 at level 50 up to x24 at level 95) itself, so enter plain Health.
       </p>
-      <SheetTable {keys} playerClass={opponent.class} values={opponent.sheet.values} computed={null} onChange={onSheetChange} />
+      <div class="sheet-col">
+        <SheetTable {keys} playerClass={opponent.class} values={opponent.sheet.values} computed={null} onChange={onSheetChange} />
+      </div>
+      </div>
     </div>
 
-    <OpponentLoadout {opponent} />
+    <div class="section">
+      <h3>Loadout</h3>
+      <OpponentLoadout {opponent} />
+    </div>
   </Panel>
 </div>
 
@@ -114,21 +123,25 @@
 />
 
 <style>
-  .group { display: grid; gap: 6px; min-width: 0; }
-  .lbl-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
-  .lbl { font-size: var(--fs-12); font-weight: var(--fw-bold); color: var(--text-soft); }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .note { color: var(--text-muted); font-size: var(--fs-12); margin: 0; }
-  input[type='text'] {
-    height: var(--control-h);
-    padding: 0 var(--sp-3);
-    background: var(--surface-3);
-    color: var(--text-ink);
-    border: 1px solid var(--line-control);
-    border-radius: var(--r-1);
-    font-family: var(--font-ui);
-    font-size: var(--fs-14);
-    max-width: 320px;
+  .identity { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4) var(--sp-6); align-items: start; }
+  @media (min-width: 1280px) { .identity { grid-template-columns: minmax(0, 260px) minmax(0, 1fr); } }
+  .group { display: grid; gap: var(--field-gap); min-width: 0; align-content: start; }
+  .section { display: grid; gap: var(--sp-2); min-width: 0; padding-top: var(--sp-4); border-top: 1px solid var(--line-hairline); }
+  h3 { margin: 0; }
+  .section { container-type: inline-size; }
+  .sheet-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); align-items: start; }
+  .sheet-col { min-width: 0; display: grid; gap: var(--sp-2); }
+  /* the table is as wide as its figures, so how to type them stands beside it where there is room */
+  @container (min-width: 640px) {
+    .sheet-grid { grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-6); }
+    .sheet-col { order: -1; }
+    .sheet-grid .note { position: sticky; top: calc(var(--sticky-top) + var(--sp-4)); }
   }
+  .lbl-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+  .lbl { font-size: var(--fs-12); line-height: var(--field-label-h); font-weight: var(--fw-medium); color: var(--text-muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+  .note { color: var(--text-muted); font-size: var(--fs-13); max-width: 75ch; margin: 0; }
+  input[type='text'] { height: var(--control-h); padding: 0 var(--sp-3); width: 100%; max-width: 320px; }
   input[type='text']:hover { border-color: var(--line-control-hover); }
+  @media (pointer: coarse), (max-width: 700px) { input[type='text'] { height: var(--hit); } }
 </style>

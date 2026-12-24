@@ -66,8 +66,8 @@
   label {
     font-size: var(--fs-12);
     line-height: var(--field-label-h);
-    font-weight: var(--fw-bold);
-    color: var(--text-soft);
+    font-weight: var(--fw-medium);
+    color: var(--text-muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -77,7 +77,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     height: var(--control-h);
-    background: var(--surface-3);
+    background: var(--surface-1);
     color: var(--text-ink);
     border: 1px solid var(--line-control);
     border-radius: var(--r-1);
@@ -114,7 +114,7 @@
   .chev { color: var(--text-soft); }
   .select:hover .chev { color: var(--text-ink); }
   .select.is-error { border-color: var(--verdict-down); box-shadow: inset 2px 0 0 var(--verdict-down); }
-  .select.is-disabled { color: var(--text-disabled); border-color: var(--line-rule); background: var(--surface-2); }
+  .select.is-disabled { color: var(--text-disabled); border-color: var(--line-rule); background: transparent; }
   .select.is-disabled select { cursor: not-allowed; }
   .select.is-disabled .chev { color: var(--text-disabled); }
   .hint { font-size: var(--fs-12); color: var(--text-muted); }

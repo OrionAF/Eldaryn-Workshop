@@ -90,10 +90,11 @@
   .ramp { display: inline-flex; gap: 2px; }
   .ramp i { display: block; width: 22px; height: 12px; border-radius: var(--r-1); }
   .scroll { overflow-x: auto; }
-  .hm { width: 100%; min-width: 36rem; border-collapse: separate; border-spacing: 2px; }
+  .hm { width: calc(100% + 4px); margin: 0 -2px; min-width: 36rem; border-collapse: separate; border-spacing: 2px; }
   .hm th { padding: 4px 6px; font-size: var(--fs-12); font-weight: normal; color: var(--text-muted); white-space: nowrap; }
   .hm thead th button {
-    padding: 2px 6px;
+    min-width: 3.25rem;
+    padding: 4px 6px;
     background: none;
     border: 0;
     border-radius: var(--r-1);
@@ -101,15 +102,17 @@
     font-size: var(--fs-12);
     cursor: pointer;
   }
-  .hm thead th button:hover { color: var(--text-ink); }
-  .hm thead th.sel button { background: var(--ember-500); color: var(--on-ember); font-weight: var(--fw-bold); }
+  .hm thead th button:hover { color: var(--text-ink); background: var(--surface-4); }
+  .hm thead th.sel button { background: color-mix(in srgb, var(--accent-500) 16%, var(--surface-3)); box-shadow: inset 0 0 0 1px var(--accent-500); color: var(--accent-200); font-weight: var(--fw-bold); }
   /* row heads are stat names, not the global th micro label */
-  .hm tbody th { text-align: left; font-family: var(--font-ui); font-size: var(--fs-13); letter-spacing: normal; text-transform: none; color: var(--text-soft); }
+  .hm tbody th { padding-left: 0; text-align: left; font-family: var(--font-ui); font-size: var(--fs-14); color: var(--text-soft); }
+  /* the shared label column, so the first level lines up with the card and the level strip above */
+  .hm thead th:first-child { width: calc(var(--label-col, 9.5rem) + var(--sp-3) - 4px); }
   .hm tbody th,
   .hm thead th:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface-2); }
-  .hm td { height: 28px; min-width: 3.25rem; text-align: center; font-size: var(--fs-12); border-radius: var(--r-1); }
+  .hm td { height: 28px; min-width: 3.25rem; text-align: center; font-size: var(--fs-13); border-radius: var(--r-1); }
   .hm td:hover { outline: 2px solid var(--text-ink); outline-offset: -1px; }
-  .hm td.sel-col { box-shadow: inset 0 0 0 1px var(--ember-500); }
+  .hm td.sel-col { box-shadow: inset 0 0 0 1px var(--accent-500); }
   .hm td.na { background: none; color: var(--text-muted); }
   .detail { margin: var(--sp-3) 0 0; min-height: 2.6em; font-size: var(--fs-12); color: var(--text-muted); }
   .detail b { color: var(--text-ink); }

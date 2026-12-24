@@ -26,7 +26,7 @@ const ASSUMPTION_TAG = {
   'celestial-server': 'SERVER', 'celestial-add-phase': 'SERVER', 'celestial-stack-player': 'SERVER',
   'celestial-overload-end': 'UNRESOLVED', 'celestial-overload-judgment': 'UNRESOLVED', 'celestial-time-limit': 'UNRESOLVED',
   'celestial-max-alive': 'UNRESOLVED', 'celestial-fury-stacking': 'UNRESOLVED',
-  // Crusade (combat-pve.md §21): the client's port, never checked against a solo server log
+  // Crusade (combat-pve.md §24): the client's port; one solo Normal server log agrees with it
   'crusade-server-fight': 'UNRESOLVED', 'crusade-solo-scaling': 'SERVER', 'crusade-drops': 'SERVER',
 };
 
@@ -46,6 +46,20 @@ export function contrastOut(c) {
     alphaAdj: c.alphaAdj ?? null, method: c.method, verdict: c.verdict, significant: c.verdict === 'better' || c.verdict === 'worse',
     nNeeded: fin(c.nNeeded), basis: c.basis ?? null, higherIsBetter: c.higherIsBetter ?? null,
     ...(c.winRate ? { winRate: { delta: fin(c.winRate.delta), lo: fin(c.winRate.lo), hi: fin(c.winRate.hi) } } : {}),
+  };
+}
+
+/** A contrastOut read the other way round: Y against X, for one measured as X against Y. */
+export function flipContrast(c) {
+  if (!c) return null;
+  const neg = (v) => (v == null ? null : 0 - v);
+  const turn = (x) => ({ delta: neg(x.delta), lo: neg(x.hi), hi: neg(x.lo) });
+  const verdict = { better: 'worse', worse: 'better' }[c.verdict] ?? c.verdict;
+  return {
+    ...c, ...turn(c), verdict,
+    // the share was of Y's value; it becomes one of X's
+    pct: c.pct == null || !(1 + c.pct > 0) ? null : neg(c.pct / (1 + c.pct)),
+    ...(c.winRate ? { winRate: turn(c.winRate) } : {}),
   };
 }
 
@@ -133,10 +147,23 @@ export function assertRow(space, B, row, o) {
 export const paidChanges = (row) => (row?.changes ?? []).filter((c) => !c.free);
 
 /**
+ * Of ranked rows, the one a win-rate target names: it reaches the target with the fewest changes, a tie going to
+ * the better rank. Not always the first row that reaches it: a row may meet the target with an estimate a little
+ * below it (simulation.md §Win rate) and then ranks under a slightly higher one. Null when no row reaches it.
+ */
+export function fewestReaching(rows) {
+  let best = null;
+  for (const r of rows) {
+    if (r.aux?.meetsTarget === true && (!best || paidChanges(r).length < paidChanges(best).length)) best = r;
+  }
+  return best;
+}
+
+/**
  * Rank rows: better by estimate (best first), then equivalent and unresolved by fewest changes (free fills
  * not counted). With
  * `primaryOf` (win rate: the capped rate) better rows are ordered by it, then by fewest changes, then
- * by the score, so of the builds that reach the target the one with the fewest changes leads.
+ * by the score, so of the builds at or above the target the one with the fewest changes leads.
  */
 export function rankRows(rows, scoreOf, { primaryOf = null } = {}) {
   const prim = primaryOf ?? (() => 0);

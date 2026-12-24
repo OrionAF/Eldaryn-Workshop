@@ -226,6 +226,17 @@ describe('simulateBossFight rules (L2231333-2237566)', () => {
     expect(r.totalDuration).toBe(1410);
   });
 
+  it('a minion sigil on a MY_HP condition casts from the seat minion\'s HP (3.0.9 L2507693-2507697)', () => {
+    // the first boss swing (3038 at 1410) leaves 24 % of 4000 HP; the seat itself stays full
+    const cast = (maxHp) => {
+      const s = withMinion(idle, minion({ hp: maxHp, maxHp }));
+      s.spells[0] = initSpellRuntimes([{ species: 'V', name: 'V', icon: null, activationCondition: 'MY_HP_BELOW_40', spell: { spellType: 'BUFF', effects: [], durationMs: 3000, cooldownMs: 16000, minionEmpower: { maxHpPercent: 25, regenPercentPerTick: 3, tickIntervalMs: 1000 } } }]);
+      return simulateBossFight(0, crusadeBossEntity(SENTINEL, 1, 'NORMAL'), s, opts({ limit: 1500 }), scripted([])).ticks.find((e) => e.type === 'minion_buff')?.timestamp;
+    };
+    expect(cast(4000)).toBe(1420);
+    expect(cast(1e6)).toBeUndefined();
+  });
+
   it('the minion\'s block stops the boss swing whole (no boss penetration): no thorns', () => {
     const s = withMinion(idle, minion({ dominion: { blockChance: 50, damageReduction: 0, thornsPercent: 10 } }));
     const r = simulateBossFight(0, crusadeBossEntity(SENTINEL, 1, 'NORMAL'), s, opts({ limit: 1500 }), scripted([0]));

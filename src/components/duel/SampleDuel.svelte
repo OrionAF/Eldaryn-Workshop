@@ -46,7 +46,7 @@
 <Panel {title} scope="tool">
   {#snippet meta()}
     <span class="note">
-      {#if seed != null}seed <span class="num">{seed}</span> · {/if}{outcome ?? (won === null ? '' : won ? 'you win' : 'you lose')}{#if traceResult?.totalDuration}{' '}in <span class="num">{secs(traceResult.totalDuration)}</span>{/if}
+      {#if seed != null}seed <span class="num">{seed}</span>{' · '}{/if}{outcome ?? (won === null ? '' : won ? 'you win' : 'you lose')}{#if traceResult?.totalDuration}{' '}in <span class="num">{secs(traceResult.totalDuration)}</span>{/if}
     </span>
     <Button variant="ghost" size="small" disabled={rerolling} onclick={onreroll}>Show another sample</Button>
   {/snippet}
@@ -116,11 +116,12 @@
   .note { color: var(--text-muted); font-size: var(--fs-12); margin: 0; }
   .defs { max-width: 70ch; }
   .tl { overflow-x: auto; }
-  .scroll { overflow: auto; max-height: 340px; }
+  .scroll { overflow: auto; max-height: 300px; }
   table { border-collapse: collapse; width: 100%; font-size: var(--fs-13); }
   th, td { padding: 3px var(--sp-3); border-bottom: 1px solid var(--line-hairline); text-align: left; }
-  thead th { color: var(--text-muted); font-size: var(--fs-11); text-transform: uppercase; letter-spacing: 0.08em; }
+  thead th { color: var(--text-muted); font-size: var(--fs-12); position: sticky; top: 0; background: var(--surface-2); }
   .r { text-align: right; }
+  .num { white-space: nowrap; }
   .lbl { font-weight: 400; color: var(--text-soft); font-family: var(--font-ui); }
-  .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; color: var(--text-ink); }
+  .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; color: var(--text-soft); }
 </style>

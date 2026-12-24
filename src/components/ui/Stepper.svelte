@@ -56,13 +56,14 @@
     align-items: center;
     border: 1px solid var(--line-control);
     border-radius: var(--r-1);
-    background: var(--surface-3);
+    background: var(--surface-1);
     height: var(--control-h);
   }
   button {
-    width: 30px;
+    width: 32px;
     height: 100%;
     border: 0;
+    border-radius: calc(var(--r-1) - 1px);
     background: transparent;
     color: var(--text-soft);
     cursor: pointer;
@@ -78,7 +79,7 @@
   button:active:not([aria-disabled='true']) { transform: scale(0.9); transition-duration: var(--dur-press); }
   button[aria-disabled='true'] { color: var(--text-disabled); cursor: not-allowed; background: transparent; }
   input {
-    width: 56px;
+    width: 48px;
     height: 100%;
     padding: 0;
     border-radius: 0; /* the global input radius bent the divider borders into an inner box */
@@ -86,10 +87,9 @@
     background: transparent;
     color: var(--text-ink);
     border: 0;
-    border-left: 1px solid var(--line-rule);
-    border-right: 1px solid var(--line-rule);
     font-family: var(--font-data);
-    font-size: var(--fs-13);
+    font-size: var(--fs-14);
+    font-weight: var(--fw-medium);
     appearance: textfield;
     -moz-appearance: textfield;
   }

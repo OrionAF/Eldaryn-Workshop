@@ -32,8 +32,8 @@ export function createBackgroundPlans(params, plan) {
   // Keyed by what the times depend on, so a new skill or goal does not ask again; the old times stay on screen until the
   // new ones are in.
   const common = $derived.by(() => {
-    const { forge, stash, band, raid, raidSteps, market, prices } = params();
-    return JSON.stringify({ forge, stash, band, raid, raidSteps, market, prices });
+    const { forge, stash, band, raid, raidSteps, villageCamp, market, prices } = params();
+    return JSON.stringify({ forge, stash, band, raid, raidSteps, villageCamp, market, prices });
   });
   $effect(() => inBackground({ mode: 'professionTimes', setup: JSON.parse(common) }, (r) => { compared = r.times; }, () => { compared = null; }));
 

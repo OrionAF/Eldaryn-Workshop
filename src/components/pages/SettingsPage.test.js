@@ -10,7 +10,8 @@ import { applyPrefs, prefs, setPrefs } from '../../lib/prefs.svelte.js';
 import { loadUi } from '../../lib/uiState.js';
 import { rosterStore } from '../../lib/rosterStore.svelte.js';
 import { markBackup, resetBackup, backup } from '../../lib/backupState.svelte.js';
-import { requestImportFocus, loadImportFile, resetImportFlow } from '../../lib/importFlow.svelte.js';
+import { requestImportFocus, loadImportFile, loadImportText, confirmImport, resetImportFlow } from '../../lib/importFlow.svelte.js';
+import profile from '../../lib/__fixtures__/real/profile-warrior-l72.json';
 import { APP_VERSION } from '../../lib/calibration.js';
 
 let ui;
@@ -298,5 +299,26 @@ describe('Last backup line', () => {
     markBackup(Date.now() - 20 * DAY);
     ui = setup(SettingsPage);
     expect(text()).toMatch(/20 days ago.*Export all characters to keep a copy/);
+  });
+});
+
+describe('Undo update after later changes', () => {
+  const button = (label) => [...ui.target.querySelectorAll('button')].find((b) => b.textContent.trim() === label);
+
+  it('asks before discarding them', () => {
+    rosterStore.roster.characters.splice(0);
+    rosterStore.addCharacter(profile.player.name, 'WARRIOR');
+    loadImportText(JSON.stringify(profile));
+    confirmImport();
+    rosterStore.addPreset('Later');
+    ui = setup(SettingsPage);
+    click(button('Undo update'));
+    flushSync();
+    expect(text()).toContain('Undoing it also discards: 1 preset, every other change');
+    expect(rosterStore.current.presets.some((p) => p.name === 'Later')).toBe(true);
+    click(button('Undo and discard'));
+    flushSync();
+    expect(rosterStore.current.presets.some((p) => p.name === 'Later')).toBe(false);
+    expect(button('Undo update')).toBeUndefined();
   });
 });

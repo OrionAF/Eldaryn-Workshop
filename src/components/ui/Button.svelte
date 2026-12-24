@@ -68,35 +68,36 @@
     cursor: pointer;
     font-family: var(--font-ui);
     font-size: var(--fs-14);
-    font-weight: var(--fw-bold);
+    font-weight: var(--fw-medium);
     white-space: nowrap;
     transition: transform var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
   }
   /* Press (§2.13): gives under the pointer at once, comes back on release. A full-width button moves less. */
   .btn:active { transform: scale(0.97); transition-duration: var(--dur-press); }
   .btn-block:active { transform: scale(0.99); }
-  .btn-primary { background: var(--ember-500); color: var(--on-ember); border-color: var(--ember-700); }
-  .btn-primary:hover { background: var(--ember-300); }
-  .btn-primary:active { background: var(--ember-600); box-shadow: inset 0 2px 0 color-mix(in srgb, black 25%, transparent); }
-  .btn-secondary { background: transparent; color: var(--brass-200); border-color: var(--brass-500); }
-  .btn-secondary:hover { background: var(--brass-tint); border-color: var(--brass-400); }
-  .btn-secondary:active { background: var(--surface-4); }
-  .btn-ghost { background: transparent; color: var(--text-soft); border-color: var(--line-control); }
-  .btn-ghost:hover { color: var(--text-ink); border-color: var(--line-control-hover); background: var(--surface-3); }
-  .btn-ghost:active { background: var(--surface-4); }
-  .btn-quiet { background: transparent; color: var(--text-soft); border-color: transparent; padding: 0 var(--sp-2); }
-  .btn-quiet:hover { color: var(--text-ink); background: var(--surface-3); text-decoration: underline; }
+  /* Fills, not outlines: the lit one is the page's main action, and each step down is quieter. */
+  .btn-primary { background: var(--accent-500); color: var(--on-accent); font-weight: var(--fw-bold); }
+  .btn-primary:hover { background: var(--accent-300); }
+  .btn-primary:active { background: var(--accent-600); }
+  .btn-secondary { background: var(--surface-4); color: var(--text-ink); }
+  .btn-secondary:hover { background: color-mix(in srgb, var(--surface-4) 88%, white); }
+  .btn-secondary:active { background: var(--surface-3); }
+  /* a veil over whatever it sits on, so it shows on a page, a panel and a raised card alike */
+  .btn-ghost { background: color-mix(in srgb, var(--text-ink) 7%, transparent); color: var(--text-soft); }
+  .btn-ghost:hover { color: var(--text-ink); background: color-mix(in srgb, var(--text-ink) 13%, transparent); }
+  .btn-ghost:active { background: color-mix(in srgb, var(--text-ink) 5%, transparent); }
+  .btn-quiet { background: transparent; color: var(--accent-400); padding: 0 var(--sp-2); }
+  .btn-quiet:hover { color: var(--accent-200); background: var(--accent-tint); }
   .btn-quiet:active { background: var(--surface-4); }
-  .btn-danger { background: transparent; color: var(--verdict-down); border-color: color-mix(in srgb, var(--verdict-down) 55%, transparent); }
-  .btn-danger:hover { background: var(--verdict-down-tint); }
-  .btn-danger.is-confirming { background: var(--verdict-down); color: var(--on-ember); border-color: var(--verdict-down); }
-  .btn-sm { height: 28px; padding: 0 var(--sp-3); font-size: var(--fs-12); }
+  .btn-danger { background: var(--verdict-down-tint); color: var(--verdict-down); }
+  .btn-danger:hover { background: color-mix(in srgb, var(--verdict-down) 22%, transparent); }
+  .btn-danger.is-confirming { background: var(--verdict-down); color: var(--on-accent); }
+  .btn-sm { height: 30px; padding: 0 var(--sp-3); font-size: var(--fs-12); }
   .btn-block { width: 100%; height: var(--hit); }
   .btn:disabled,
   .btn[aria-disabled='true'] {
-    background: transparent;
+    background: color-mix(in srgb, var(--surface-4) 40%, transparent);
     color: var(--text-disabled);
-    border-color: var(--line-rule);
     cursor: not-allowed;
     text-decoration: none;
     box-shadow: none;

@@ -32,5 +32,5 @@
 
 <style>
   .goal { display: grid; gap: var(--sp-1); }
-  .hint { color: var(--text-muted); font-size: var(--fs-12); }
+  .hint { color: var(--text-muted); font-size: var(--fs-13); }
 </style>

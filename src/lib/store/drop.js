@@ -57,12 +57,13 @@ export function createDropStore(ctx) {
   /**
    * "Apply to set": write the drop into `equipment.<setKey>.items[slot]`. Refuses (false) when there is
    * no drop, the set is in a different realm than the drop, or the set lacks the slot. The drop is kept,
-   * so the same item can then go to the other set.
+   * so the same item can then go to the other set. A Loot bag item is passed as `other` ({slot, realm, item})
+   * and goes in without touching the saved drop.
    */
-  function applyDropToSet(setKey) {
+  function applyDropToSet(setKey, other = null) {
     if (!EQUIP_SET_KEYS.includes(setKey)) return false;
     return ctx.edit((c) => {
-      const d = c.drop;
+      const d = other ?? c.drop;
       if (!d || realmOfSet(setKey) !== d.realm) return false;
       const item = normaliseItem(d.item, { cls: c.class, realm: d.realm, ascension: dropAscension(c) });
       if (!item || !(d.slot in c.equipment[setKey].items)) return false;

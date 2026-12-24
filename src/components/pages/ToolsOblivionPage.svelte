@@ -13,6 +13,7 @@
     strainRows, WIN_THRESHOLD, FLOOR_EFFORT, floorScanRequest, floorScanInputs,
   } from '../../lib/features/oblivionDungeon.js';
   import { getOblivionSetup, setOblivionSetup } from '../../lib/oblivionSetup.svelte.js';
+  import { floorScanSignature } from '../../lib/ui/jobSignatures.js';
   import { untrack } from 'svelte';
   import { formatFlat, formatRate } from '../../lib/format.js';
   import Num from '../ui/Num.svelte';
@@ -103,7 +104,12 @@
       request: floorScanRequest(character, o),
       meta: { opts: { ...o } },
       signature: jobSignature({ characterKey: id, inputs: floorScanInputs(character, o) }),
-      currentSignature: () => jobSignature({ characterKey: id, inputs: floorScanInputs(rosterStore.current, opts) }),
+      // The character's kept setup, not this page's state: the job outlives the page that started it.
+      currentSignature: () => {
+        const k = getOblivionSetup(id);
+        const now = k ? { from: k.from, to: k.to, effort: k.effort, threshold: k.threshold / 100 } : o;
+        return floorScanSignature(rosterStore.roster.characters.find((c) => c.id === id) ?? null, now);
+      },
       openRoute: 'tools/oblivion',
       notice: 'Floor run started',
       summarize: (r) => [{ tone: r?.maxFloor ? 'up' : 'warn', text: r?.maxFloor ? `Floor ${r.maxFloor} (estimate)` : 'No floor reached' }],
@@ -119,21 +125,25 @@
 
 {#if character}
   <section class="obl">
+    <div class="layout">
     {#if !unlocked}
-      <Panel title="Oblivion hero" scope="oblivion">
-        <EmptyState title="The Oblivion hero is locked" text="Unlock it to estimate how far this build climbs.">
-          {#snippet action()}
-            <Button variant="primary" onclick={() => rosterStore.setOblivionUnlocked(true)}>Unlock Oblivion</Button>
-          {/snippet}
-        </EmptyState>
-      </Panel>
+      <div class="locked">
+        <Panel title="Oblivion hero" scope="oblivion">
+          <EmptyState title="The Oblivion hero is locked" text="Unlock it to estimate how far this build climbs.">
+            {#snippet action()}
+              <Button variant="primary" onclick={() => rosterStore.setOblivionUnlocked(true)}>Unlock Oblivion</Button>
+            {/snippet}
+          </EmptyState>
+        </Panel>
+      </div>
     {:else}
+      <div class="side">
       <Panel title="Summary" scope="oblivion">
         <div class="strip">
           <div><span class="cap-label">Oblivion Power</span><strong class="num" data-testid="power"><Num value={power} format={formatFlat} flash="verdict" /></strong></div>
           <div><span class="cap-label">Attack</span><strong class="num"><Num value={stats?.totalAttack} format={flatOrDash} flash="verdict" /></strong></div>
           <div><span class="cap-label">HP</span><strong class="num"><Num value={stats?.totalHp} format={flatOrDash} flash="verdict" /></strong></div>
-          <div>
+          <div class="hero">
             <span class="cap-label">Highest floor won {threshold}%+ of the time</span>
             <strong class="num" data-testid="max-floor">{stale ? '-' : maxLabel}</strong>
           </div>
@@ -151,7 +161,7 @@
           <div class="field">
             <span class="micro-label" aria-hidden="true">Effort</span>
             <SegmentedControl
-              label="Effort" bind:value={effort}
+              label="Effort" stack bind:value={effort}
               options={Object.entries(FLOOR_EFFORT).map(([value, n]) => ({ value, label: value[0].toUpperCase() + value.slice(1), sub: `${n} fights per floor` }))}
             />
           </div>
@@ -171,6 +181,9 @@
         {#if job?.status === 'failed'}<Banner variant="error" lead="The floor run failed">{job.error}</Banner>{/if}
       </Panel>
 
+      </div>
+
+      <div class="main">
       {#if stale}
         <Banner variant="warn" lead="Out of date">Your build or setup changed since this run. Run it again.</Banner>
       {/if}
@@ -180,12 +193,6 @@
           {#snippet action()}<Button variant="ghost" size="small" onclick={() => resumeJob(job.id)}>Resume</Button>{/snippet}
         </Banner>
       {/if}
-      {#if result?.assumptions?.length}
-        <ul class="chips" aria-label="Assumptions">
-          {#each result.assumptions as a (a.key)}<li class="chip-static" title={a.text}>{a.text}</li>{/each}
-        </ul>
-      {/if}
-
       <Panel title="Floors" scope="oblivion" stale={stale}>
         <!-- svelte-ignore a11y_no_noninteractive_tabindex (a scrollable region must be focusable) -->
         <div class="scroll" role="region" aria-label="Floors table" tabindex="0">
@@ -220,37 +227,54 @@
         </div>
         <p class="caption">Likely range: where the real win rate probably lies, judged from the fights simulated. It is not a value from the game.</p>
       </Panel>
+      {#if result?.assumptions?.length}
+        <ul class="chips" aria-label="Assumptions">
+          {#each result.assumptions as a (a.key)}<li class="chip-static" title={a.text}>{a.text}</li>{/each}
+        </ul>
+      {/if}
+      </div>
     {/if}
+    </div>
   </section>
 {/if}
 
 <style>
-  .cap-label { font-size: var(--fs-11); font-weight: var(--fw-heavy); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--text-soft); }
-  .obl { display: grid; gap: var(--sp-4); }
+  .cap-label { font-size: var(--fs-13); font-weight: var(--fw-medium); color: var(--text-muted); }
+  .obl { container-type: inline-size; }
+  .layout, .side, .main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gutter); align-items: start; min-width: 0; }
+  .main { gap: var(--sp-4); }
+  .locked { max-width: 32rem; }
+  .locked :global(.empty) { padding-block: var(--sp-2) 0; }
+  /* wide: the setup stands beside the floors it produces, so neither leaves half the page empty */
+  @container (min-width: 1060px) {
+    .layout:has(.side) { grid-template-columns: 20rem minmax(0, 1fr); }
+  }
+  /* above the table the setup has the width, so the three efforts stand side by side again */
+  @container (min-width: 700px) and (max-width: 1059px) {
+    .setup :global(.seg.stack) { grid-auto-flow: column; }
+  }
   /* label over value, tops aligned (a figure with a link beside it no longer lifts its label) */
-  .strip { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-8); align-items: flex-start; }
-  .strip > div { display: flex; flex-direction: column; gap: var(--sp-1); }
+  .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: var(--sp-4); align-items: start; }
+  .strip > div { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+  .strip strong { font-size: var(--fs-16); font-weight: var(--fw-bold); }
+  .strip .hero { grid-column: 1 / -1; order: -1; }
+  .strip .hero strong { font-size: var(--fs-26); line-height: var(--lh-tight); }
   .val { display: flex; align-items: baseline; gap: var(--sp-2); }
   .actions { display: flex; flex-wrap: wrap; gap: var(--sp-4); align-items: center; }
   .field { display: flex; flex-direction: column; gap: var(--field-gap); }
   .field .micro-label { line-height: var(--field-label-h); }
-  .caption, .muted { color: var(--text-muted); font-size: var(--fs-12); }
-  .caption { margin: var(--sp-3) 0 0; }
-  .chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); list-style: none; margin: 0; padding: 0; }
-  .chip-static {
-    font-size: var(--fs-12); color: var(--text-soft); border: 1px solid var(--line-rule);
-    border-radius: var(--r-2); padding: var(--sp-1) var(--sp-2);
-  }
+  .caption, .muted { color: var(--text-muted); font-size: var(--fs-13); max-width: 75ch; }
+  .caption { margin: 0; }
+  .chips { display: grid; gap: var(--sp-2); margin: 0; padding-left: var(--sp-5); max-width: 75ch; }
+  .chip-static { font-size: var(--fs-13); color: var(--text-muted); }
   .scroll { overflow-x: auto; max-width: 100%; }
-  /* as wide as its columns, so a floor's numbers stay within one glance */
-  .floors { width: auto; min-width: min(100%, 56rem); border-collapse: collapse; font-size: var(--fs-13); }
-  .floors th { text-align: left; font-size: var(--fs-11); color: var(--text-muted); padding: var(--sp-1) var(--sp-4); }
-  .floors td { padding: var(--sp-1) var(--sp-4); border-top: 1px solid var(--line-hairline); position: relative; }
-  .floors th:first-child, .floors td:first-child { padding-left: var(--sp-2); }
+  .floors { width: 100%; border-collapse: collapse; font-size: var(--fs-14); }
+  .floors th { text-align: left; font-size: var(--fs-12); font-weight: var(--fw-medium); color: var(--text-muted); padding: var(--sp-1) var(--sp-2); vertical-align: bottom; }
+  .floors td { padding: var(--sp-1) var(--sp-2); border-top: 1px solid var(--line-hairline); position: relative; white-space: nowrap; }
   .floors .r { text-align: right; }
   .floors.stale { opacity: 0.45; filter: grayscale(1); }
   .bar { position: absolute; left: 0; bottom: 0; height: calc(var(--sp-1) * 0.5); background: var(--brass-500); }
   tr.frontier td { background: var(--brass-tint); border-top-color: var(--brass-500); }
-  .tag { font-size: var(--fs-11); color: var(--brass-400); margin-left: var(--sp-2); white-space: nowrap; }
+  .tag { font-size: var(--fs-12); color: var(--brass-400); margin-left: var(--sp-2); white-space: nowrap; }
   tr.ok td:first-child { color: var(--brass-400); }
 </style>

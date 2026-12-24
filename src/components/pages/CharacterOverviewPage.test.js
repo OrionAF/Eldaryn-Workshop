@@ -69,11 +69,11 @@ it('lowering the level below an unlock gate: Transcendence stops counting, Set B
   mountPage();
   commit(view.q('input[aria-label="Level"]'), '30');
   const text = view.q('dialog[open]').textContent;
-  expect(text).toContain('Transcendence stops counting');
-  expect(text).toContain('Transcendence presets stops counting');
-  expect(text).toContain('Set B is kept, but presets that use it are flagged');
-  expect(text).toContain('Mounts is kept, but presets that use it are flagged');
-  expect(text).not.toContain('Set B stops counting');
+  expect(text).toContain('Transcendence: kept, but not counted');
+  expect(text).toContain('Transcendence presets: kept, but not counted');
+  expect(text).toContain('Set B: kept, but presets that use it are flagged');
+  expect(text).toContain('Mounts: kept, but presets that use it are flagged');
+  expect(text).not.toContain('Set B: kept, but not counted');
   expect(text).not.toContain('Set 2 ');
   expect(rosterStore.current.level).toBe(60); // preview only
 });

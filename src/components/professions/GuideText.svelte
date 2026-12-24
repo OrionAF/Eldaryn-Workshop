@@ -68,13 +68,13 @@
 <style>
   .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: var(--sp-4) var(--sp-8); }
   .list { display: grid; align-content: start; gap: var(--sp-2); margin: 0; padding-left: var(--sp-5); max-width: 68ch; }
-  .list li::marker { color: var(--brass-400); }
-  h3 { margin: 0 0 var(--sp-2); }
+  .list li::marker { color: var(--text-muted); }
+  h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-14); }
   h3:not(:first-child) { margin-top: var(--sp-5); }
   .soft { font-size: var(--fs-13); color: var(--text-muted); font-variant-numeric: lining-nums tabular-nums; }
   .note { margin: var(--sp-3) 0 0; font-size: var(--fs-13); color: var(--text-muted); }
-  .lede { margin: 0 0 var(--sp-3); max-width: 72ch; color: var(--text-soft); }
-  .after { display: grid; margin: 0; padding: 0; list-style: none; }
+  .lede { margin: 0; max-width: 75ch; font-size: var(--fs-13); color: var(--text-muted); }
+  .after { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr)); column-gap: var(--sp-8); margin: 0; padding: 0; list-style: none; }
   .after li { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4); padding: var(--sp-3) 0; border-top: 1px solid var(--line-hairline); }
   .after p { margin: 2px 0 0; font-size: var(--fs-13); color: var(--text-soft); }
 </style>

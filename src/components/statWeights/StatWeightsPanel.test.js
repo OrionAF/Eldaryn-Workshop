@@ -2,7 +2,8 @@ import { it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { mount, unmount, flushSync } from 'svelte';
 import BuildsSheetPage from '../pages/BuildsSheetPage.svelte';
 import { rosterStore } from '../../lib/rosterStore.svelte.js';
-import { __resetJobs, jobsStore } from '../../lib/jobs.svelte.js';
+import { __resetJobs, jobsStore, isStale } from '../../lib/jobs.svelte.js';
+import { restoredJobSignature } from '../../lib/ui/jobSignatures.js';
 
 const pt = (rolls, est, measurable = true) => ({ rolls, est, lo: measurable ? est * 0.8 : -0.1, hi: measurable ? est * 1.2 : 0.2, measurable, n: 512 });
 const stat = (key, type, label, roll, ests, rank, o = {}) => ({
@@ -170,4 +171,34 @@ it('a PVP result lists the opponents by bucket and switches between the bucket a
   expect(target.querySelector('.axis').textContent).toContain('health margin');
   pick('Show', 'opp:b');
   expect(label()).toContain('against Wall');
+});
+
+it('editing the goal after a run marks the weights out of date', async () => {
+  const goalId = rosterStore.addDropGoal({ target: { kind: 'worldBoss' }, objective: { kind: 'dps' }, role: 'judge', presetIds: null });
+  app = mount(BuildsSheetPage, { target });
+  flushSync();
+  target.querySelector('[data-testid="stat-weights-run"]').click();
+  flushSync();
+  await vi.waitFor(() => expect(jobsStore.list[0].status).toBe('finished'));
+  flushSync();
+  expect(isStale(jobsStore.list[0])).toBe(false);
+  rosterStore.updateDropGoal(goalId, { target: { kind: 'dummy', seconds: 30 }, objective: { kind: 'dps' }, role: 'judge', presetIds: null });
+  flushSync();
+  expect(isStale(jobsStore.list[0])).toBe(true);
+  expect(target.textContent).toContain('Out of date');
+});
+
+it('a run restored after a reload is held against the goal as it is now', async () => {
+  const goalId = rosterStore.addDropGoal({ target: { kind: 'worldBoss' }, objective: { kind: 'dps' }, role: 'judge', presetIds: null });
+  app = mount(BuildsSheetPage, { target });
+  flushSync();
+  target.querySelector('[data-testid="stat-weights-run"]').click();
+  flushSync();
+  await vi.waitFor(() => expect(jobsStore.list[0].status).toBe('finished'));
+  const { tool, request, meta, signature } = JSON.parse(JSON.stringify(jobsStore.list[0]));
+  const { characters } = rosterStore.roster;
+  const now = () => restoredJobSignature({ tool, request, meta, signature }, (id) => characters.find((c) => c.id === id) ?? null, characters);
+  expect(now()).toBe(signature);
+  rosterStore.updateDropGoal(goalId, { target: { kind: 'dummy', seconds: 30 }, objective: { kind: 'dps' }, role: 'judge', presetIds: null });
+  expect(now()).not.toBe(signature);
 });

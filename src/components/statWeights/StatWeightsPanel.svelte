@@ -13,10 +13,11 @@
    * Props: character, preset, realm ('base' | 'oblivion').
    */
   import { rosterStore } from '../../lib/rosterStore.svelte.js';
-  import { startJob, cancelJob, resumeJob, isStale, jobSignature, jobsStore } from '../../lib/jobs.svelte.js';
-  import { statWeightsRequest, statWeightsInputs, STAT_WEIGHT_PRECISION, PVP_BUCKET, PVP_BUCKET_LABEL } from '../../lib/features/statWeights.js';
+  import { startJob, cancelJob, resumeJob, isStale, jobsStore } from '../../lib/jobs.svelte.js';
+  import { statWeightsRequest, STAT_WEIGHT_PRECISION, PVP_BUCKET, PVP_BUCKET_LABEL } from '../../lib/features/statWeights.js';
   import { statWeightGoals, statWeightProfiles, defaultStatWeightProfile } from '../../lib/ui/statWeightGoals.js';
   import { otherCharacters } from '../../lib/ui/optimiserSetup.js';
+  import { statWeightsRequestSignature, statWeightsSignature } from '../../lib/ui/jobSignatures.js';
   import { forestDomain } from '../../lib/ui/forestScale.js';
   import { fmtCount } from '../../lib/ui/statsFormat.js';
   import Panel from '../ui/Panel.svelte';
@@ -63,27 +64,22 @@
   const f = $derived(scaleFormat(table?.scale, result?.unit));
   const fights = $derived(STAT_WEIGHT_PRECISION[precision]);
 
-  function signatureFor(ch, req) {
-    return jobSignature({ characterKey: ch.id, presetId: req.presetId, inputs: statWeightsInputs(req) });
-  }
-  const requestFor = (ch, pId, g, p, r) => statWeightsRequest(ch, pId, { goal: g.goal, partner: g.partner, precision: p, realm: r });
-
   function run(g = goal) {
     if (!g || isRunning(jobFor(g))) return;
-    const request = { ...requestFor(character, preset.id, g, precision, realm), characterId: character.id, goalId: g.id, goalLabel: g.label, presetName: preset.name };
+    const request = { ...statWeightsRequest(character, preset.id, { goal: g.goal, partner: g.partner, precision, realm }), characterId: character.id, goalId: g.id, goalLabel: g.label, presetName: preset.name };
     const chId = character.id;
-    const pId = preset.id;
-    const p = precision;
-    const r = realm;
+    // kept with the job: this component's picks are gone once the panel remounts or the app reloads
+    const meta = { presetId: preset.id, realm, precision, profileId: profile.id, goal: { id: g.id, source: g.source, label: g.label } };
     startJob({
       tool: 'stat-weights',
       title: 'Stat weights',
       context: `${preset.name} · ${g.label}`,
       request,
-      signature: signatureFor(character, request),
+      meta,
+      signature: statWeightsRequestSignature(character.id, request),
       currentSignature: () => {
-        const ch = rosterStore.current;
-        return ch?.id === chId && ch.presets.some((x) => x.id === pId) ? signatureFor(ch, requestFor(ch, pId, g, p, r)) : '';
+        const characters = rosterStore.roster?.characters ?? [];
+        return statWeightsSignature(characters.find((c) => c.id === chId), meta, characters) ?? '';
       },
       openRoute: 'builds/sheet',
       notice: 'Stat weights started',
@@ -113,7 +109,7 @@
       Goals come from Drop Check's goal profiles and from the fights of your saved Optimiser results. Flat Attack and Health are not measured: no stone rolls them.
     </p>
   </details>
-  <div class="setup">
+  <div class="setup pickers">
     <div class="goal">
       <Select label="Goal profile" options={profiles.map((p) => ({ value: p.id, label: p.name }))} value={profile.id} onchange={(v) => { profileId = v; goalId = ''; }}
         hint="Drop Check's goal profiles, and the fights of your saved Optimiser results." />
@@ -130,7 +126,7 @@
         label="Effort" bind:value={precision}
         options={Object.entries(STAT_WEIGHT_PRECISION).map(([value, n]) => ({ value, label: value[0].toUpperCase() + value.slice(1), sub: `${fmtCount(n)} fights` }))}
       />
-      <Button variant="primary" disabled={running} loading={running} busyLabel="Simulating…" onclick={() => run()} data-testid="stat-weights-run">Simulate this goal</Button>
+      <Button disabled={running} loading={running} busyLabel="Simulating…" onclick={() => run()} data-testid="stat-weights-run">Simulate this goal</Button>
       {#if goals.length > 1}
         <Button variant="ghost" disabled={idle.length === 0} onclick={() => idle.forEach((g) => run(g))} data-testid="stat-weights-run-all">Simulate all {goals.length} goals</Button>
       {/if}
@@ -225,16 +221,17 @@
 
 <style>
   .buckets { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-3); }
-  .bucket { margin: 0; font-size: var(--fs-13); }
-  .cap-label { font-size: var(--fs-11); font-weight: var(--fw-heavy); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--text-soft); }
-  .basis { font-size: var(--fs-12); color: var(--text-muted); }
+  .bucket { margin: 0; font-size: var(--fs-14); }
+  .cap-label { font-size: var(--fs-12); font-weight: var(--fw-medium); color: var(--text-muted); }
+  .basis { font-size: var(--fs-13); color: var(--text-muted); max-width: 75ch; }
   .basis summary { cursor: pointer; color: var(--brass-400); }
   .basis p { margin: var(--sp-2) 0 0; }
-  .note, .caption { margin: 0; color: var(--text-muted); font-size: var(--fs-12); }
+  .note, .caption { margin: 0; max-width: 75ch; color: var(--text-muted); font-size: var(--fs-13); }
   .sub { font-size: var(--fs-12); color: var(--text-soft); }
-  .setup { display: flex; flex-wrap: wrap; gap: var(--sp-4); align-items: flex-end; margin: var(--sp-3) 0; }
+  .setup { display: flex; flex-wrap: wrap; gap: var(--sp-4); align-items: center; }
+  .pickers { align-items: flex-start; }
   .muted { color: var(--text-muted); font-size: var(--fs-12); }
-  .chart { display: grid; gap: var(--sp-2); margin-top: var(--sp-4); min-width: 0; }
+  .chart { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); min-width: 0; }
   .chart h3 { margin: 0; }
   .tbl { display: grid; min-width: 0; }
   .trow {
@@ -248,21 +245,30 @@
   }
   .trow.thead { align-items: end; border-bottom-color: var(--line-rule); }
   .right { text-align: right; }
-  .who { font-size: var(--fs-13); color: var(--text-ink); overflow-wrap: anywhere; }
+  .who { font-size: var(--fs-14); color: var(--text-ink); overflow-wrap: anywhere; }
   .unit { color: var(--text-soft); font-size: var(--fs-12); }
   .delta { display: grid; justify-items: end; font-size: var(--fs-12); }
+  .delta .v { font-size: var(--fs-14); }
   .delta .v { font-weight: var(--fw-bold); color: var(--text-ink); }
   .delta .v.up { color: var(--verdict-up); }
   .delta .v.down { color: var(--verdict-down); }
   .delta .ci { color: var(--text-soft); }
-  .rank { font-size: var(--fs-12); }
+  .rank { font-size: var(--fs-13); }
   .goal { min-width: 16rem; }
-  .more { text-align: right; font-size: var(--fs-12); color: var(--text-soft); }
+  .more { text-align: right; font-size: var(--fs-14); color: var(--text-soft); }
   .more.up { color: var(--verdict-up); }
   .more.down { color: var(--verdict-down); }
   .flat { display: block; font-size: var(--fs-11); color: var(--status-warn); }
+  /* a phone: name and rank, the range bar, then one roll, three and nine side by side */
   @media (max-width: 700px) {
-    .trow { grid-template-columns: minmax(0, 1fr); }
-    .delta { justify-items: start; }
+    .trow { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: var(--sp-1); }
+    .trow > :nth-child(1) { grid-column: 1 / 3; }
+    .trow > :nth-child(2) { grid-column: 1 / -1; }
+    .rank { grid-column: 3; grid-row: 1; text-align: right; }
+    .delta { justify-items: start; align-self: start; }
+    .more { align-self: start; }
+    .more::before { content: attr(data-rolls) ' rolls'; display: block; color: var(--text-muted); font-size: var(--fs-12); }
+    .thead > :nth-child(n + 3) { display: none; }
+    .thead > :nth-child(1) { grid-column: 1 / -1; }
   }
 </style>

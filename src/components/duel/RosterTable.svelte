@@ -37,7 +37,7 @@
             {#if r.status === 'skipped'}
               {r.name}
             {:else}
-              <Button variant="ghost" size="small" onclick={() => onpick(r.id)}>{r.name}</Button>
+              <Button variant="quiet" size="small" onclick={() => onpick(r.id)}>{r.name}</Button>
             {/if}
           </th>
           {#if r.summary}
@@ -69,13 +69,15 @@
 
 <style>
   .scroll { overflow-x: auto; }
-  table { border-collapse: collapse; width: 100%; font-size: var(--fs-13); }
-  th, td { padding: var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--line-hairline); vertical-align: middle; }
-  thead th { color: var(--text-muted); font-size: var(--fs-11); text-transform: uppercase; letter-spacing: var(--track-label); text-align: left; }
+  table { border-collapse: collapse; width: 100%; font-size: var(--fs-14); }
+  th, td { padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--line-hairline); vertical-align: middle; }
+  thead th { color: var(--text-muted); font-size: var(--fs-12); text-align: left; }
   thead th.r, .r { text-align: right; }
   /* A row header is a name, not a column label: no uppercase micro-label styling from the global th rule. */
-  .lbl { text-align: left; font-weight: 400; color: var(--text-soft); font-family: var(--font-ui); font-size: var(--fs-13); text-transform: none; letter-spacing: normal; white-space: nowrap; }
+  .lbl { text-align: left; font-weight: var(--fw-medium); color: var(--text-ink); font-family: var(--font-ui); font-size: var(--fs-14); white-space: nowrap; }
   .num { color: var(--text-ink); white-space: nowrap; }
   .note { color: var(--text-muted); font-size: var(--fs-12); margin-left: var(--sp-2); }
   td.note { margin: 0; }
+  /* the name link lines up with the column heading above it */
+  .lbl :global(.btn) { margin-left: calc(var(--sp-2) * -1); }
 </style>

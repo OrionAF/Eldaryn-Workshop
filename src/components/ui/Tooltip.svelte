@@ -53,8 +53,7 @@
     max-width: 260px;
     padding: 6px var(--sp-2);
     background: var(--surface-4);
-    border: 1px solid var(--line-control);
-    border-radius: var(--r-2);
+    border-radius: var(--r-1);
     box-shadow: var(--elev-2);
     font-size: var(--fs-12);
     color: var(--text-ink);

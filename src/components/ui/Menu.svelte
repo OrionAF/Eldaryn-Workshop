@@ -62,7 +62,7 @@
         onclick={() => !item.disabled && onselect(item)}
       >
         <span class="mk" aria-hidden="true">{item.checked ? '✓' : ''}</span>
-        <span>{item.label}</span>
+        <span class="label">{item.label}</span>
         {#if item.meta}<span class="meta">{item.meta}</span>{/if}
       </button>
     {/if}
@@ -72,15 +72,15 @@
 <style>
   .menu {
     min-width: 220px;
-    padding: var(--sp-1);
+    padding: 6px;
     background: var(--surface-3);
-    border: 1px solid var(--line-control);
-    border-radius: var(--r-3);
+    border-radius: var(--r-2);
     box-shadow: var(--elev-2);
     z-index: var(--z-popover);
     transform-origin: top;
     animation: pop-in var(--dur-1) var(--ease-out);
   }
+  .label { white-space: nowrap; }
   .menu-item {
     display: flex;
     align-items: center;
@@ -100,8 +100,8 @@
   .menu-item:hover,
   .menu-item:focus-visible { background: var(--surface-4); color: var(--text-ink); }
   .menu-item[aria-disabled='true'] { color: var(--text-muted); cursor: not-allowed; }
-  .mk { width: 16px; color: var(--brass-400); }
-  .meta { margin-left: auto; font-size: var(--fs-12); color: var(--text-muted); }
+  .mk { width: 16px; color: var(--accent-400); }
+  .meta { margin-left: auto; padding-left: var(--sp-4); font-size: var(--fs-12); color: var(--text-muted); white-space: nowrap; }
   .menu-sep { height: 1px; margin: var(--sp-1) 0; background: var(--line-rule); }
   @media (pointer: coarse), (max-width: 700px) {
     .menu-item { min-height: var(--hit); }

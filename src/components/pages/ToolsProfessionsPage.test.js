@@ -78,6 +78,17 @@ describe('the guide', () => {
     expect(loadUi().crafting.draft.stash).toEqual({});
   });
 
+  it("drops that Undo once another tab's data is in place", () => {
+    rosterStore.addCharacter('Smith', 'WARRIOR');
+    open();
+    click(button('Done: I am at'));
+    expect(button('Undo')).toBeDefined();
+    const key = 'eldaryn_optimiser_state_v2';
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue: localStorage.getItem(key) }));
+    flushSync();
+    expect(button('Undo')).toBeUndefined();
+  });
+
   it('records several steps at once, and keeps the keyboard on the next button', async () => {
     const third = stages()[2];
     const to = third.querySelector('.skill b').textContent;

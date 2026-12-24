@@ -50,7 +50,7 @@
   {/if}
   <details open={openItem}>
     <summary>Temporary, on this item: {count(item.forge)}</summary>
-    <p class="note">Leaves with the item when you replace it.</p>
+    <p class="note">Lost when you replace the item, a gem in the temporary socket included. A Runic Chisel makes the socket permanent and keeps the gem.</p>
     <ForgeFields value={item.forge ?? null} class={cls} secondaries={item.secondaryStats} onchange={onitemforge} />
   </details>
   {#if adds.length}<p class="adds" data-testid="forge-adds">Adds <span class="num">{adds.join(', ')}</span></p>{/if}
@@ -58,8 +58,12 @@
 </div>
 
 <style>
-  .forge { display: grid; gap: var(--sp-3); min-width: 0; }
-  summary { cursor: pointer; font-size: var(--fs-13); color: var(--text-ink); }
-  .note { margin: var(--sp-1) 0 var(--sp-2); font-size: var(--fs-12); color: var(--text-muted); }
-  .adds { margin: 0; font-size: var(--fs-12); color: var(--text-soft); }
+  .forge { display: grid; gap: var(--sp-1); min-width: 0; }
+  summary { cursor: pointer; font-size: var(--fs-13); color: var(--text-soft); padding: var(--sp-1) 0; }
+  summary:hover { color: var(--text-ink); }
+  .note { margin: var(--sp-1) 0 var(--sp-2); max-width: 75ch; font-size: var(--fs-13); color: var(--text-muted); }
+  .adds { margin: 0; font-size: var(--fs-13); color: var(--text-soft); }
+  @media (pointer: coarse), (max-width: 700px) {
+    summary { min-height: var(--hit); align-content: center; }
+  }
 </style>

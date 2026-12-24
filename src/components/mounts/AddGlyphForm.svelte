@@ -60,8 +60,7 @@
 <style>
   .add-form {
     padding: var(--sp-3);
-    background: var(--surface-1);
-    border: 1px solid var(--line-rule);
+    background: var(--surface-3);
     border-radius: var(--r-2);
     margin-bottom: var(--sp-3);
     min-width: 0;
@@ -71,5 +70,5 @@
   .glyph { width: min(24rem, 100%); }
   .rarity { width: 9rem; }
   .on-line { display: flex; align-items: center; min-height: var(--control-h); }
-  .hint { margin: 0 0 var(--sp-2); font-size: var(--fs-12); color: var(--text-muted); }
+  .hint { margin: 0 0 var(--sp-2); font-size: var(--fs-13); color: var(--text-muted); }
 </style>

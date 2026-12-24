@@ -12,7 +12,7 @@
    *
    * Purely presentational + a click handler - adjacency/unlock validity is
    * decided by the caller (the store rejects an invalid allocation), this component just reflects `unlocked`/`unlockable`
-   * state and forwards taps/hovers. `cost` is the Ichor the next allocation would take, shown on unlockable nodes.
+   * state and forwards taps/hovers. The board gives one node the tab stop (`tabindex`) and finds it by `data-node`. `cost` is the Ichor the next allocation would take, shown on unlockable nodes.
    */
   import { KIND_LABEL } from './statLabels.js';
   import { transcendenceImage } from '../../lib/assets/transcendence.js';
@@ -21,7 +21,7 @@
 
   let {
     node, unlocked = false, unlockable = false, highlighted = false, removed = false, readOnly = false, cost = null,
-    socket = null, boosted = false, inReach = false, onSelect = null, onHover = null,
+    socket = null, boosted = false, inReach = false, tabindex = 0, onSelect = null, onHover = null,
   } = $props();
 
   const SIDE_ICON = { attack: 'sword', defense: 'shield' };
@@ -52,9 +52,11 @@
   class:in-reach={inReach}
   class:read-only={readOnly}
   disabled={inert && !readOnly}
+  {tabindex}
+  data-node={node.id}
   style="--col: {node.col + 13}; --row: {node.row + 25};"
   aria-label="{KIND_LABEL[node.kind]} {node.name} at {node.col},{node.row}{stateText}"
-  onclick={() => onSelect?.(node)}
+  onclick={(e) => onSelect?.(node, e)}
   onpointerenter={(e) => onHover?.(node, e.clientX, e.clientY)}
   onpointerleave={() => onHover?.(null)}
   onfocus={(e) => { const r = e.currentTarget.getBoundingClientRect(); onHover?.(node, r.right, r.top); }}
@@ -168,7 +170,7 @@
     box-shadow: 0 0 8px var(--tc-socket-tint);
   }
   .tnode.socket.sleeping { border-style: dashed; box-shadow: none; opacity: 0.7; }
-  .family { font-family: var(--font-display); font-weight: var(--fw-bold); font-size: calc(var(--node-size, 24px) * 0.6); line-height: 1; }
+  .family { font-family: var(--font-ui); font-weight: var(--fw-bold); font-size: calc(var(--node-size, 24px) * 0.6); line-height: 1; }
   /* Within the reach of the socket being looked at: a dotted teal ring outside the node's own border. */
   .tnode.in-reach::after {
     content: '';
@@ -265,8 +267,6 @@
     background: var(--tc-board);
     border: 1px solid var(--tc-socket);
     color: var(--tc-socket);
-    text-transform: uppercase;
-    letter-spacing: var(--track-label);
     font-size: calc(var(--node-size, 24px) * 0.26);
   }
   .check {

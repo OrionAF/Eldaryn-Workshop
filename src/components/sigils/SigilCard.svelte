@@ -35,10 +35,13 @@
 </script>
 
 <div class="sigil-card rarity-card {rarityClass(def.rarity)}" class:unowned={!owned} data-species={def.species}>
+  <!-- the art in a dark niche, lit from below by its rarity -->
+  <div class="niche">
+    {#if art}
+      <img class="sigil-art" src={art} alt="" loading="lazy" />
+    {/if}
+  </div>
   <h3 class="rarity-title">{def.name}</h3>
-  {#if art}
-    <img class="sigil-art" src={art} alt="" loading="lazy" />
-  {/if}
 
   <!-- the same height for a stepper and an owned toggle, so the stats line sits level across the row -->
   <div class="level-slot">
@@ -67,9 +70,8 @@
   </div>
 
   <p class="base-stats">
-    Attack <span class="stat-num" data-testid="atk"><Num value={attack} format={formatFlat} flash="verdict" /></span>
-    <span class="sep">|</span>
-    Health <span class="stat-num" data-testid="hp"><Num value={hp} format={formatFlat} flash="verdict" /></span>
+    <span class="base">Attack <span class="stat-num" data-testid="atk"><Num value={attack} format={formatFlat} flash="verdict" /></span></span>
+    <span class="base">Health <span class="stat-num" data-testid="hp"><Num value={hp} format={formatFlat} flash="verdict" /></span></span>
   </p>
 
   {#if showEffects}
@@ -105,21 +107,31 @@
 </div>
 
 <style>
-  .sigil-card { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); }
-  .sigil-card.unowned { opacity: 0.6; }
+  .sigil-card { position: relative; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); min-width: 0; }
+  /* not owned: the card and its art step back, the text stays readable */
+  .sigil-card.unowned { background: color-mix(in srgb, var(--surface-3) 45%, transparent); box-shadow: none; }
+  .unowned .sigil-art { opacity: 0.45; filter: saturate(0.4); }
+  .unowned .rarity-title { color: var(--text-soft); }
+  .niche {
+    display: grid;
+    place-items: center;
+    height: 88px;
+    border-radius: var(--r-1);
+    background: radial-gradient(60% 90% at 50% 100%, color-mix(in srgb, var(--r-edge, transparent) 28%, transparent), transparent), var(--surface-1);
+  }
   .rarity-title { margin: 0; }
-  .sigil-art { display: block; width: 64px; height: 64px; margin: 0 auto; object-fit: contain; border-radius: var(--r-1); }
+  .sigil-art { display: block; width: 72px; height: 72px; object-fit: contain; }
   .level-slot { display: flex; align-items: center; justify-content: center; min-height: var(--control-h); }
-  .level-row { position: relative; display: flex; align-items: center; justify-content: center; }
+  .level-row { display: flex; align-items: center; justify-content: center; }
   /* one bordered group, like ui/Stepper */
-  .stepper { display: inline-flex; align-items: stretch; height: var(--control-h); border: 1px solid var(--line-control); border-radius: var(--r-1); background: var(--surface-3); }
+  .stepper { display: inline-flex; align-items: stretch; height: var(--control-h); border: 1px solid var(--line-control); border-radius: var(--r-1); background: var(--surface-1); }
   .stepper button {
     display: grid;
     place-items: center;
-    width: 28px;
+    width: 32px;
     padding: 0;
     border: 0;
-    border-radius: 0;
+    border-radius: calc(var(--r-1) - 1px);
     background: transparent;
     color: var(--text-soft);
     font-size: var(--fs-16);
@@ -133,58 +145,45 @@
     padding: 0 2px;
     text-align: center;
     border: 0;
-    border-left: 1px solid var(--line-rule);
-    border-right: 1px solid var(--line-rule);
     border-radius: 0;
     background: transparent;
+    font-variant-numeric: tabular-nums;
+    font-weight: var(--fw-medium);
   }
-  /* beside the stepper without pushing it off centre */
-  .level-caption { position: absolute; left: calc(100% + var(--sp-2)); white-space: nowrap; font-size: var(--fs-11); color: var(--text-muted); }
-  .owned-toggle { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-soft); }
-  .base-stats { margin: 0; text-align: center; font-size: var(--fs-12); color: var(--text-soft); }
-  .stat-num { font-family: var(--font-data); font-variant-numeric: tabular-nums; color: var(--text-ink); }
-  .sep { color: var(--text-muted); margin: 0 var(--sp-1); }
-  .effects { display: flex; flex-direction: column; gap: var(--sp-2); }
-  .effect { display: flex; flex-direction: column; gap: var(--sp-1); background: var(--surface-1); border-radius: var(--r-1); padding: var(--sp-2); }
-  .effect-title {
-    font-family: var(--font-ui);
-    font-weight: var(--fw-bold);
-    font-size: var(--fs-11);
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
-    color: var(--text-soft);
-  }
-  .stat-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-12); }
-  .stat-name { color: var(--text-muted); }
-  .derived-stat { font-family: var(--font-data); font-variant-numeric: tabular-nums; color: var(--brass-200); }
-  .timing { font-size: var(--fs-11); color: var(--text-muted); }
-  .notes { margin: 0; font-size: var(--fs-12); font-style: italic; color: var(--text-muted); }
-  .card-foot {
-    margin-top: auto;
-    padding-top: var(--sp-2);
-    border-top: 1px solid var(--line-hairline);
-    font-size: var(--fs-12);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--sp-2);
-    flex-wrap: wrap;
-  }
+  /* over the art's corner: a narrow card has no room beside the stepper */
+  .level-caption { position: absolute; top: var(--sp-4); right: var(--sp-4); white-space: nowrap; font-size: var(--fs-11); color: var(--text-muted); }
+  .owned-toggle { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); font-size: var(--fs-13); color: var(--text-soft); }
+  /* two equal halves, so Attack and Health line up from card to card */
+  .base-stats { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); margin: 0; text-align: center; font-size: var(--fs-12); color: var(--text-muted); }
+  .base { display: grid; }
+  .stat-num { font-family: var(--font-data); font-variant-numeric: tabular-nums; font-size: var(--fs-14); font-weight: var(--fw-bold); color: var(--text-ink); }
+  .effects { display: flex; flex-direction: column; }
+  .effect { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--line-hairline); padding: var(--sp-2) 0; }
+  .effect:last-child { padding-bottom: 0; }
+  .effect-title { font-family: var(--font-ui); font-weight: var(--fw-medium); font-size: var(--fs-12); color: var(--text-muted); }
+  .stat-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-13); }
+  .stat-name { color: var(--text-soft); }
+  .derived-stat { font-family: var(--font-data); font-variant-numeric: tabular-nums; color: var(--text-ink); text-align: right; }
+  .timing { font-size: var(--fs-12); color: var(--text-muted); }
+  .notes { margin: 0; font-size: var(--fs-13); color: var(--text-muted); }
+  .card-foot { margin-top: auto; padding-top: var(--sp-2); font-size: var(--fs-12); }
   .used-by { color: var(--text-muted); }
-  .card-foot :global(.preset-menu) { min-width: 0; max-width: 100%; }
-  .card-foot :global(.preset-menu > button) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card-foot :global(.preset-menu) { display: block; min-width: 0; max-width: 100%; }
+  .card-foot :global(.preset-menu > button) { width: 100%; max-width: 100%; justify-content: flex-start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Phone: a row, not a tile. Art beside the name and stats, then the level and Used in on one line, so
      a card is about a third as tall and the collection is a list you can scan. */
   @media (max-width: 700px) {
-    .sigil-card { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; column-gap: var(--sp-3); row-gap: var(--sp-1); align-items: center; }
+    .sigil-card { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; column-gap: var(--sp-3); row-gap: var(--sp-1); align-items: center; }
     .rarity-title { grid-column: 2 / -1; grid-row: 1; text-align: left; }
-    .sigil-art { grid-column: 1; grid-row: 1 / span 2; width: 48px; height: 48px; margin: 0; }
-    .base-stats { grid-column: 2 / -1; grid-row: 2; text-align: left; }
+    .niche { grid-column: 1; grid-row: 1 / span 2; width: 56px; height: 56px; }
+    .sigil-art { width: 48px; height: 48px; }
+    .base-stats { grid-column: 2 / -1; grid-row: 2; display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); text-align: left; }
+    .base { display: inline; }
     .level-slot { grid-column: 1 / span 2; grid-row: 3; justify-content: flex-start; min-width: 0; }
     .level-row { justify-content: flex-start; gap: var(--sp-2); }
-    .level-caption { position: static; }
+    .level-caption { position: static; font-size: var(--fs-12); }
     .owned-toggle { justify-content: flex-start; min-height: var(--hit); }
-    .card-foot { grid-column: 3; grid-row: 3; margin: 0; padding: 0; border: 0; justify-content: flex-end; min-width: 0; max-width: 11rem; }
+    .card-foot { grid-column: 3; grid-row: 3; margin: 0; padding: 0; min-width: 0; max-width: 11rem; }
     .effects, .notes { grid-column: 1 / -1; }
     .stepper button { width: var(--hit); }
     .stepper { height: var(--hit); }

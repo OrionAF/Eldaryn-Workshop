@@ -310,7 +310,7 @@
     "NORMAL": [
       {
         "minRank": 1,
-        "maxRank": 4,
+        "maxRank": 2,
         "reward": {
           "gems": 100,
           "energy": 400,
@@ -325,8 +325,8 @@
         }
       },
       {
-        "minRank": 5,
-        "maxRank": 10,
+        "minRank": 3,
+        "maxRank": 5,
         "reward": {
           "gems": 60,
           "energy": 300,
@@ -341,8 +341,8 @@
         }
       },
       {
-        "minRank": 11,
-        "maxRank": 20,
+        "minRank": 6,
+        "maxRank": 10,
         "reward": {
           "gems": 40,
           "energy": 200,
@@ -357,8 +357,8 @@
         }
       },
       {
-        "minRank": 21,
-        "maxRank": 35,
+        "minRank": 11,
+        "maxRank": 25,
         "reward": {
           "gems": 25,
           "energy": 150,
@@ -373,7 +373,7 @@
         }
       },
       {
-        "minRank": 36,
+        "minRank": 26,
         "maxRank": 50,
         "reward": {
           "gems": 20,
@@ -392,7 +392,7 @@
     "HARD": [
       {
         "minRank": 1,
-        "maxRank": 4,
+        "maxRank": 2,
         "reward": {
           "gems": 200,
           "energy": 800,
@@ -412,8 +412,8 @@
         }
       },
       {
-        "minRank": 5,
-        "maxRank": 10,
+        "minRank": 3,
+        "maxRank": 5,
         "reward": {
           "gems": 130,
           "energy": 600,
@@ -433,8 +433,8 @@
         }
       },
       {
-        "minRank": 11,
-        "maxRank": 20,
+        "minRank": 6,
+        "maxRank": 10,
         "reward": {
           "gems": 90,
           "energy": 400,
@@ -454,8 +454,8 @@
         }
       },
       {
-        "minRank": 21,
-        "maxRank": 35,
+        "minRank": 11,
+        "maxRank": 25,
         "reward": {
           "gems": 60,
           "energy": 300,
@@ -470,7 +470,7 @@
         }
       },
       {
-        "minRank": 36,
+        "minRank": 26,
         "maxRank": 50,
         "reward": {
           "gems": 40,

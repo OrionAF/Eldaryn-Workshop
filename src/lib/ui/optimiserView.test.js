@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   orientContrast, orientRow, viewResult, viewRun, legacyRows, progressSegments, progressLine, bestLine, canStopEarly, effortPlan,
   changeSummary, changeIdLabel, bundleText, onlyWith, dimensionLabel,
-  setGroup, enabledCount, toggleTotal, SPACE_GROUPS, applyPlan, sideEffectsOf, fmtDuration, optimiserJobChips, resultText, realmText,
+  setGroup, enabledCount, toggleTotal, SPACE_GROUPS, applyPlan, sideEffectsOf, fmtDuration, optimiserJobChips, resultText, realmText, goalWinRate,
 } from './optimiserView.js';
 import { runFromResult } from '../model/runs.js';
 import { BLOCKS } from '../search/space.js';
@@ -239,6 +239,15 @@ describe('applyPlan', () => {
   it('lists every side effect of the groups that stay on', () => {
     expect(sideEffectsOf(row(), []).map((s) => s.name)).toEqual(['Boss build']);
     expect(sideEffectsOf(row(), [0])).toEqual([]);
+  });
+});
+
+describe('goalWinRate', () => {
+  const row = (est, k, meetsTarget) => ({ changes: Array(k).fill({}), aux: { winRate: { est }, meetsTarget } });
+  it('reads the build the headline names: the fewest changes that reach the target, else the first row', () => {
+    const goal = { status: 'reached', target: 1 };
+    expect(goalWinRate({ goal, rows: [row(1, 5, true), row(0.999, 1, true), row(0.5, 0, false)] })).toBe(0.999);
+    expect(goalWinRate({ goal: { status: 'not-reached', target: 1 }, rows: [row(0.6, 2, false), row(0.5, 1, false)] })).toBe(0.6);
   });
 });
 

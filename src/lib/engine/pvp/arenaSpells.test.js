@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { scripted } from '../rng.js';
 import { initSpellRuntimes } from '../core/spells.js';
 import { createMinion, summonMinion } from '../core/minions.js';
-import { mapSpellEventType, processArenaSpells, routeSpellHealToMinion } from './arenaSpells.js';
+import { arenaSpellsTickIsQuiet, mapSpellEventType, processArenaSpells, routeSpellHealToMinion } from './arenaSpells.js';
 
 const cfg = (species, spell, activationCondition) => ({ species, name: species, icon: null, spell, activationCondition });
 const ref = (species) => ({ name: species, icon: null, species });
@@ -360,6 +360,20 @@ describe('processArenaSpells: minions (L1454054-1454112, L1454408-1454664)', () 
     expect(casterMinion.maxHp).toBe(600);
   });
 
+  it('a minion sigil with a MY_HP condition reads the caster minion\'s HP, in the quiet test too', () => {
+    const vigor = { spellType: 'BUFF', effects: [], durationMs: 3000, cooldownMs: 16000, minionEmpower: { maxHpPercent: 25, regenPercentPerTick: 3, tickIntervalMs: 1000 } };
+    const types = (hp, casterHp) => {
+      const rts = ready([cfg('VIGOR', vigor, 'MY_HP_BELOW_40')]);
+      const caster = duelist({ hp: casterHp });
+      const casterMinion = minionOf({ hp, maxHp: 600 });
+      const quiet = arenaSpellsTickIsQuiet(rts, caster, duelist(), 100, false, casterMinion);
+      const cast = run(rts, { caster, casterMinion }).events.length > 0;
+      expect(quiet).toBe(!cast);
+      return cast;
+    };
+    expect(types(60, 8000)).toBe(true);
+    expect(types(600, 800)).toBe(false);
+  });
   it('routeSpellHealToMinion syncs soulLinkBonus and returns [] without a minion or minion work', () => {
     expect(routeSpellHealToMinion(null, { events: [] }, 1000)).toEqual([]);
     const m = minionOf();

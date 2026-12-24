@@ -41,7 +41,7 @@ export function startCalibration() {
   return startJob({
     tool: CALIBRATE_TOOL,
     title: 'Speed test',
-    context: `${profile} profile`,
+    context: `${profile[0].toUpperCase()}${profile.slice(1)} profile`,
     request,
     notice: 'Speed test started. It takes about 6 seconds.',
     onFinish: (job) => {

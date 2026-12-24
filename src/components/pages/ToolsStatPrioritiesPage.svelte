@@ -222,63 +222,63 @@
 </div>
 
 <style>
-  .stat-priorities { display: grid; gap: var(--sp-5); }
+  /* The label column the level picker, the priority card, the heatmap and the table all share. */
+  .stat-priorities { --label-col: 9.5rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gutter); }
   .lede { margin: 0; max-width: 72ch; font-size: var(--fs-14); color: var(--text-soft); }
   .hint { margin: 0; font-size: var(--fs-13); color: var(--text-muted); }
   .sub { color: var(--text-muted); font-size: var(--fs-12); }
-  .specs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); }
+  .specs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-3); }
   .class-col { display: grid; gap: var(--sp-2); align-content: start; }
-  .class-col .micro-label { color: var(--brass-400); }
   .spec {
-    position: relative;
     display: grid;
+    align-content: start;
     gap: 2px;
+    min-height: var(--hit);
     padding: var(--sp-2) var(--sp-3);
     text-align: left;
-    background: var(--surface-2);
-    border: 1px solid var(--line-rule);
+    background: var(--surface-3);
+    border: 1px solid transparent;
     border-radius: var(--r-2);
     color: var(--text-ink);
     cursor: pointer;
   }
-  .spec:hover { background: var(--surface-3); border-color: var(--line-control); }
-  .spec[aria-pressed='true'] { background: var(--surface-3); border-color: var(--brass-500); }
-  .spec[aria-pressed='true']::before {
-    content: '';
-    position: absolute;
-    left: -1px;
-    top: var(--sp-2);
-    bottom: var(--sp-2);
-    width: 3px;
-    background: var(--ember-500);
-  }
-  .nm { font-weight: var(--fw-bold); font-size: var(--fs-14); }
+  .spec:hover { background: var(--surface-4); }
+  .spec[aria-pressed='true'] { background: color-mix(in srgb, var(--accent-500) 13%, var(--surface-3)); border-color: var(--accent-500); }
+  .spec[aria-pressed='true'] .nm { color: var(--accent-200); }
+  .nm { font-weight: var(--fw-medium); font-size: var(--fs-14); }
   /* three stat names wrap rather than lose the third to an ellipsis */
-  .gist { font-size: var(--fs-12); color: var(--text-muted); }
+  .gist { font-size: var(--fs-12); line-height: 1.35; color: var(--text-muted); }
+  .spec[aria-pressed='true'] .gist { color: var(--text-soft); }
   .table-scroll { overflow-x: auto; }
-  /* as wide as its columns (the eye should not cross the page from a stat to its numbers) */
-  .stats { width: auto; min-width: min(100%, 40rem); border-collapse: collapse; font-size: var(--fs-13); }
-  .stats th { padding: 6px var(--sp-4); text-align: left; font-weight: normal; font-size: var(--fs-12); color: var(--text-muted); border-bottom: 1px solid var(--line-rule); white-space: nowrap; }
-  .stats td { padding: 6px var(--sp-4); border-bottom: 1px solid var(--line-hairline); }
-  .stats th:first-child, .stats td:first-child { padding-left: var(--sp-2); }
+  .stats { width: 100%; border-collapse: collapse; font-size: var(--fs-14); }
+  .stats th { padding: 6px var(--sp-3); text-align: left; border-bottom: 1px solid var(--line-rule); white-space: nowrap; }
+  .stats td { padding: 6px var(--sp-3); border-bottom: 1px solid var(--line-hairline); }
+  .stats th:first-child, .stats td:first-child { width: var(--label-col); padding-left: 0; }
+  .stats th:last-child, .stats td:last-child { padding-right: 0; }
   .stats .r { text-align: right; }
-  .stats tr:hover td { background: var(--surface-3); }
-  .stats .over { color: var(--ember-300); }
-  .tag { padding: 1px 7px; font-size: var(--fs-11); border: 1px solid var(--line-control); border-radius: var(--r-pill); color: var(--text-muted); white-space: nowrap; }
-  .tag.pri { border-color: var(--div-kept); color: var(--text-ink); }
-  .tag.ban { border-color: var(--div-dropped); color: var(--text-soft); }
+  .stats tbody tr:hover td { background: var(--surface-3); }
+  .stats .over { color: var(--status-warn); }
+  .tag { display: inline-block; padding: 1px var(--sp-2); font-size: var(--fs-12); background: var(--surface-3); border-radius: var(--r-pill); color: var(--text-muted); white-space: nowrap; }
+  .tag.pri { background: color-mix(in oklab, var(--div-kept) 24%, var(--surface-2)); color: var(--text-ink); }
+  .tag.ban { background: color-mix(in oklab, var(--div-dropped) 20%, var(--surface-2)); color: var(--text-ink); }
   .empty { margin: 0; color: var(--text-muted); }
-  .method summary { cursor: pointer; font-family: var(--font-display); font-size: var(--fs-16); color: var(--brass-200); }
+  .method summary { width: fit-content; cursor: pointer; font-weight: var(--fw-medium); color: var(--text-soft); }
+  @media (pointer: coarse), (max-width: 700px) { .method summary { min-height: var(--hit); align-content: center; } }
   .method-body { max-width: 72ch; font-size: var(--fs-13); color: var(--text-soft); }
   .method-body b { color: var(--text-ink); }
   .gam { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-  .gam > span { padding: 2px var(--sp-2); background: var(--surface-3); border: 1px solid var(--line-rule); border-radius: var(--r-1); }
+  .gam > span { padding: 2px var(--sp-2); background: var(--surface-3); border-radius: var(--r-1); }
+  @media (max-width: 999px) {
+    .specs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
   @media (max-width: 700px) {
+    .stat-priorities { --label-col: 7rem; }
     .specs { grid-template-columns: minmax(0, 1fr); }
     .class-col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .class-col .micro-label { grid-column: 1 / -1; }
   }
   @media (max-width: 520px) {
     .hide-sm { display: none; }
+    .stats th:first-child, .stats td:first-child { width: auto; }
   }
 </style>

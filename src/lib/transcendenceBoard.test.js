@@ -235,7 +235,7 @@ describe('store', () => {
     expect(rosterStore.removeTranscendenceNode('n_0,-1')).toBe('strands');
     expect(rosterStore.removeTranscendenceNode('n_0,-2')).toBe('ok');
     expect(t().presets[0].allocatedNodeIds).toEqual(['n_0,-1']);
-    expect(JSON.parse(localStorage.getItem(Object.keys(localStorage)[0]))).toBeTruthy();
+    expect(localStorage.getItem('eldaryn_optimiser_state_v2')).toContain('"allocatedNodeIds":["n_0,-1"]'); // saved
   });
   it('duplicate: copies ids into a distinct array, activates, truncates name, refuses at cap', () => {
     rosterStore.allocateTranscendenceNode('n_0,-1');

@@ -37,8 +37,7 @@
     right: 0;
     text-align: center;
     font-size: var(--fs-11);
-    font-weight: var(--fw-bold);
-    letter-spacing: 0.06em;
+    font-weight: var(--fw-medium);
     color: var(--text-soft);
     white-space: nowrap;
   }

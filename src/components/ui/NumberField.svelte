@@ -100,8 +100,8 @@
   label {
     font-size: var(--fs-12);
     line-height: var(--field-label-h);
-    font-weight: var(--fw-bold);
-    color: var(--text-soft);
+    font-weight: var(--fw-medium);
+    color: var(--text-muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -116,7 +116,6 @@
     z-index: var(--z-popover);
     padding: 1px 6px;
     background: var(--surface-4);
-    border: 1px solid var(--line-control);
     border-radius: var(--r-1);
     box-shadow: var(--elev-2);
     color: var(--text-soft);
@@ -136,11 +135,11 @@
     gap: var(--sp-1);
     height: var(--control-h);
     padding: 0 var(--sp-3);
-    background: var(--surface-3);
+    background: var(--surface-1);
     border: 1px solid var(--line-control);
     border-radius: var(--r-1);
     font-family: var(--font-data);
-    font-size: var(--fs-13);
+    font-size: var(--fs-14);
     color: var(--text-ink);
   }
   .input:hover { border-color: var(--line-control-hover); }
@@ -164,7 +163,7 @@
   .input:has(input:focus-visible) { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-offset); }
   .unit { color: var(--text-muted); font-family: var(--font-ui); font-size: var(--fs-12); }
   .input.is-error { border-color: var(--verdict-down); box-shadow: inset 2px 0 0 var(--verdict-down); }
-  .input.is-disabled { color: var(--text-disabled); border-color: var(--line-rule); background: var(--surface-2); }
+  .input.is-disabled { color: var(--text-disabled); border-color: var(--line-rule); background: transparent; }
   .err { font-size: var(--fs-12); color: var(--verdict-down); display: flex; gap: 4px; align-items: center; }
   @media (pointer: coarse), (max-width: 700px) {
     .input { height: var(--hit); }

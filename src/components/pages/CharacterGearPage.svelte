@@ -35,6 +35,7 @@
   import StoneForm from '../gear/StoneForm.svelte';
   import { STONE_COLOR, slotLabel, statLabel, formatStatValue } from '../gear/gearFormat.js';
   import { stoneStatValue } from '../../lib/engine/sources/stones.js';
+  import { stoneImage } from '../../lib/assets/stones.js';
   import { coreScoreBasis } from '../../lib/features/coreScore.js';
   import { gearScore } from '../../lib/features/gearScore.js';
   import { loadUi, saveUi } from '../../lib/uiState.js';
@@ -77,7 +78,7 @@
   const pool = $derived(realm === 'oblivion' ? character?.oblivionEnchantStones : character?.enchantStones);
   /** The sets whose sockets draw from this realm's stone pool. */
   const poolSets = $derived(
-    EQUIP_SETS.filter((s) => s.realm === realm).map((s) => ({ key: s.key, label: s.label, enchantSlots: character.equipment[s.key].enchantSlots })),
+    EQUIP_SETS.filter((s) => s.realm === realm).map((s) => ({ key: s.key, label: s.label, enchantSlots: character.equipment[s.key].enchantSlots, riftSocket: character.equipment[s.key].riftSocket })),
   );
   const verdicts = $derived(stoneVerdicts(pool, poolSets));
   const surplusDust = $derived([...verdicts.values()].reduce((sum, v) => sum + v.dust, 0));
@@ -194,33 +195,35 @@
 </script>
 
 {#if character}
-  <!-- The set tabs already say which presets use each set, so the row only adds the copy action. -->
-  <div class="set-row">
-    {#if realmProp === 'oblivion'}
-      <h2 class="pinned-title">Oblivion Gear</h2>
-    {:else}
-      <div class="set-tabs"><Tabs items={setTabs} bind:value={setTab} label="Equipment sets" idPrefix="gear-set" /></div>
+  <!-- The set tabs already say which presets use each set. Under them: the segmented view switch, and the copy action
+       at the far end. -->
+  {#if realmProp === 'oblivion'}
+    <h2 class="pinned-title">Oblivion Gear</h2>
+  {:else}
+    <Tabs items={setTabs} bind:value={setTab} label="Equipment sets" idPrefix="gear-set" />
+  {/if}
+  <div class="toolbar">
+    <div class="view-seg"><Tabs items={viewTabs} bind:value={view} label="Gear sections" idPrefix="gear-view" /></div>
+    {#if realm === 'oblivion'}
+      <p class="scope-line">One loadout. The rest of the active preset carries over into the Oblivion realm.</p>
     {/if}
     {#if otherKey}
-      <ConfirmButton
-        variant="ghost"
-        size="small"
-        label="Copy from {otherLabel}"
-        confirmLabel="Confirm copy"
-        prompt="Replaces every item and stone socket in {setMeta.label}."
-        disabled={!otherHasItems}
-        onConfirm={copyFromOther}
-      />
+      <div class="copy">
+        <ConfirmButton
+          variant="ghost"
+          size="small"
+          label="Copy from {otherLabel}"
+          confirmLabel="Confirm copy"
+          prompt="Replaces every item and stone socket in {setMeta.label}."
+          disabled={!otherHasItems}
+          onConfirm={copyFromOther}
+        />
+      </div>
     {/if}
   </div>
-  {#if realm === 'oblivion'}
-    <p class="scope-line">One loadout. The rest of the active preset carries over into the Oblivion realm.</p>
-  {/if}
-
-  <Tabs items={viewTabs} bind:value={view} label="Gear sections" idPrefix="gear-view" />
 
   {#if view === 'equipment'}
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_interactive_supports_focus -->
     <div class="layout" role="tabpanel" id="gear-view-panel-equipment" onkeydown={onLayoutKey}>
       <div class="silhouette-col">
         <SlotSilhouette
@@ -285,22 +288,26 @@
             {#if !socketable}
               <span class="muted">This slot has no stone socket (sockets are on the 9 base slots).</span>
             {:else if equippedStone}
+              {@const stoneArt = stoneImage(equippedStone.type)}
               <span class="socket-line">
+                {#if stoneArt}<img class="socket-art" src={stoneArt} alt="" />{/if}
                 {slotLabel(character.class, slot)} socket: <strong>{typeName(equippedStone.type)}</strong>
                 {#if !equippedStone.activated}<em>(inactive)</em>{/if}
                 {#each equippedStone.stats as st (st.type)}
                   <span class="mono stat">{statLabel(st.type)} {formatStatValue(st.type, stoneStatValue(equippedStone, st))}</span>
                 {/each}
               </span>
-              <Button variant="ghost" size="small" onclick={() => rosterStore.unsocketStone(setKey, slot)}>Unsocket</Button>
-              <Button
-                variant="ghost"
-                size="small"
-                onclick={() => {
-                  selectedStoneId = equippedStone.id;
-                  view = 'stones';
-                }}>Change</Button
-              >
+              <span class="socket-actions">
+                <Button variant="ghost" size="small" onclick={() => rosterStore.unsocketStone(setKey, slot)}>Unsocket</Button>
+                <Button
+                  variant="ghost"
+                  size="small"
+                  onclick={() => {
+                    selectedStoneId = equippedStone.id;
+                    view = 'stones';
+                  }}>Change</Button
+                >
+              </span>
             {:else}
               <span class="socket-line">{slotLabel(character.class, slot)} socket: empty</span>
               <Button variant="ghost" size="small" onclick={() => (view = 'stones')}>Choose a stone</Button>
@@ -313,19 +320,21 @@
     <div role="tabpanel" id="gear-view-panel-stones">
       <Panel title={realm === 'oblivion' ? 'Oblivion stones' : 'Stones for Set 1 and Set 2'} scope={realm === 'oblivion' ? 'oblivion' : null}>
         <div class="stones-layout">
-          {#key realm}
-            <StoneForm
-              {realm}
-              stones={pool}
-              cls={character.class}
-              {setKey}
-              setLabel={setMeta.label}
-              selectedSlot={slot}
-              canSocket={socketable}
-              {selectedStoneId}
-              onSelect={(id) => (selectedStoneId = id)}
-            />
-          {/key}
+          <div class="form-col">
+            {#key realm}
+              <StoneForm
+                {realm}
+                stones={pool}
+                cls={character.class}
+                {setKey}
+                setLabel={setMeta.label}
+                selectedSlot={slot}
+                canSocket={socketable}
+                {selectedStoneId}
+                onSelect={(id) => (selectedStoneId = id)}
+              />
+            {/key}
+          </div>
           <div class="grid-col">
             <div class="grid-controls">
               <Select label="Type" options={typeOptions} bind:value={filterType} />
@@ -392,26 +401,40 @@
 
 <style>
   .pinned-title { margin: 0; }
-  .set-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); margin-bottom: var(--sp-3); }
-  .set-tabs { flex: 1; min-width: 0; }
-  .scope-line { font-size: var(--fs-12); color: var(--text-muted); margin: 0 0 var(--sp-3); }
-  .layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: var(--sp-6); align-items: start; margin-top: var(--sp-3); }
-  .silhouette-col { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-4); }
-  .score-for { display: grid; gap: var(--sp-1); max-width: 17rem; }
+  .toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); margin: var(--sp-3) 0 var(--sp-4); }
+  .copy { margin-left: auto; }
+  .scope-line { font-size: var(--fs-13); color: var(--text-muted); margin: 0; max-width: 75ch; }
+  /* The second tab row reads as a segmented control; it is still a tablist. */
+  .view-seg { max-width: 100%; }
+  .view-seg :global(.tabs) { display: inline-flex; max-width: 100%; gap: 2px; padding: 3px; border-radius: var(--r-2); background: var(--surface-1); box-shadow: none; isolation: isolate; }
+  .view-seg :global(.tab) { height: calc(var(--control-h) - 6px); border-radius: var(--r-1); }
+  .view-seg :global(.tab:hover) { background: var(--surface-2); }
+  .view-seg :global(.tab[aria-selected='true']) { background: transparent; color: var(--accent-200); }
+  .view-seg :global(.tab[aria-selected='true']::after) { inset: 0; height: auto; z-index: -1; border-radius: var(--r-1); background: var(--surface-4); }
+  .layout { display: grid; grid-template-columns: 22rem minmax(0, 1fr); gap: var(--gutter); align-items: start; }
+  /* a soft surface under the doll, so it stands on something */
+  .silhouette-col { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: var(--sp-4); padding: var(--sp-4); border-radius: var(--r-3); background: var(--surface-2); }
+  .score-for { display: grid; gap: var(--sp-1); width: 100%; max-width: 19rem; }
   .score-for p { margin: 0; }
   .step { display: inline-flex; align-items: center; gap: var(--sp-2); }
   .step-count { font-size: var(--fs-12); color: var(--text-muted); }
-  .excess { margin: var(--sp-3) 0 0; font-size: var(--fs-12); color: var(--status-warn); }
-  .socket-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
-  .socket-line { font-size: var(--fs-13); color: var(--text-soft); display: inline-flex; flex-wrap: wrap; gap: var(--sp-2); align-items: baseline; }
+  .excess { margin: var(--sp-3) 0 0; font-size: var(--fs-13); color: var(--status-warn); }
+  .socket-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+  .socket-line { font-size: var(--fs-13); color: var(--text-soft); display: inline-flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
+  .socket-line strong { font-weight: var(--fw-medium); color: var(--text-ink); }
+  .socket-actions { display: inline-flex; gap: var(--sp-2); }
+  .socket-art { width: 24px; height: 24px; object-fit: contain; }
   .stat { color: var(--text-muted); font-size: var(--fs-12); }
-  .muted { color: var(--text-muted); font-size: var(--fs-12); }
-  .stones-layout { display: grid; grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr); gap: var(--sp-4); align-items: start; margin-top: var(--sp-1); }
-  .grid-col { display: grid; gap: var(--sp-3); min-width: 0; }
-  .hint { margin: 0; font-size: var(--fs-12); color: var(--text-muted); }
+  .muted { color: var(--text-muted); font-size: var(--fs-13); }
+  .stones-layout { display: grid; grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr); gap: var(--gutter); align-items: start; margin-top: var(--sp-1); }
+  /* the grid of stones is long: the form for the picked one stays beside it */
+  .form-col { position: sticky; top: calc(var(--sticky-top) + var(--sp-3)); max-height: calc(100vh - var(--sticky-top) - var(--sp-6)); overflow-y: auto; padding: var(--sp-1); margin: calc(-1 * var(--sp-1)); min-width: 0; }
+  .grid-col { display: grid; gap: var(--sp-3); min-width: 0; align-content: start; }
+  .hint { margin: 0; max-width: 75ch; font-size: var(--fs-13); color: var(--text-muted); }
   .grid-controls { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
-  @media (max-width: 700px) {
-    .layout, .stones-layout { grid-template-columns: 1fr; }
-    .silhouette-col { display: flex; flex-direction: column; align-items: center; text-align: center; }
+  @media (max-width: 900px) {
+    .layout, .stones-layout { grid-template-columns: minmax(0, 1fr); }
+    .form-col { position: static; max-height: none; }
+    .score-for { text-align: center; }
   }
 </style>

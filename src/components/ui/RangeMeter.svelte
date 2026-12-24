@@ -60,7 +60,7 @@
     width: 100%;
     min-width: 0;
     font-family: var(--font-data); /* ch, the end widths' unit, is then a digit */
-    font-size: var(--fs-11);
+    font-size: var(--fs-12);
     color: var(--text-muted);
   }
   .range-meter.compact { grid-template-columns: minmax(2rem, 1fr) 4ch; }
@@ -73,14 +73,14 @@
   .end.lo { text-align: right; }
   .track {
     position: relative;
-    height: 4px;
-    border-radius: 2px;
-    background: var(--line-hairline);
+    height: 5px;
+    border-radius: var(--r-pill);
+    background: var(--surface-1);
   }
   .stat-fill {
     position: absolute;
     inset: 0 auto 0 0;
-    border-radius: 2px;
+    border-radius: var(--r-pill);
     background: color-mix(in srgb, var(--meter-c) 70%, transparent);
   }
   .knob {

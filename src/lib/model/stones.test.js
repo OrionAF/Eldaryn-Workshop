@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { defaultStones, normaliseStones, normaliseStone, migrateStonesFromV1, stoneRecipe, statRollFraction, stoneRollGrade } from './stones.js';
+import { gradeLetter } from '../format.js';
 import { newCharacter, normaliseCharacter } from './index.js';
 
 describe('roll grading (stones.md §2 ranges)', () => {
@@ -13,16 +14,13 @@ describe('roll grading (stones.md §2 ranges)', () => {
     expect(statRollFraction('NOPE', 1)).toBeNull();
   });
 
-  it('stoneRollGrade: mean roll now, and at Q100 after attunement; the letter is on the latter', () => {
+  it('stoneRollGrade: the mean roll as it stands, and its letter', () => {
     const maxed = { quality: 100, stats: [{ type: 'PVP_ATTACK', value: 25 }, { type: 'PVP_DEFENSE', value: 20 }, { type: 'CRIT_CHANCE', value: 2.5 }, { type: 'BLOCK_CHANCE', value: 99 }] };
-    expect(stoneRollGrade(maxed)).toEqual({ fraction: 1, potential: 1, grade: 'S' });
-    // Q100 already: no attunement left, so potential = now.
-    expect(stoneRollGrade({ quality: 100, stats: [{ type: 'PVP_ATTACK', value: 5 }] })).toMatchObject({ fraction: 0, potential: 0, grade: 'D' });
-    // Uneven roll: PvP Attack is maxed, so its share of every gain is lost.
+    expect(stoneRollGrade(maxed)).toEqual({ fraction: 1, grade: 'S' });
+    expect(stoneRollGrade({ quality: 100, stats: [{ type: 'PVP_ATTACK', value: 5 }] })).toMatchObject({ fraction: 0, grade: 'D' });
+    // What Attuning can add is not graded: since 3.0.0 it can bring every stat to its maximum.
     const uneven = stoneRollGrade({ quality: 51, stats: [{ type: 'PVP_ATTACK', value: 25 }, { type: 'PVP_DEFENSE', value: 5 }] });
-    expect(uneven.fraction).toBe(0.5);
-    expect(uneven.potential).toBeCloseTo((1 + 7 / 15) / 2); // PvP Def 5 + 49/99*15 = 12.4 -> 12
-    expect(uneven.grade).toBe('B');
+    expect(uneven).toEqual({ fraction: 0.5, grade: gradeLetter(0.5) });
     expect(stoneRollGrade({ stats: [] })).toBeNull();
   });
 
@@ -30,10 +28,7 @@ describe('roll grading (stones.md §2 ranges)', () => {
     const b = { quality: 29, stats: [{ type: 'PVP_ATTACK', value: 16 }, { type: 'PVP_DEFENSE', value: 6 }, { type: 'ATTACK_SPEED', value: 0.03 }] };
     const g = stoneRollGrade(b);
     expect(Math.round(g.fraction * 99) + 1).toBe(29);
-    // 25 / 17 / 0.09 at Q100 with no overshoot; the real stone overshot to 25 / 18 / 0.10.
-    expect(g.potential).toBeCloseTo((1 + 12 / 15 + 8 / 9) / 3);
-    // Unknown quality: taken as never attuned.
-    expect(stoneRollGrade({ ...b, quality: null }).potential).toBeCloseTo(g.potential);
+    expect(g.grade).toBe(gradeLetter(g.fraction));
   });
 });
 

@@ -7,11 +7,11 @@
    * [Ring]     [Legs]       [Trinket]
    *            [Boots]
    * and, for the Oblivion realm, a fourth row: [Belt] [Gloves] [Rift Core].
-   * A filled slot shows the item's game art (assets/gear.js gearImage) framed in its rarity colour,
+   * A filled slot shows the item's game art (assets/gear.js gearImage) in a dark niche lit by its rarity,
    * its item level bottom-right and, from `grades` (slot -> letter, features/gearScore.js), its grade
    * bottom-left; an empty slot shows its name. Selection state is owned by the parent. `stoneColors`
-   * maps a slot to the CSS colour of the stone socketed there (top-left dot); the top-right gold dot
-   * marks the selected slot.
+   * maps a slot to the CSS colour of the stone socketed there (top-left dot); the selected slot has
+   * the accent ring.
    */
   import { slotsForRealm } from '../../lib/game/gear.js';
   import { gearImage } from '../../lib/assets/gear.js';
@@ -31,7 +31,6 @@
       class="slot"
       class:selected={selectedSlot === slot}
       class:filled={!!item}
-      class:has-art={!!art}
       style="grid-area: {slot.toLowerCase()}; --slot-rarity: {rarityColor(item?.rarity)}"
       data-slot={slot}
       title={slotLabel(cls, slot)}
@@ -62,7 +61,7 @@
     gap: var(--sp-2);
     /* a set width: centred in a flex column (the phone layout) it would otherwise shrink to its icons */
     width: 100%;
-    max-width: 17rem;
+    max-width: 19rem;
   }
   .silhouette.oblivion {
     grid-template-areas:
@@ -81,23 +80,28 @@
     justify-content: center;
     gap: 2px;
     aspect-ratio: 1;
-    padding: 4px;
-    border: 1px solid var(--line-rule);
-    background: var(--surface-1);
+    padding: var(--sp-1);
+    border: 1px dashed var(--line-control);
+    background: transparent;
     cursor: pointer;
-    font-size: 11px;
+    font-size: var(--fs-12);
     color: var(--text-muted);
     border-radius: var(--r-2);
     overflow: hidden;
   }
+  .slot:hover { background: var(--surface-3); }
+  /* The art stands in a dark niche, lit from below by its rarity. */
   .slot.filled {
-    background: var(--surface-3);
+    border: 1px solid transparent;
     color: var(--text-soft);
-    border-color: var(--slot-rarity);
+    background:
+      radial-gradient(circle at 50% 80%, color-mix(in srgb, var(--slot-rarity) 34%, transparent), transparent 70%),
+      var(--surface-1);
   }
-  /* A soft glow of the rarity colour behind the art, like the game's item frame. */
-  .slot.has-art {
-    background: radial-gradient(circle at 50% 55%, color-mix(in srgb, var(--slot-rarity) 22%, transparent), var(--surface-1) 72%);
+  .slot.filled:hover {
+    background:
+      radial-gradient(circle at 50% 80%, color-mix(in srgb, var(--slot-rarity) 52%, transparent), transparent 74%),
+      var(--surface-1);
   }
   .slot-art {
     position: absolute;
@@ -110,44 +114,31 @@
   .slot-level,
   .slot-grade {
     position: absolute;
-    bottom: 2px;
-    padding: 0 3px;
-    border-radius: var(--r-1);
-    background: color-mix(in srgb, var(--surface-0) 70%, transparent);
-    line-height: 1.3;
+    bottom: 3px;
+    padding: 0 4px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--surface-0) 78%, transparent);
+    font-size: var(--fs-11);
+    line-height: 1.35;
   }
   .slot-level {
-    right: 2px;
-    font-size: 10px;
-    color: var(--text-soft);
+    right: 3px;
+    color: var(--text-ink);
   }
-  .slot-grade {
-    left: 2px;
-    font-size: 11px;
-  }
-  /* The selected slot "sockets" a gold dot, like a gem set into the gear. */
+  .slot-grade { left: 3px; }
   .slot.selected {
-    border-color: var(--brass-400);
-    color: var(--brass-200);
-    box-shadow: inset 0 0 0 1px var(--brass-400);
-  }
-  .slot.selected::after {
-    content: '';
-    position: absolute;
-    top: 0.3rem;
-    right: 0.3rem;
-    width: 0.4rem;
-    height: 0.4rem;
-    border-radius: 50%;
-    background: var(--brass-400);
+    border: 1px solid var(--accent-500);
+    color: var(--accent-200);
+    box-shadow: inset 0 0 0 1px var(--accent-500);
   }
   .stone-dot {
     position: absolute;
-    top: 0.3rem;
-    left: 0.3rem;
-    width: 0.4rem;
-    height: 0.4rem;
+    top: 6px;
+    left: 6px;
+    width: 6px;
+    height: 6px;
     border-radius: 50%;
+    opacity: 0.85;
     z-index: 1;
   }
 </style>

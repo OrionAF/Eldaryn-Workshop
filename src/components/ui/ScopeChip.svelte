@@ -1,7 +1,7 @@
 <script>
   /**
    * ScopeChip.svelte - what a change writes, and what else it touches (design-system §4.11):
-   * "PRESET | Farm build only", "CHARACTER | Talent Set A, also Boss build". `sideEffects` is a
+   * "Preset  Farm build only", "Character  Talent Set A, also Boss build". `sideEffects` is a
    * list of preset names (or {name} objects). Reads as one sentence.
    */
   let { scope = 'preset', target = '', sideEffects = [] } = $props();
@@ -19,39 +19,28 @@
 <style>
   .scope-chip {
     display: inline-flex;
-    align-items: stretch;
-    border: 1px solid var(--scope-c);
-    border-radius: var(--r-1);
-    font-size: var(--fs-11);
-    line-height: 1;
+    align-items: baseline;
+    gap: var(--sp-2);
+    padding: 2px var(--sp-3);
+    border-radius: var(--r-pill);
+    background: color-mix(in srgb, var(--scope-c) 11%, transparent);
+    font-size: var(--fs-12);
+    line-height: 20px;
     white-space: nowrap;
     max-width: 100%;
     width: fit-content;
     align-self: flex-start;
     justify-self: start;
   }
-  b {
-    display: inline-flex;
-    align-items: center;
-    padding: 3px 6px;
-    color: var(--scope-c);
-    font-weight: var(--fw-heavy);
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
-    background: color-mix(in srgb, var(--scope-c) 10%, transparent);
-  }
+  b { color: var(--scope-c); font-weight: var(--fw-medium); }
   /* A block, not a flex box: inside a flex box the space after the comma before <em> is collapsed away. */
   .t {
     display: block;
     min-width: 0;
-    padding: 3px 7px;
     color: var(--text-soft);
-    border-left: 1px solid color-mix(in srgb, var(--scope-c) 45%, transparent);
-    font-size: var(--fs-12);
-    line-height: 1.25;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .sep { margin-inline-end: var(--sp-1); }
-  em { font-style: normal; color: var(--status-warn); font-weight: var(--fw-bold); }
+  em { font-style: normal; color: var(--status-warn); font-weight: var(--fw-medium); }
 </style>

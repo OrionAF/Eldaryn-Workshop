@@ -7,7 +7,7 @@ import {
 import { contrastSets, compareSets, setOf } from './sampler.js';
 import { race } from './race.js';
 import { rankRows } from './result.js';
-import { optimize, optimizeMore } from './search.js';
+import { optimize, optimizeMore, goalOf } from './search.js';
 import { BLOCKS } from './space.js';
 import { fixtureCharacter } from '../build/fixtures.js';
 import { normaliseCharacter } from '../model/index.js';
@@ -167,6 +167,32 @@ describe('win-rate framing: fewest changes that reach the target', () => {
     expect(ranked.map((r) => r.key)).toEqual(['small', 'big', 'close']);
     // without a primary the old order (by score) stands
     expect(rankRows(rows, (r) => r.score).map((r) => r.key)).toEqual(['big', 'small', 'close']);
+  });
+});
+
+describe('the build a win-rate target names (goalOf)', () => {
+  const rate = (wins, n) => makeObjective({ kind: 'win-rate', target: 1 }, custom({ hp: 10, attack: 1, attackSpeed: 1 }))
+    .estimate(setOf([Array.from({ length: n }, (_, i) => (i < wins ? 1.5 : 0.5))])).value;
+  const row = (key, wins, changes) => {
+    const winRate = rate(wins, 1024);
+    return { key, changes, vsBaseline: { verdict: 'better' }, aux: { winRate, meetsTarget: meetsTarget(winRate, 1, 0.02) } };
+  };
+  const paid = (k) => Array.from({ length: k }, (_, i) => ({ id: `c${i}` }));
+  const base = { key: 'B', aux: { winRate: rate(500, 1024), meetsTarget: false } };
+  const goal = (rows) => goalOf({ target: 1 }, base, rankRows(rows, (r) => r.aux.winRate.est, { primaryOf: (r) => r.aux.winRate.est }), { meets: false, n: 1024, value: rate(500, 1024) });
+
+  it('is the one with the fewest changes, also when a build with more changes ranks above it', () => {
+    // both reach 100 % within the precision; the five-change build won one fight more, so it is the first row
+    const g = goal([row('five', 1024, paid(5)), row('one', 1023, paid(1))]);
+    expect(g).toMatchObject({ status: 'reached', bestKey: 'one' });
+    expect(g.text).toMatch(/^2 builds reach 100%\. Fewest changes: 1 change, win rate 99\.9%/);
+  });
+
+  it('leaves free fills out of the count, gives a tie to the better rank and skips rows below the target', () => {
+    const free = { id: 'f', free: true };
+    expect(goal([row('two', 1024, paid(2)), row('one', 1023, [...paid(1), free, free])]).bestKey).toBe('one');
+    expect(goal([row('second', 1023, paid(2)), row('first', 1024, paid(2))]).bestKey).toBe('first');
+    expect(goal([row('low', 600, paid(1)), row('two', 1024, paid(2))]).bestKey).toBe('two');
   });
 });
 

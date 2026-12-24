@@ -105,9 +105,8 @@
 {/snippet}
 
 <div class="glyph-card rarity-card {rarityClass(glyph.rarity)}" class:inert={info?.tier === 'major' && inertIn.length > 0} data-glyph-id={glyph.id}>
-  <span class="badge">{glyph.rarity}</span>
-  {#if art}<img class="glyph-art" src={art} alt="" loading="lazy" />{/if}
-  <p class="glyph-name">{info?.name ?? glyph.glyphType} <span class="tier">{info ? TIER_LABELS[info.tier] : ''}</span></p>
+  <span class="art">{#if art}<img class="glyph-art" src={art} alt="" loading="lazy" />{/if}</span>
+  <p class="glyph-name">{info?.name ?? glyph.glyphType} <span class="tier">{glyph.rarity}{info ? ` · ${TIER_LABELS[info.tier].toLowerCase()}` : ''}</span></p>
 
   {#if glyph.sealed}
     <p class="effect sealed">Sealed</p>
@@ -149,9 +148,9 @@
   {#if mountName}<p class="where">On {mountName}</p>{/if}
   <div class="card-foot">
     {#if (info?.tier === 'minor' || info?.tier === 'major' || crafted) && !glyph.sealed}
-      <Button variant="quiet" size="small" onclick={() => onUpdate({ sealed: true })}>Mark sealed</Button>
+      <Button variant="ghost" size="small" onclick={() => onUpdate({ sealed: true })}>Mark sealed</Button>
     {/if}
-    <ConfirmButton variant="danger" size="small" label="Remove" confirmLabel="Confirm remove" onConfirm={onRemove} />
+    <ConfirmButton variant="ghost" size="small" label="Remove" confirmLabel="Confirm remove" onConfirm={onRemove} />
   </div>
 </div>
 
@@ -161,52 +160,53 @@
     flex-direction: column;
     align-items: center;
     gap: var(--sp-1);
-    padding: var(--sp-2);
+    padding: var(--sp-3);
     text-align: center;
     min-width: 0;
   }
   .glyph-card.inert { opacity: 0.7; }
-  .badge {
-    padding: 1px var(--sp-2);
-    border: 1px solid var(--line-control);
-    border-radius: var(--r-pill);
-    color: var(--r-up, var(--text-muted));
-    font-size: var(--fs-11);
-    font-weight: var(--fw-bold);
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
+  .art {
+    align-self: stretch;
+    display: grid;
+    place-items: center;
+    min-height: 64px;
+    margin-bottom: var(--sp-1);
+    border-radius: var(--r-1);
+    background:
+      radial-gradient(50% 80% at 50% 85%, color-mix(in srgb, var(--r-edge, transparent) 32%, transparent), transparent),
+      var(--surface-1);
   }
-  .glyph-art { width: 48px; height: 48px; object-fit: contain; border-radius: var(--r-2); }
-  .glyph-name { margin: 0; font-size: var(--fs-12); font-weight: var(--fw-bold); color: var(--r-up, var(--text-ink)); }
-  .tier { display: block; font-size: var(--fs-11); font-weight: var(--fw-regular); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--text-muted); }
-  .effect { margin: 0; font-size: var(--fs-12); color: var(--text-soft); }
+  .glyph-art { width: 48px; height: 48px; object-fit: contain; }
+  .glyph-name { margin: 0; font-size: var(--fs-14); font-weight: var(--fw-medium); color: var(--r-up, var(--text-ink)); }
+  .tier { display: block; font-size: var(--fs-12); font-weight: var(--fw-regular); color: var(--text-muted); }
+  .effect { margin: 0; font-size: var(--fs-13); color: var(--text-soft); }
   .sealed { color: var(--status-warn); }
-  .warn { margin: 0; font-size: var(--fs-11); color: var(--status-warn); }
-  .verdict { margin: 0; font-size: var(--fs-11); color: var(--text-muted); }
-  .verdict-tag {
-    padding: 0 var(--sp-1);
-    border: 1px solid var(--line-control);
-    border-radius: var(--r-pill);
-    color: var(--status-warn);
-    font-weight: var(--fw-bold);
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
-  }
-  .usage { margin: 0; font-size: var(--fs-11); color: var(--text-muted); }
+  .warn { margin: 0; font-size: var(--fs-12); color: var(--status-warn); }
+  .verdict { margin: 0; font-size: var(--fs-12); color: var(--text-muted); }
+  .verdict-tag { color: var(--status-warn); font-weight: var(--fw-medium); margin-right: var(--sp-1); }
+  .usage { margin: 0; font-size: var(--fs-12); color: var(--text-muted); }
   .usage.never { color: var(--status-warn); }
-  .where { margin: 0; font-size: var(--fs-11); color: var(--text-muted); }
-  .glyph-score { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-11); color: var(--text-muted); }
+  .where { margin: 0; font-size: var(--fs-12); color: var(--text-muted); }
+  .glyph-score { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-12); color: var(--text-muted); }
   .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; color: var(--text-ink); }
   /* the meter's ends are short here ("0.6", "30%"), so it fits the narrow card */
   .field { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: var(--sp-1); width: 100%; text-align: left; --meter-lo: 4ch; --meter-hi: 5ch; }
   .card-foot {
     display: flex;
     flex-wrap: wrap;
-    justify-content: center;
+    justify-content: space-between;
     gap: var(--sp-1);
     width: 100%;
     margin-top: auto;
     padding-top: var(--sp-2);
     border-top: 1px solid var(--line-hairline);
+  }
+  .card-foot > :global(:last-child) { margin-left: auto; }
+  /* Phone: one column of cards, so the niche stands beside the name. */
+  @media (max-width: 700px) {
+    .glyph-card { display: grid; grid-template-columns: 72px minmax(0, 1fr); column-gap: var(--sp-3); justify-items: center; align-content: start; }
+    .glyph-card > :global(*) { grid-column: 1 / -1; }
+    .glyph-card > .art { grid-column: 1; min-height: 56px; margin: 0; }
+    .glyph-card > .glyph-name { grid-column: 2; justify-self: start; align-self: center; text-align: left; }
   }
 </style>

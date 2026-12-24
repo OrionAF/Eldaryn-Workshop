@@ -65,6 +65,8 @@ export function createGearStore(ctx) {
       if (!pool.some((s) => s.id === stoneId)) return false;
       const sockets = c.equipment[setKey].enchantSlots;
       for (const other of socketSlots(setKey)) if (sockets[other] === stoneId) sockets[other] = null;
+      const rift = c.equipment[setKey].riftSocket;
+      if (rift?.stone === stoneId) rift.stone = null;
       sockets[slot] = stoneId;
       return true;
     });
@@ -74,6 +76,28 @@ export function createGearStore(ctx) {
     if (!EQUIP_SET_KEYS.includes(setKey) || !socketSlots(setKey).includes(slot)) return false;
     return ctx.edit((c) => {
       c.equipment[setKey].enchantSlots[slot] = null;
+      return true;
+    });
+  }
+
+  /** Open or close the Rift Core's second stone place (Oblivion set). The game never closes it; closing here undoes a wrong tick and frees its stone. */
+  function setRiftSocketOpen(open) {
+    return ctx.edit((c) => {
+      const equip = c.equipment.oblivion;
+      if (!open) delete equip.riftSocket;
+      else equip.riftSocket ??= { stone: null };
+      return true;
+    });
+  }
+
+  /** Put an Oblivion stone in the open second place, taking it out of any other socket of the set; null empties the place. False while it is closed. */
+  function setRiftSocketStone(stoneId) {
+    return ctx.edit((c) => {
+      const equip = c.equipment.oblivion;
+      if (!equip.riftSocket) return false;
+      if (stoneId !== null && !c.oblivionEnchantStones.some((s) => s.id === stoneId)) return false;
+      if (stoneId !== null) for (const slot of Object.keys(equip.enchantSlots)) if (equip.enchantSlots[slot] === stoneId) equip.enchantSlots[slot] = null;
+      equip.riftSocket.stone = stoneId;
       return true;
     });
   }
@@ -97,5 +121,5 @@ export function createGearStore(ctx) {
     });
   }
 
-  return { setEquipmentItem, clearEquipmentItem, setGodstone, setSlotForge, socketStone, unsocketStone, copyEquipmentSet };
+  return { setEquipmentItem, clearEquipmentItem, setGodstone, setSlotForge, socketStone, unsocketStone, setRiftSocketOpen, setRiftSocketStone, copyEquipmentSet };
 }

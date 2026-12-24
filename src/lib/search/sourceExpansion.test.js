@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { fixtureCharacter, equipAncient } from '../build/fixtures.js';
 import { normaliseCharacter } from '../model/index.js';
-import { boardKeyFor, boardGraph, canAllocateNode, canRemoveNode, setTotalCost, validateAllocation } from '../transcendence.js';
+import { boardKeyFor, boardGraph, canAllocateNode, canRemoveNode, setTotalCost, transcendenceBonuses, validateAllocation } from '../transcendence.js';
 import { sigilBySpecies } from '../game/sigils.js';
 import { AWAKENING_PATHS } from '../game/awakening.js';
 import { awakeningPointsForLevel, effectiveTranscendencePreset } from '../model/legality.js';
@@ -11,10 +11,23 @@ import { awakeningCap } from './awakeningChoices.js';
 import { legalityOf } from './legality.js';
 import { changesOf, writesOf, revert, addChange, canonicalise } from './effect.js';
 import { defaultSetup, normaliseSetup, requestOf, setupFromRun } from '../ui/optimiserSetup.js';
-import { applyPlan } from '../ui/optimiserView.js';
+import { applyPlan, freesNodesText, resultText, sideEffectsOf, viewResult, viewRun } from '../ui/optimiserView.js';
+import { applyCandidate } from './patch.js';
 import { prepare, optimize, optimizeMore, enumerateJoint } from './search.js';
 import { estimateRun } from './estimate.js';
-import { runFromResult } from '../model/runs.js';
+import { normaliseRun, runFromResult } from '../model/runs.js';
+
+const IDLE = 'sig_13,-25';
+/** The Warrior fixture: its default board holds an Ancient node that no preset equips. */
+function idleNodeRow(pickOf, options = {}) {
+  const c = fixtureCharacter('WARRIOR');
+  const s = createBuildSpace(c, 'p1', { toggles: only('relics', 'boardAllocation'), ...options });
+  const X = pickOf(s);
+  const changes = changesOf(s, s.start, X);
+  const row = { key: s.key(X), rank: 1, candidate: X, changes, writes: writesOf(s, s.start, X, changes) };
+  const nodesAfter = (plan) => applyCandidate(c, 'p1', plan.cand, { include: plan.include }).transcendence.presets[0].allocatedNodeIds;
+  return { c, s, X, row, nodesAfter, group: row.writes.findIndex((g) => g.owner.freesNodes) };
+}
 
 const only = (...ids) => Object.fromEntries(BLOCKS.map((id) => [id, ids.includes(id)]));
 const start = 'n_0,-1', middle = 'n_0,-2';
@@ -33,7 +46,7 @@ function fixture(cls = 'WARRIOR') {
 const spaceOf = (c = fixture(), options = {}) => createBuildSpace(c, 'p1', { toggles: only('boardAllocation', 'awakening'), ...options });
 const domain = (s, id, cand = s.start) => s.blocks.find((b) => b.id === id).domain(cand);
 
-describe('board reallocation and Awakening search', () => {
+describe('board reallocation and Awakening search', { timeout: 120000 }, () => {
   it('enables new board reallocation only for fresh setups and keeps Awakening opt-in', () => {
     const c = fixture();
     expect(defaultSetup().space).toMatchObject({ boardAllocation: true, awakening: false });
@@ -83,6 +96,20 @@ describe('board reallocation and Awakening search', () => {
       const [me, by] = [totals(p.id), totals(p.by)];
       for (const [k, v] of Object.entries(me)) if (typeof v === 'number') expect(by[k], k).toBeGreaterThanOrEqual(v);
     }
+  });
+  it("says what a board change does to the board's stats, gains first, counting every node that moves", () => {
+    const c = fixture(), s = spaceOf(c, { boardIchorBudget: 100 }), key = boardKeyFor(c.class);
+    const builds = [s.start, ...domain(s, 'boardAllocation')], bonuses = (cand) => transcendenceBonuses(key, runningBoardOf(c, cand).allocatedNodeIds);
+    let both = 0;
+    for (let i = 1; i < builds.length; i++) { // from each board to the next, so nodes come off as well as go on
+      const change = changesOf(s, builds[i - 1], builds[i], { bundles: false }).find((x) => x.dimension === 'boardAllocation');
+      const was = bonuses(builds[i - 1]), now = bonuses(builds[i]);
+      const moved = [...new Set([...Object.keys(was), ...Object.keys(now)])].map((k) => (now[k] ?? 0) - (was[k] ?? 0)).filter((d) => Math.abs(d) > 1e-9);
+      const signs = change.net === 'the same stats' ? [] : change.net.split(', ').map((t) => (/ \+[\d.]+%?$/.test(t) ? 1 : / −[\d.]+%?$/.test(t) ? -1 : 0));
+      expect(signs).toEqual([...moved.filter((d) => d > 0).map(() => 1), ...moved.filter((d) => d < 0).map(() => -1)]);
+      if (new Set(signs).size === 2) both++;
+    }
+    expect(both).toBeGreaterThan(0);
   });
   it.each(['WARRIOR', 'SENTINEL', 'MYSTIC', 'NECROMANCER'])('has legal candidates in both realms and modes for %s', (cls) => {
     const c = fixture(cls);
@@ -210,6 +237,84 @@ describe('board reallocation and Awakening search', () => {
     expect(applyPlan(row, [ai]).cand.boardAllocation).toEqual(X.boardAllocation);
     expect(applyPlan(row, [ai]).cand.awakening).toBeUndefined();
     expect(s.key(revert(s, s.start, X, 'awakening'))).toBe(s.key(domain(s, 'boardAllocation')[0]));
+  });
+  it('says that a row without a board change also frees an idle Ancient node, and Apply can leave that out', () => {
+    const { c, s, X, row, nodesAfter, group } = idleNodeRow((s) => domain(s, 'relics')[0]);
+    expect(c.transcendence.presets[0].allocatedNodeIds).toContain(IDLE);
+    expect(row.changes.map((x) => x.id)).toEqual(['relics']); // not a change: it alters no fight and is not counted
+    expect(row.writes).toHaveLength(2);
+    expect(row.writes[group]).toMatchObject({ scope: 'character', changeIds: [], owner: { boardId: 'default', freesNodes: [{ id: IDLE, at: '(13, -25)' }] } });
+    expect(freesNodesText(row.writes[group])).toBe('Also frees idle Ancient node (13, -25): no preset on this board equips its sigil.');
+    expect(sideEffectsOf(row).map((e) => e.presetId)).toEqual(['p2']);
+    expect(nodesAfter(applyPlan(row))).not.toContain(IDLE);
+    const without = applyPlan(row, [group]);
+    expect(without).toMatchObject({ include: ['preset'], writesCount: 1 });
+    expect(without.cand.boardAllocation).toBeUndefined();
+    expect(legalityOf(c, 'p1', without.cand).ok).toBe(true);
+    expect(nodesAfter(without)).toContain(IDLE);
+    // the row's own candidate keeps the freeing, so Run more still finds it by its key
+    expect(s.key(row.candidate)).toBe(s.key(X));
+    expect(row.candidate.boardAllocation.allocatedNodeIds).not.toContain(IDLE);
+  });
+  it('a row that does change the board names the idle node among the removed ones instead', () => {
+    const { row, group } = idleNodeRow((s) => domain(s, 'boardAllocation').find((x) => x.boardAllocation), { boardIchorBudget: 1e6 });
+    expect(group).toBe(-1);
+    const board = row.changes.find((x) => x.id === 'board:default');
+    expect(board.from).toMatch(/\(13, -25\)/);
+    // the Ichor in use before is the saved board's, the idle node included
+    const saved = fixtureCharacter('WARRIOR').transcendence.presets[0].allocatedNodeIds;
+    expect(board.costNote).toContain(`Ichor in use: ${setTotalCost(boardKeyFor('WARRIOR'), saved)} →`);
+  });
+  it('a row that ends with the saved board lists no board change, for its own board or the one it leaves', () => {
+    const raw = structuredClone(fixtureCharacter('WARRIOR'));
+    raw.transcendence.presets.push({ id: 'other', name: 'Other', allocatedNodeIds: [] });
+    const c = normaliseCharacter(raw);
+    const s = createBuildSpace(c, 'p1', { toggles: only('sigils', 'ancient', 'transcendence', 'boardAllocation') });
+    const picks = {
+      ancient: domain(s, 'ancient').find((x) => x.ancientSigilSpecies === 'FLAMEBORN'), // its node is on the saved board
+      transcendence: domain(s, 'transcendence').find((x) => x.transcendencePresetId === 'other'),
+    };
+    for (const [id, X] of Object.entries(picks)) {
+      const changes = changesOf(s, s.start, X), writes = writesOf(s, s.start, X, changes);
+      expect(changes.map((x) => x.id)).toContain(id);
+      expect(changes.some((x) => x.id.startsWith('board:'))).toBe(false);
+      expect(writes.map((g) => g.scope)).toEqual(['preset']);
+      const plan = applyPlan({ candidate: X, changes, writes });
+      const after = applyCandidate(c, 'p1', plan.cand, { include: plan.include });
+      expect(after.transcendence.presets.map((p) => p.allocatedNodeIds)).toEqual(c.transcendence.presets.map((p) => p.allocatedNodeIds));
+      // taking the change back gives the start's board again, not the saved one with the idle node on it
+      const back = changes.reduce((x, ch) => s.legalise(revert(s, s.start, x, ch)), X);
+      expect(back.boardAllocation).toEqual(s.start.boardAllocation);
+    }
+  });
+  it('no entry when the board may not change, or under a Combat Power floor, where the node is kept', () => {
+    expect(idleNodeRow((s) => domain(s, 'relics')[0], { toggles: only('relics') }).group).toBe(-1);
+    expect(idleNodeRow((s) => domain(s, 'relics')[0], { powerFloor: 1 }).group).toBe(-1);
+  });
+  it('the entry survives a saved run; a run saved before it existed applies as it did', () => {
+    const { c, row, nodesAfter, group } = idleNodeRow((s) => domain(s, 'relics')[0]);
+    const request = prepare({ character: c, presetId: 'p1', space: only('relics', 'boardAllocation') }).requestEcho;
+    const save = (r) => normaliseRun(JSON.parse(JSON.stringify(runFromResult({ schema: 'optimiser-result/2', request, rows: [r] }))));
+    const saved = viewRun(save(row)).rows[0];
+    expect(saved.writes).toEqual(row.writes);
+    expect(nodesAfter(applyPlan(saved, [group]))).toContain(IDLE);
+    const old = viewRun(save({ ...row, writes: row.writes.filter((_, i) => i !== group) })).rows[0];
+    expect(old.writes.map(freesNodesText)).toEqual(['']);
+    expect(applyPlan(old)).toMatchObject({ writesCount: 1, include: ['preset', 'character', 'mount'] });
+    expect(nodesAfter(applyPlan(old))).not.toContain(IDLE);
+  });
+  it('an optimiser result lists it on every row that leaves the board alone, also as text', async () => {
+    const raw = structuredClone(fixtureCharacter('WARRIOR'));
+    raw.presets[0].relicIds = [];
+    const c = normaliseCharacter(raw);
+    const r = await optimize({ character: c, presetId: 'p1', target: { kind: 'dummy', seconds: 10 }, space: only('relics', 'boardAllocation'), effort: { level: 'quick', n0: 8, maxN: 16, randomStarts: 0, delta: 0.1 }, seed: 1 });
+    const alone = r.rows.filter((x) => !x.changes.some((ch) => ch.id.startsWith('board:')));
+    expect(alone.length).toBeGreaterThan(0);
+    for (const x of alone) expect(x.writes.filter((g) => g.owner.freesNodes)).toHaveLength(1);
+    expect(resultText(viewResult(r))).toMatch(/- Also frees idle Ancient node \(13, -25\)/);
+    const more = await optimizeMore({ character: c, result: r, rowKeys: [alone[0].key], targetN: 32 });
+    expect(more.more.rowKeys).toEqual([alone[0].key]);
+    expect(more.rows.find((x) => x.key === alone[0].key).writes).toEqual(alone[0].writes);
   });
   it('bundles selecting a new board with its allocation and prevents splitting them in Apply', () => {
     const c = fixtureCharacter('WARRIOR');

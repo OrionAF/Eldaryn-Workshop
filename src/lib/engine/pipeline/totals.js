@@ -104,7 +104,8 @@ const MOUNT = [
 ];
 
 // SecondaryStatType -> accumulator (port of the equipment switch L1215912-1216210).
-// PVP_ATTACK / PVP_DEFENSE are absent on purpose: the client switch has no case for them.
+// Gear does not roll PVP_ATTACK / PVP_DEFENSE (gear.md), but the switch has both (3.0.9 L1369067-1369076) and
+// Forge pieces carry them.
 const SECONDARY_ACC = {
   ATTACK_SPEED: 'attackSpeed', DOUBLE_HIT: 'doubleHit', CRIT_CHANCE: 'critChance',
   CRIT_DAMAGE: 'critDamage', HP_REGEN: 'hpRegen', LIFESTEAL: 'lifesteal',
@@ -118,9 +119,8 @@ const SECONDARY_ACC = {
   SOUL_LINK: 'soulLink', MINION_ATTACK_SPEED: 'minionAttackSpeed',
   MINION_PENETRATION: 'minionPenetration',
   OBLIVION_POWER: 'oblivionPower',
+  PVP_ATTACK: 'pvpAttack', PVP_DEFENSE: 'pvpDefense',
 };
-// Forge pieces do carry the PVP ratings (addSecondary, 3.0.4 L1331695).
-const FORGE_ACC = { ...SECONDARY_ACC, PVP_ATTACK: 'pvpAttack', PVP_DEFENSE: 'pvpDefense' };
 const CONDUIT_ACC = { FLAME: 'flame', EARTHEN: 'earthen', DARK: 'dark' };
 
 // formConfig.passiveEffects stat -> accumulator (L1216990-1217110). DR/block are gated separately.
@@ -256,7 +256,7 @@ export function calculateTotalStatsExact(
   addTable(acc, fortress, FORTRESS);
   addTable(acc, mounts, MOUNT);
   // 3a. gems, seals and kits of the worn items (3.0.4 L1333017)
-  for (const { type, value } of calculateForgeBonuses(equipment)) if (FORGE_ACC[type]) acc[FORGE_ACC[type]] += num(value);
+  for (const { type, value } of calculateForgeBonuses(equipment)) if (SECONDARY_ACC[type]) acc[SECONDARY_ACC[type]] += num(value);
 
   // 4. class / form rules (L1216903-1217133)
   const playerClass = ctx?.playerClass;

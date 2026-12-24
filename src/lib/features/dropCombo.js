@@ -30,7 +30,7 @@ const PHASES = [['singles', 'Each drop alone'], ['combine', 'Combination'], ['co
 const isLive = (it) => !it.goalIds || it.goalIds.length > 0;
 const configKey = (chosen) => [...chosen].map(([slot, key]) => `${slot}=${key}`).sort().join(',');
 const stripRow = ({ presetId, name, setKey, method, approx, closed, rawDelta }) => ({ presetId, name, setKey, method, approx, closed, rawDelta });
-const usable = (r) => (r?.goals?.length || r?.noGoals ? r : null);
+const usable = (r) => (!r?.unfinished && (r?.goals?.length || r?.noGoals) ? r : null);
 
 function judge(rows, results) {
   const j = judgeEntry(rows, results.map(usable));

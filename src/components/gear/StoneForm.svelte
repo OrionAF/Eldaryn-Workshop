@@ -5,7 +5,8 @@
    * (guaranteed PvP rows, Azure's Attack-or-Defense pick, free rows from the type's pool). Details
    * mode (a tile is selected): edit quality, Amplify level (+0..+10), Oblivion grade and stat
    * values, socket it into the selected slot of the selected set, or remove it. Every edit commits
-   * to the store when its field is left (ui/NumberField) or changed (ui/Select).
+   * to the store when its field is left (ui/NumberField) or changed (ui/Select). The Oblivion pool also
+   * shows the Rift Core's second place (RiftPlace).
    *
    * Props: realm ('base' | 'oblivion' - which pool), stones, setKey + setLabel (socket target set),
    * selectedSlot, selectedStoneId, onSelect(id | null).
@@ -24,11 +25,15 @@
   import Stepper from '../ui/Stepper.svelte';
   import Button from '../ui/Button.svelte';
   import RangeMeter from '../ui/RangeMeter.svelte';
+  import RiftPlace from './RiftPlace.svelte';
+  import { stoneImage } from '../../lib/assets/stones.js';
+  import { STONE_COLOR } from './gearFormat.js';
 
   let { realm = 'base', stones, cls = null, setKey, setLabel, selectedSlot, canSocket = true, selectedStoneId = null, onSelect } = $props();
 
   const types = $derived(STONE_TYPES.filter((t) => (realm === 'oblivion' ? t.enum === 'OBLIVION' : t.enum !== 'OBLIVION')));
   const selected = $derived(stones.find((s) => s.id === selectedStoneId) ?? null);
+  const selectedArt = $derived(selected ? stoneImage(selected.type) : null);
   const socketedHere = $derived(selected && rosterStore.current?.equipment[setKey]?.enchantSlots[selectedSlot] === selected.id);
 
   // --- Add mode ---
@@ -101,6 +106,7 @@
   }
 </script>
 
+{#if setKey === 'oblivion'}<RiftPlace {stones} {cls} />{/if}
 {#if !selected}
   <div class="stone-form add-mode">
     <p class="head-label">Add stone</p>
@@ -136,7 +142,10 @@
   </div>
 {:else}
   <div class="stone-form details-mode">
-    <p class="head-label">{typeName(selected.type)}</p>
+    <div class="stone-id" style="--tile-color: {STONE_COLOR[selected.type]?.color}; --tile-light: {STONE_COLOR[selected.type]?.light}">
+      {#if selectedArt}<span class="stone-art" aria-hidden="true"><img src={selectedArt} alt="" /></span>{/if}
+      <p class="head-label named">{typeName(selected.type)}</p>
+    </div>
     <NumberField label="Quality (1-100)" nullable min={1} max={100} value={selected.quality} onchange={setQuality} />
 
     <Checkbox checked={selected.activated} label="Activated" onchange={(v) => patch({ activated: v })} />
@@ -204,17 +213,28 @@
   .head-label {
     margin: 0;
     font-family: var(--font-ui);
-    font-size: var(--fs-11);
+    font-size: var(--fs-14);
     font-weight: var(--fw-bold);
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
-    color: var(--text-soft);
+    color: var(--text-ink);
   }
+  .head-label.named { color: var(--tile-light, var(--text-ink)); }
+  .stone-id { display: flex; align-items: center; gap: var(--sp-3); }
+  .stone-art {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border-radius: var(--r-1);
+    background:
+      radial-gradient(circle at 50% 78%, color-mix(in srgb, var(--tile-color, transparent) 40%, transparent), transparent 72%),
+      var(--surface-1);
+  }
+  .stone-art img { width: 40px; height: 40px; object-fit: contain; }
   .label { font-size: var(--fs-12); line-height: var(--field-label-h); font-weight: var(--fw-bold); color: var(--text-soft); }
   .pair { display: grid; grid-template-columns: minmax(0, 1fr) 6.5rem; gap: var(--sp-2); align-items: start; }
   .stat-field { display: grid; gap: var(--sp-1); }
   .amplify { display: grid; gap: var(--field-gap); }
   .amplify-row { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
-  .hint { color: var(--text-muted); font-size: var(--fs-12); margin: 0; }
+  .hint { color: var(--text-muted); font-size: var(--fs-13); margin: 0; }
   .actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-2); }
 </style>

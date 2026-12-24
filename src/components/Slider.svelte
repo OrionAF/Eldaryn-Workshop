@@ -56,7 +56,7 @@
 <style>
   .slider {
     --slider-thumb: 18px;
-    --slider-track-h: 6px;
+    --slider-track-h: 4px;
     --fill: 0%;
     position: relative;
     display: flex;
@@ -71,9 +71,8 @@
     position: absolute;
     inset-inline: 0;
     height: var(--slider-track-h);
-    border-radius: 2px;
-    background: linear-gradient(to right, var(--brass-500) 0 var(--fill), var(--surface-4) var(--fill) 100%);
-    border: 1px solid var(--line-control);
+    border-radius: var(--r-pill);
+    background: linear-gradient(to right, var(--accent-600) 0 var(--fill), var(--line-control) var(--fill) 100%);
     pointer-events: none;
   }
 
@@ -98,29 +97,27 @@
     border: none;
   }
 
-  /* A brass diamond with a dark edge (design-system §4.24). */
+  /* A lit round knob with a dark edge that lifts it off its track (design-system §4.24). */
   input[type='range']::-webkit-slider-thumb {
     appearance: none;
     -webkit-appearance: none;
     width: calc(var(--slider-thumb) * 0.8);
     height: calc(var(--slider-thumb) * 0.8);
     margin-top: calc(var(--slider-thumb) * 0.1);
-    border-radius: 2px;
-    transform: rotate(45deg);
-    background: var(--brass-200);
-    border: 2px solid var(--surface-0);
-    box-shadow: 0 0 0 1px var(--brass-500);
+    border-radius: 50%;
+    background: var(--accent-200);
+    border: 0;
+    box-shadow: 0 0 0 3px var(--surface-2);
   }
 
   input[type='range']::-moz-range-thumb {
     width: calc(var(--slider-thumb) * 0.8);
     height: calc(var(--slider-thumb) * 0.8);
     box-sizing: border-box;
-    border-radius: 2px;
-    transform: rotate(45deg);
-    background: var(--brass-200);
-    border: 2px solid var(--surface-0);
-    box-shadow: 0 0 0 1px var(--brass-500);
+    border-radius: 50%;
+    background: var(--accent-200);
+    border: 0;
+    box-shadow: 0 0 0 3px var(--surface-2);
   }
 
   input[type='range']:focus-visible {
@@ -144,7 +141,7 @@
   @media (pointer: coarse), (max-width: 700px) {
     .slider {
       --slider-thumb: 28px;
-      --slider-track-h: 8px;
+      --slider-track-h: 6px;
       height: var(--hit);
     }
   }

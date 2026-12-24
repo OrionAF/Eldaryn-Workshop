@@ -26,9 +26,7 @@ it('an empty roster shows Welcome at #/welcome; creating the first character ope
   const name = q('.welcome-card input[type="text"]');
   name.value = 'First';
   name.dispatchEvent(new Event('input', { bubbles: true }));
-  const cls = q('.welcome-card select');
-  cls.value = 'MYSTIC';
-  cls.dispatchEvent(new Event('change', { bubbles: true }));
+  q('.welcome-card input[type="radio"][value="MYSTIC"]').click();
   flushSync();
   [...target.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Get started').click();
   flushSync();
@@ -80,9 +78,7 @@ it('Welcome: the start button says what is missing while disabled, and the level
   name.dispatchEvent(new Event('input', { bubbles: true }));
   flushSync();
   expect(submit().textContent.trim()).toBe('Add a class');
-  const cls = target.querySelector('form select');
-  cls.value = 'WARRIOR';
-  cls.dispatchEvent(new Event('change', { bubbles: true }));
+  target.querySelector('form input[type="radio"][value="WARRIOR"]').click();
   flushSync();
   expect(submit().textContent.trim()).toBe('Get started');
   done();

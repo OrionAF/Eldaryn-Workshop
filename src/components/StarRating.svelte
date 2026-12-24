@@ -174,16 +174,13 @@
     cursor: default;
   }
 
-  @media (max-width: 700px) {
+  @media (max-width: 700px), (pointer: coarse) {
     /* Wider slices for fingertips - still tiling, still no overlap. */
     .star {
-      width: 40px;
-      height: 40px;
+      width: var(--hit);
+      height: var(--hit);
     }
-    .star::before {
-      inset-block: -2px;
-      inset-inline: 0;
-    }
+    .star::before { content: none; }
     .star svg {
       width: 24px;
       height: 24px;

@@ -15,6 +15,26 @@ const bleed = ({ config, ...over } = {}) => ({
   ...over,
 });
 
+describe('applyDebuff: the Unstable Rune is the last caster\'s (3.0.9 L1193413-1193440)', () => {
+  const rune = { procChance: 10 };
+  it('a damaging refresh without a rune removes the stored one; with one it replaces it', () => {
+    const s = initDebuffState();
+    applyDebuff(s, bleed({ godstoneRune: rune }), 0);
+    applyDebuff(s, bleed(), 100);
+    expect('godstoneRune' in s[0]).toBe(false);
+    applyDebuff(s, bleed({ godstoneRune: rune }), 200);
+    expect(s[0].godstoneRune).toBe(rune);
+  });
+  it('a refresh without damage leaves it alone', () => {
+    const s = initDebuffState();
+    applyDebuff(s, bleed({ godstoneRune: rune }), 0);
+    applyDebuff(s, bleed({ damagePerTickFlat: 0 }), 100);
+    expect(s[0].godstoneRune).toBe(rune);
+    applyDebuff(s, bleed({ damagePerTickFlat: 0, godstoneRune: { procChance: 99 } }), 200);
+    expect(s[0].godstoneRune).toBe(rune);
+  });
+});
+
 describe('applyDebuff: new debuff (L1093377-1093652)', () => {
   it('starts at 1 stack with a timer, one stackDamage, default crit mult 1.5', () => {
     const s = initDebuffState();

@@ -65,6 +65,14 @@ describe('deepCheck', () => {
     expect(r.with).toBeUndefined();
   });
 
+  it('cancel before the guards ran: the drop is compared but gets no verdict', async () => {
+    const guard = { id: 'gd', target: { kind: 'chapter', chapter: 1, level: 2 }, objective: { kind: 'win-chance' }, role: 'guard', guard: { target: 0.5 } };
+    const ctl = new AbortController();
+    const r = await deepCheck(req(warrior(), { guards: [guard] }), { signal: ctl.signal, onProgress: (p) => { if (p.phase === 'confirm' && p.inner?.done === 2) ctl.abort(); } });
+    expect(r).toMatchObject({ status: 'cancelled', partial: true, verdict: null, guards: [] });
+    expect(r.drop).toBeTruthy();
+  });
+
   it('checks the profile guards on the re-tuned build with the drop', async () => {
     const guard = { id: 'gd', target: { kind: 'chapter', chapter: 1, level: 2 }, objective: { kind: 'win-chance' }, role: 'guard', guard: { target: 0.5 } };
     const r = await deepCheck(req(warrior(), { guards: [guard] }));

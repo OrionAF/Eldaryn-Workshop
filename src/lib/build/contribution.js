@@ -11,7 +11,7 @@ export const CONTRIBUTION_SOURCES = [
   { id: 'base', label: 'Base stats and the gap from the game', arg: 0 },
   { id: 'gear', label: 'Gear set', arg: 1 },
   { id: 'stones', label: 'Enchant stones', arg: 5 },
-  { id: 'relics', label: 'Relics (assumed to add up like enchant stones)', relics: true },
+  { id: 'relics', label: 'Relics', relics: true },
   { id: 'talents', label: 'Talents', arg: 2 },
   { id: 'pet', label: 'Pet', arg: 3 },
   { id: 'mount', label: 'Mount and glyphs', arg: 10 },

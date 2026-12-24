@@ -146,6 +146,19 @@ describe('a saved run against the character as it is now', () => {
     const run = runFor(c);
     expect(runIsStale(run, { ...c, runs: [run] })).toBe(false);
   });
+  it('what the search never reads does not stale it, and a run keyed the old way is still current', () => {
+    const c = character();
+    const edited = { ...c, name: 'Renamed', crafting: { villageCamp: true }, drop: { slot: 'HEAD' }, dropCheck: { profiles: [] } };
+    expect(runIsStale(runFor(c), edited)).toBe(false);
+    expect(signatureOf(edited, c.presets[0].id)).toBe(signatureOf(c, c.presets[0].id));
+    const old = { ...JSON.parse(JSON.stringify(c)), runs: [] };
+    delete old.ownedSince;
+    delete old.crafting.villageCamp; // the shape runs were keyed on before these fields existed
+    if (old.oblivion?.activeRealm) old.oblivion.activeRealm = 'base';
+    expect(runIsStale(runFor(c, { characterKey: metricKey('character', old) }), c)).toBe(false);
+    expect(runIsStale(runFor(c, { characterKey: metricKey('character', old) }), { ...c, importedName: 'Aria' })).toBe(false);
+    expect(runIsStale(runFor(c), { ...c, importedName: 'Aria' })).toBe(false);
+  });
   it('a run with no key cannot be checked and counts as stale', () => {
     const c = character();
     expect(runIsStale(runFor(c, { characterKey: '' }), c)).toBe(true);

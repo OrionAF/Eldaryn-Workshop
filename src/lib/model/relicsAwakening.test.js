@@ -55,6 +55,7 @@ describe('relics model', () => {
     expect(relicStatAt(b, 5, 10)).toBeCloseTo(6 + (20 * 4) / 9);
     expect(formatRelicStat('CRIT_DAMAGE', 0.4)).toBe('+40%');
     expect(formatRelicStat('ATTACK_SPEED', 0.08)).toBe('+0.08');
+    expect(formatRelicStat('HP_REGEN', 2)).toBe('+2.0%/s'); // 3.0.9 L1549328
   });
 });
 

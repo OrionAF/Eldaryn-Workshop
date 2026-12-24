@@ -40,7 +40,7 @@ describe('itemRawDelta', () => {
     expect(d.totalAttackSpeed).toBeCloseTo(0.05, 9);
     expect(d.fearChance).toBe(3);
     expect(d.totalFlameConduit).toBe(-40);
-    expect(Object.keys(d)).not.toContain('totalPvpAttack');
+    expect(d.totalPvpAttack).toBe(90); // the client's switch has both PVP ratings, though no gear rolls them (gear.md)
   });
 
   it('treats an empty slot as zero stats', () => {
@@ -48,10 +48,11 @@ describe('itemRawDelta', () => {
     expect(itemRawDelta(null, null)).toEqual({});
   });
 
-  it('maps every pool secondary to a key except the inert PVP ratings', () => {
+  it('maps every pool secondary to a key, the PVP ratings included', () => {
     expect(secondaryKey('CRIT_DAMAGE')).toBe('totalCritDamage');
     expect(secondaryKey('HEALTH_PERCENT')).toBe('totalHealthPercent');
-    expect(secondaryKey('PVP_DEFENSE')).toBeNull();
+    expect(secondaryKey('PVP_DEFENSE')).toBe('totalPvpDefense');
+    expect(secondaryKey('NO_SUCH_STAT')).toBeNull();
   });
 });
 
@@ -303,6 +304,16 @@ describe('runSwapMetrics', () => {
     expect(aborted).toBe(true);
     expect(results[0].goals).toHaveLength(1);
     expect(results.find((r) => r.presetId === 'p2')?.goals ?? []).toEqual([]);
+  });
+
+  it('cancelled between goals: the finished goal gives no simulated verdict', async () => {
+    const ctl = new AbortController();
+    const { results } = await runSwapMetrics(items, { goals: [dummy(5), chapter], n0: 8, maxN: 8 }, { signal: ctl.signal, onProgress: () => ctl.abort() });
+    expect(results[0].goals).toHaveLength(1);
+    expect(results[0].unfinished).toBe(true);
+    expect(verdictFor({ closed: { pct: null } }, results[0]).basis).toBe('closed');
+    const done = await runSwapMetrics(items, { goals: [dummy(5), chapter], n0: 8, maxN: 8 });
+    expect(done.results[0].unfinished).toBeUndefined();
   });
 
   it('a guard checks the after-build against its rate: pass, fail (the drop breaks it) and below (it was already short)', async () => {

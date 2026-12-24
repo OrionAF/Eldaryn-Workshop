@@ -229,3 +229,17 @@ it('F28: edits made after a character switch are saved to the new character', ()
   expect(getOblivionSetup(secondId).to).toBe(31);
   expect(getOblivionSetup(firstId).from).toBe(1);
 });
+
+it('stale: a setup change made after leaving the page and coming back marks the scan out of date', async () => {
+  rosterStore.setOblivionUnlocked(true);
+  mountPage();
+  press(/Simulate floors/).click();
+  await vi.waitFor(() => expect(jobsStore.list[0].status).toBe('finished'));
+  unmount(app);
+  mountPage();
+  expect(target.textContent).not.toContain('Out of date');
+  target.querySelector('button[aria-label="Increase Win chance needed %"]').click();
+  flushSync();
+  expect(target.textContent).toContain('Out of date');
+  expect(target.querySelector('[data-testid="max-floor"]').textContent).toBe('-');
+});

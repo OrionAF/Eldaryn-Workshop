@@ -102,7 +102,7 @@ export function formatRelicStat(stat, v) {
     case 'PVP_DEFENSE':
       return `+${Math.round(v)}`;
     case 'HP_REGEN':
-      return `+${v.toFixed(1)}`;
+      return `+${v.toFixed(1)}%/s`; // 3.0.9 L1549328: percent of max HP a second
     default:
       return `+${v.toFixed(1)}%`;
   }

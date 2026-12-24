@@ -66,7 +66,7 @@
 <style>
   .empty {
     color: var(--text-muted);
-    font-size: var(--fs-12);
+    font-size: var(--fs-13);
     margin: 0;
   }
   .options {
@@ -92,12 +92,15 @@
     cursor: not-allowed;
   }
   .option.on {
-    outline: 2px solid var(--brass-400);
+    outline: 2px solid var(--accent-500);
     outline-offset: -2px;
   }
   .option img {
-    width: 30px;
-    height: 30px;
+    width: 40px;
+    height: 40px;
+    padding: 4px;
+    border-radius: var(--r-1);
+    background: var(--surface-1);
     object-fit: contain;
     flex: 0 0 auto;
   }
@@ -108,17 +111,15 @@
     flex: 1;
   }
   .option-rarity {
-    font-size: var(--fs-11);
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
+    font-size: var(--fs-12);
     color: var(--r-up, var(--text-muted));
   }
   .option-label {
-    font-size: var(--fs-12);
+    font-size: var(--fs-13);
     color: var(--text-soft);
   }
   .note {
-    font-size: var(--fs-11);
+    font-size: var(--fs-12);
     color: var(--status-warn);
   }
 </style>

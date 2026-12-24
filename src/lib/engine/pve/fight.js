@@ -24,7 +24,7 @@ import {
 } from '../core/shield.js';
 import {
   advanceMinionRespawn, elapseMinionRespawn, resummonIfDead, expireMinionDeathWard, minionDeathWardLeft, openingSummonWindowMs, openingSwingTimerStart,
-  minionSummonMeta, soulLinkHeal, killMinion, isMinionAlive, createMinion, minionSwing, minionSwingIntervalMs,
+  minionSummonMeta, soulLinkHeal, killMinion, isMinionAlive, minionHpPercent, createMinion, minionSwing, minionSwingIntervalMs,
   healMinionLifesteal, minionSwingDamage, minionSwingFlag, rollMinionSwingAvoidance,
 } from '../core/minions.js';
 import { STANCE_FIELDS } from '../core/stances.js';
@@ -518,6 +518,7 @@ export function simulateFight(player, enemy, ctx, rng) {
     healingMult: 1,
     healBaseMaxHp: 0,
     minionAlive: false,
+    minionHpPct: undefined,
     godstones: godstoneSpellsFor(player, godstone),
     mythicMods: undefined,
   };
@@ -661,6 +662,7 @@ export function simulateFight(player, enemy, ctx, rng) {
         spellInput.targetSpellResist = liveSpellResist
           ? enemyView.spellResist : enemyView.spellResist + enemyView.damageReduction;
         spellInput.minionAlive = isMinionAlive(minion);
+        spellInput.minionHpPct = minionHpPercent(minion);
         if (mythic !== null) {
           spellInput.attack = cut(mythicAttack(mythic, mythicState, player.attack));
           spellInput.spellDamage = player.spellDamage + defiance.spellDamage;

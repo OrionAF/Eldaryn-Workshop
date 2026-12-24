@@ -31,7 +31,7 @@
 {/if}
 
 <style>
-  h3 { margin: var(--sp-6) 0 var(--sp-2); font-size: var(--fs-16); }
+  h3 { margin: 0 0 var(--sp-2); font-size: var(--fs-16); }
   .made { margin: 0; max-width: 78ch; color: var(--text-soft); font-variant-numeric: lining-nums tabular-nums; }
   .note { margin: var(--sp-3) 0 0; max-width: 78ch; font-size: var(--fs-13); color: var(--text-muted); }
 </style>

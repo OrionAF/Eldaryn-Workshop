@@ -11,7 +11,7 @@ it('is a button whose accessible text names the rarity', () => {
   done();
 });
 
-it('draws the rarity edge and name from the on-raised token', () => {
+it('lights the art and colours the name from the on-raised token', () => {
   const { q, done } = setup(ItemTile, { name: 'x', rarity: 'Rare' });
   const style = q('.tile').getAttribute('style');
   expect(style).toContain('--r-edge: var(--rarity-rare-fg-on-raised)');
@@ -42,7 +42,6 @@ it('empty renders the dashed add tile with its label and no pressed state', () =
   expect(q('.tile').classList.contains('is-empty')).toBe(true);
   expect(q('.meta').textContent).toBe('Add an item');
   expect(q('.tile').getAttribute('aria-pressed')).toBeNull();
-  expect(q('.gem')).toBeNull();
   done();
 });
 

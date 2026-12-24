@@ -92,7 +92,8 @@ export function setCards(rows, results = {}) {
   const index = new Map(rows.map((r, i) => [r, i]));
   return groupBySet(rows).map(({ setKey, rows: members }) => {
     const all0 = members.map((row) => {
-      const res = resOf(row, index.get(row));
+      const found = resOf(row, index.get(row));
+      const res = found?.unfinished ? null : found;
       return { row, res, v: verdictFor(row, res) };
     });
     // a preset no goal judges (goal preset lists) stays out of the set's verdict while another preset is judged
@@ -164,7 +165,7 @@ const ALONE_WORD = { upgrade: 'an upgrade', sidegrade: 'a sidegrade', downgrade:
 /**
  * The loot bag's best combination (dropCombo.js `combo`) as one block per equipment set that picked something.
  * `card` is the whole combination against the saved gear, a setCards entry (null when it was not measured: a
- * cancelled run). `picks` are the drops to equip, in the order the climb took them; a pick that is no upgrade
+ * cancelled run, or `gone`: a pick has since left the list, so the measured total no longer describes it). `picks` are the drops to equip, in the order the climb took them; a pick that is no upgrade
  * alone says so (`note`). `leftOut` are the drops that are an upgrade alone and still not picked, each with
  * the reason: another pick holds its slot, or it is no longer an upgrade on top of the picks.
  * @param {object|null} combo
@@ -187,6 +188,8 @@ export function comboView(combo, entries, pool = undefined) {
         note: p.alone === 'upgrade' || !p.alone ? '' : `Alone it is ${ALONE_WORD[p.alone] ?? p.alone}: it pays off with the others on`,
         shared: s.pool != null ? p.shared === true : shared.has(p.entry),
       }));
+      // the total and the reasons below were measured with every pick on
+      const gone = s.picks.some((p) => !byKey.has(p.entry));
       const leftOut = Object.entries(s.alone ?? {})
         .filter(([key, v]) => v === 'upgrade' && byKey.has(key) && picked.get(byKey.get(key).slot) !== key)
         .map(([key]) => {
@@ -205,9 +208,10 @@ export function comboView(combo, entries, pool = undefined) {
         setLabel: setLabelOf(s.setKey),
         status: s.status,
         picks,
-        leftOut,
-        card: s.total ? setCards(s.total.rows, s.total.results)[0] ?? null : null,
-        confirmed: s.total?.confirmed === true,
+        leftOut: gone ? [] : leftOut,
+        gone,
+        card: s.total && !gone ? setCards(s.total.rows, s.total.results)[0] ?? null : null,
+        confirmed: !gone && s.total?.confirmed === true,
         steps: s.steps.length,
       };
     });

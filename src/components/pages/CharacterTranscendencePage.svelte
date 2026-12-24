@@ -66,7 +66,9 @@
 
   const presetTabs = $derived(t.presets.map((p) => ({ id: p.id, label: p.name })));
 
-  let renaming = $state(false);
+  let renamingKey = $state(null); // the board being renamed: another board or character ends it
+  const boardId = $derived(`${character.id}:${active.id}`);
+  const renaming = $derived(renamingKey === boardId);
   let renameDraft = $state('');
 
   let hovered = $state(null);
@@ -95,8 +97,9 @@
   });
   // Another board, class or spec has other sockets and picks: close the editor instead of following.
   $effect(() => {
-    void active.id; void boardKey;
+    void boardId; void boardKey;
     socketOpen = false;
+    drawerNode = null;
   });
 
   function editSocket(id) {
@@ -155,7 +158,7 @@
 
   function commitRename() {
     rosterStore.renameTranscendencePreset(active.id, renameDraft);
-    renaming = false;
+    renamingKey = null;
   }
 </script>
 
@@ -208,12 +211,13 @@
   <Panel title="Boards" scope="character">
   {#snippet meta()}
     <span class="hint">
-      unlocks at level {TRANSCENDENCE_CONSTANTS.unlockLevel} - {classLabel(character.class)}
+      Unlocks at level {TRANSCENDENCE_CONSTANTS.unlockLevel}. {classLabel(character.class)}
       {board.flavor === 'DRUID' ? 'druid' : ''} board{character.class === 'MYSTIC' ? ' · style follows the specialization of the active preset' : ''}
     </span>
   {/snippet}
 
-  <Tabs items={presetTabs} value={active.id} label="Transcendence presets" idPrefix="tr" onchange={(id) => rosterStore.setActiveTranscendencePreset(id)} />
+  <div class="board-bar">
+  <div class="board-tabs"><Tabs items={presetTabs} value={active.id} label="Transcendence presets" idPrefix="tr" onchange={(id) => rosterStore.setActiveTranscendencePreset(id)} /></div>
 
   <div class="preset-actions">
     <Button variant="ghost" size="small" disabled={t.presets.length >= MAX_TRANSCENDENCE_PRESETS} onclick={addPreset}>+ Board</Button>
@@ -227,22 +231,23 @@
         onkeydown={(e) => e.key === 'Enter' && commitRename()}
       />
       <Button variant="primary" size="small" onclick={commitRename}>Save</Button>
-      <Button variant="ghost" size="small" onclick={() => (renaming = false)}>Cancel</Button>
+      <Button variant="ghost" size="small" onclick={() => (renamingKey = null)}>Cancel</Button>
     {:else}
       <Button variant="ghost" size="small" disabled={t.presets.length >= MAX_TRANSCENDENCE_PRESETS} onclick={duplicatePreset}>Duplicate</Button>
-      <Button variant="ghost" size="small" onclick={() => { renameDraft = active.name; renaming = true; }}>Rename</Button>
+      <Button variant="ghost" size="small" onclick={() => { renameDraft = active.name; renamingKey = boardId; }}>Rename</Button>
       <ConfirmButton size="small" label="Reset board" prompt="Clears every node on this board." onConfirm={() => rosterStore.resetTranscendencePreset(active.id)} disabled={ids.length === 0} />
       {#if active.id !== DEFAULT_TRANSCENDENCE_ID}
         <ConfirmButton size="small" label="Delete board" onConfirm={() => rosterStore.deleteTranscendencePreset(active.id)} />
       {/if}
     {/if}
-    <span class="hint" data-testid="board-used-by">
-      Used by: {users.linked.length ? users.linked.join(', ') : 'no preset links it'}{#if users.following.length}; follows the active board: {users.following.join(', ')}{/if}
-    </span>
   </div>
+  </div>
+  <p class="hint" data-testid="board-used-by">
+    Used by: {users.linked.length ? users.linked.join(', ') : 'no preset links it'}{#if users.following.length}; follows the active board: {users.following.join(', ')}{/if}
+  </p>
 
   <div class="node-filter">
-    <span class="filter-label">Node Filter</span>
+    <span class="filter-label">Node filter</span>
     <div class="filter-chips">
       {#each filterOptions as key (key)}
         <button type="button" class="filter-chip" class:active={filterSet.has(key)} aria-pressed={filterSet.has(key)} onclick={() => toggleFilter(key)}>
@@ -313,11 +318,14 @@
 {/if}
 
 <style>
-  .hint { font-size: var(--fs-12); color: var(--text-muted); margin: 0; }
+  .hint { font-size: var(--fs-13); color: var(--text-muted); margin: 0; }
   .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
-  .preset-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: var(--sp-3) 0; }
+  /* boards left, their actions right, on one baseline */
+  .board-bar { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); margin-top: calc(-1 * var(--sp-2)); }
+  .board-tabs { min-width: 0; max-width: 100%; }
+  .preset-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
   .name-input {
-    height: 28px;
+    height: 30px;
     padding: 0 var(--sp-2);
     background: var(--surface-3);
     border: 1px solid var(--line-control);
@@ -326,31 +334,35 @@
     font: inherit;
     font-size: var(--fs-13);
   }
-  .node-filter { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-3); margin-bottom: var(--sp-3); }
-  .filter-label {
-    font-size: var(--fs-11);
-    font-weight: var(--fw-bold);
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
-    color: var(--text-soft);
-  }
-  .filter-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+  .node-filter { display: flex; min-width: 0; align-items: flex-start; flex-wrap: wrap; gap: var(--sp-2); margin-top: calc(-1 * var(--sp-2)); }
+  .filter-label { font-size: var(--fs-12); line-height: 24px; font-weight: var(--fw-medium); color: var(--text-muted); }
+  .filter-chips { display: flex; flex: 1 1 20rem; min-width: 0; flex-wrap: wrap; gap: var(--sp-1); }
+  /* quiet toggles: tone only, lit when on */
   .filter-chip,
   .filter-clear {
-    font-size: var(--fs-12);
-    padding: 2px var(--sp-2);
+    min-height: 24px;
+    padding: 0 var(--sp-2);
     border-radius: var(--r-pill);
     background: var(--surface-3);
-    border: 1px solid var(--line-control);
+    border: 1px solid transparent;
     color: var(--text-soft);
+    font-family: var(--font-ui);
+    font-size: var(--fs-12);
+    white-space: nowrap;
     cursor: pointer;
   }
-  .filter-chip:hover { border-color: var(--brass-400); color: var(--text-ink); }
-  .filter-chip.active { background: var(--brass-tint); border-color: var(--brass-400); color: var(--brass-200); }
-  .filter-clear { background: none; border-style: dashed; }
+  .filter-chip:hover { background: var(--surface-4); color: var(--text-ink); }
+  .filter-chip.active { background: var(--accent-tint); border-color: var(--accent-500); color: var(--accent-200); }
+  .filter-clear { background: none; color: var(--accent-400); }
   .ranges { margin-left: auto; }
+  @media (pointer: coarse), (max-width: 700px) {
+    .filter-label { line-height: var(--hit); }
+    /* one swipeable line instead of a tall block above the board */
+    .filter-chips { flex: 1 1 0; flex-wrap: nowrap; overflow-x: auto; }
+    .filter-chip, .filter-clear { min-height: var(--hit); padding: 0 var(--sp-3); flex: none; }
+  }
   .grow { flex: 1; }
-  .glyph-head { margin: var(--sp-4) 0 var(--sp-2); }
+  .glyph-head { margin: 0; }
   .glyph-list { list-style: none; padding: 0; margin: 0 0 var(--sp-2); display: grid; gap: var(--sp-1); }
   .glyph-row {
     display: grid;
@@ -358,7 +370,7 @@
     width: 100%;
     padding: var(--sp-2);
     background: var(--surface-3);
-    border: 1px solid var(--line-control);
+    border: 0;
     border-radius: var(--r-1);
     color: var(--text-ink);
     font: inherit;
@@ -366,20 +378,19 @@
     text-align: left;
     cursor: pointer;
   }
-  .glyph-row:hover { border-color: var(--brass-400); }
+  .glyph-row:hover { background: var(--surface-4); }
   .tooltip-boost { color: var(--text-muted); }
-  .totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2) var(--sp-4); margin: 0; }
+  .totals { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3) var(--sp-4); margin: 0; }
   .totals div { display: grid; gap: 2px; }
-  .totals dt { font-size: var(--fs-11); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--text-soft); }
-  .totals dd { margin: 0; font-size: var(--fs-16); color: var(--text-ink); }
-  .bonus-list { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--sp-1); }
-  .bonus-list li { display: flex; justify-content: space-between; gap: var(--sp-3); color: var(--text-soft); font-size: var(--fs-13); }
-  .bonus-list strong { color: var(--text-ink); }
+  .totals dt { font-size: var(--fs-12); color: var(--text-muted); }
+  .totals dd { margin: 0; font-size: var(--fs-20); font-weight: var(--fw-bold); color: var(--text-ink); }
+  .bonus-list { list-style: none; padding: 0; margin: 0; display: grid; }
+  .bonus-list li { display: flex; justify-content: space-between; gap: var(--sp-3); padding: 5px 0; border-top: 1px solid var(--line-hairline); color: var(--text-soft); font-size: var(--fs-14); }
+  .bonus-list strong { color: var(--text-ink); font-weight: var(--fw-medium); }
   .tooltip {
     position: fixed;
     z-index: var(--z-tooltip);
     background: var(--surface-4);
-    border: 1px solid var(--line-control);
     border-radius: var(--r-2);
     padding: var(--sp-2) var(--sp-3);
     pointer-events: none;
@@ -387,7 +398,7 @@
     max-width: 15rem;
     font-size: var(--fs-12);
   }
-  .tooltip-title { font-family: var(--font-display); font-size: var(--fs-13); color: var(--brass-200); margin-bottom: var(--sp-1); }
+  .tooltip-title { font-weight: var(--fw-medium); font-size: var(--fs-13); color: var(--text-ink); margin-bottom: var(--sp-1); }
   .tooltip-stat { color: var(--text-ink); }
   .tooltip-cost { color: var(--text-muted); margin-top: var(--sp-1); }
 </style>

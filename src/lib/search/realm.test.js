@@ -134,6 +134,29 @@ describe('optimize with the realm block', { timeout: 120000 }, () => {
     expect(more.rows[0].candidate).toEqual(top.candidate);
   });
 
+  it('Stop early while the starts are still being built keeps the rift build already found', async () => {
+    const c = character();
+    // pressed when the live readout first shows a build better than the current one: the rift gear, whose own ascent
+    // has not started yet; and pressed before anything was accepted (one race always runs)
+    for (const when of [(p) => p.best && !p.best.isBaseline, () => true]) {
+      const finisher = new AbortController();
+      const r = await optimize(request(c), { finishSignal: finisher.signal, onProgress: (p) => { if (p.phase === 'search' && when(p)) finisher.abort(); } });
+      expect(r.search.stopped).toBe('user');
+      expect(r.rows).toHaveLength(1);
+      expect(r.rows[0].candidate.realm).toBe('oblivion');
+      expect(r.rows[0].vsBaseline.verdict).toBe('better');
+      expect(r.headline.text).toMatch(/^1 build measured better/);
+    }
+  });
+
+  it('a stop never adds the other realm when it scores below the current build', async () => {
+    const finisher = new AbortController();
+    const r = await optimize(request(character({ weak: true })), { finishSignal: finisher.signal, onProgress: (p) => { if (p.phase === 'search') finisher.abort(); } });
+    expect(r.search.stopped).toBe('user');
+    expect(r.search.optima).toBe(1); // the current build's own ascent only
+    expect(r.rows).toEqual([]);
+  });
+
   it('keeps the base gear when the rift gear is worse, and still says so', async () => {
     const r = await optimize(request(character({ weak: true })));
     expect(r.rows.every((x) => !x.candidate.realm)).toBe(true);

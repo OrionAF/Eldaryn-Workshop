@@ -73,18 +73,19 @@ import {
 
 const IRON_BASTION = 'IRON_BASTION';
 
-/** Event types whose `damage` the attacker side dealt (finishMinionTick set, closure slot 14). */
+/**
+ * Event types whose `damage` the attacker side dealt, for Soul Link (finishMinionTick's sets, 3.0.9 L1790003 and
+ * L1790011). Minion thorns are in neither set.
+ */
 export const ATTACKER_DAMAGE_EVENTS = new Set([
   'attacker_hit', 'attacker_crit', 'defender_block', 'defender_miss', 'attacker_spell_damage',
   'attacker_spell_dot_tick', 'attacker_spell_debuff_tick', 'attacker_thorns_reflect', 'defender_minion_damaged',
-  'attacker_minion_thorns',
 ]);
 
 /** Event types whose `damage` the defender side dealt (closure slot 15). */
 export const DEFENDER_DAMAGE_EVENTS = new Set([
   'defender_hit', 'defender_crit', 'attacker_block', 'attacker_miss', 'defender_spell_damage',
   'defender_spell_dot_tick', 'defender_spell_debuff_tick', 'defender_thorns_reflect', 'attacker_minion_damaged',
-  'defender_minion_thorns',
 ]);
 
 // port of shieldBaseFor L1455714-1455733
@@ -609,7 +610,7 @@ export function createReactions(s, deps) {
     if (!swing) return;
     if (foeMinion && foeMinion.alive) {
       const foe = side === 'attacker' ? 'defender' : 'attacker';
-      const r = damageMinion(foeMinion, rampDamage(deps.pvpRatedDamage(swing.damage, ownerAtk, target.pvpDefense), s.damageMult ?? 1), { swing: true }, lane(minionLane, 'minion-block'));
+      const r = damageMinion(foeMinion, rampDamage(deps.pvpRatedDamage(swing.damage, ownerAtk, target.pvpDefense), s.damageMult ?? 1), { swing: true, penetration: minion.penetration }, lane(minionLane, 'minion-block'));
       healMinionLifesteal(minion, r.dealt);
       s.events.push({
         timestamp: s.timestamp, type: `${side}_minion_${swing.isCrit ? 'crit' : 'hit'}`, damage: 0, ...hpAfter(), minionVsMinion: true,

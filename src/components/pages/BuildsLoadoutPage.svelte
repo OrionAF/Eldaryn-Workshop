@@ -35,22 +35,24 @@
       <input type="text" aria-label="Preset name" value={preset.name} onblur={rename} onkeydown={(e) => e.key === 'Enter' && e.target.blur()} />
     </label>
     <Button
-      variant="ghost"
+      variant="secondary"
       size="small"
       disabled={atMax}
       reason={atMax ? `At most ${MAX_PRESETS} presets` : ''}
       onclick={() => rosterStore.duplicatePreset(preset.id)}>Duplicate</Button
     >
-    <ConfirmButton
-      variant="danger"
-      size="small"
-      label="Delete preset"
-      confirmLabel="Confirm delete"
-      prompt="Delete this preset?"
-      disabled={atMin}
-      onConfirm={() => deletePresetWithUndo(preset)}
-    />
-    {#if atMin}<span class="hint">A character keeps at least {MIN_PRESETS} presets.</span>{/if}
+    <span class="del">
+      {#if atMin}<span class="hint">A character keeps at least {MIN_PRESETS} presets.</span>{/if}
+      <ConfirmButton
+        variant="danger"
+        size="small"
+        label="Delete preset"
+        confirmLabel="Confirm delete"
+        prompt="Delete this preset?"
+        disabled={atMin}
+        onConfirm={() => deletePresetWithUndo(preset)}
+      />
+    </span>
   </div>
 
   <LoadoutChecks {character} {preset} />
@@ -64,10 +66,11 @@
 {/key}
 
 <style>
-  .head { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; margin-bottom: var(--sp-3); }
-  .title { flex: 1; min-width: 200px; max-width: 360px; }
-  .title input { width: 100%; font-family: var(--font-display); font-size: var(--fs-20); }
-  .hint { color: var(--text-muted); font-size: var(--fs-12); }
-  .grid { display: grid; gap: var(--sp-3); margin-top: var(--sp-3); }
+  .head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-bottom: var(--sp-4); }
+  .title { flex: 1; min-width: 160px; max-width: 360px; }
+  .title input { width: 100%; font-size: var(--fs-16); font-weight: var(--fw-bold); }
+  .del { display: inline-flex; align-items: center; gap: var(--sp-3); margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
+  .hint { color: var(--text-muted); font-size: var(--fs-13); }
+  .grid { display: grid; gap: var(--gutter); margin-top: var(--gutter); }
   .visually-hidden { position: absolute; top: 0; left: 0; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>

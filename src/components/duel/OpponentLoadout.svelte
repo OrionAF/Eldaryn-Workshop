@@ -14,6 +14,7 @@
     genericSigils,
     utilitySigils,
     ancientSigils,
+    conditionLabel,
     sigilConditionOptions,
   } from '../../lib/model/sigils.js';
   import { OPPONENT_SIGIL_CAP } from '../../lib/model/opponents.js';
@@ -41,8 +42,7 @@
   );
 
   const patch = (p) => rosterStore.updateOpponent(opponent.id, p);
-  const conditionLabel = (c) => c.replace(/_/g, ' ').toLowerCase();
-  const conditionOptions = (e) => sigilConditionOptions(e.species, opponent.spec).map((c) => ({ value: c, label: conditionLabel(c) }));
+  const conditionOptions = (e) => sigilConditionOptions(e.species, opponent.spec).map((c) => ({ value: c, label: conditionLabel(c, e.species) }));
   const rarityOptions = FREE_GLYPH_RARITIES.map((r) => ({ value: r, label: r }));
   const tierOptions = Array.from({ length: MAX_ALTAR_TIER }, (_, i) => ({ value: i + 1, label: `Tier ${i + 1}` }));
 
@@ -170,18 +170,19 @@
 </div>
 
 <style>
-  .loadout { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr)); gap: var(--sp-4) var(--sp-6); min-width: 0; }
+  .loadout { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); gap: var(--sp-4) var(--sp-6); min-width: 0; }
   .group { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
   .cap-label.sub { margin-top: var(--sp-2); }
   .chip-list { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-  .aside { margin-left: var(--sp-1); text-transform: none; letter-spacing: normal; font-weight: var(--fw-regular); color: var(--text-muted); }
+  .cap-label { font-size: var(--fs-13); font-weight: var(--fw-medium); color: var(--text-soft); }
+  .aside { margin-left: var(--sp-1); font-weight: var(--fw-regular); color: var(--text-muted); }
   /* Sigil | Level | Condition: headed once, one row per equipped sigil */
   .eq-grid { display: grid; grid-template-columns: minmax(7rem, 14rem) 4.5rem minmax(8rem, 11rem); gap: var(--sp-2) var(--sp-3); align-items: center; justify-content: start; }
   .equipped-row, .glyph-row { display: contents; }
-  .col-head { font-size: var(--fs-11); font-weight: var(--fw-bold); color: var(--text-muted); }
-  .name { font-size: var(--fs-13); color: var(--text-soft); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .col-head { font-size: var(--fs-12); font-weight: var(--fw-medium); color: var(--text-muted); }
+  .name { font-size: var(--fs-13); color: var(--text-soft); min-width: 0; overflow-wrap: anywhere; }
   .glyph-grid { display: grid; grid-template-columns: minmax(7rem, 14rem) minmax(8rem, 10rem); gap: var(--sp-2) var(--sp-3); align-items: center; justify-content: start; }
   .pair { display: grid; grid-template-columns: minmax(8rem, 15rem) minmax(6rem, 10rem); gap: var(--sp-1) var(--sp-3); }
-  .effect { margin: 0; font-size: var(--fs-12); color: var(--text-soft); }
+  .effect { margin: 0; font-size: var(--fs-13); color: var(--text-muted); max-width: 75ch; }
   .altar { max-width: 12rem; }
 </style>

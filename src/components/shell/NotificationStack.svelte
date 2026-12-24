@@ -47,7 +47,8 @@
     z-index: var(--z-toast);
     pointer-events: none;
   }
-  .toast { pointer-events: auto; box-shadow: var(--elev-2); border-radius: var(--r-1); transform-origin: bottom right; animation: toast-in var(--dur-3) var(--ease-spring); }
+  /* the banner's tint is see-through, so the toast puts its own surface under it */
+  .toast { pointer-events: auto; background: var(--surface-3); box-shadow: var(--elev-2); border-radius: var(--r-2); transform-origin: bottom right; animation: toast-in var(--dur-3) var(--ease-spring); }
   @media (max-width: 700px) {
     .stack { right: var(--sp-4); bottom: calc(56px + var(--sp-3) + env(safe-area-inset-bottom, 0px)); }
   }

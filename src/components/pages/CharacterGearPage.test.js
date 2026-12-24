@@ -262,3 +262,18 @@ it('scores each stone on the latest Stat weights result and sorts by it', async 
   __resetJobs();
   unmount(app);
 });
+
+it('a stone in the Rift Core\'s second place is shown there and is never surplus', () => {
+  const add = (crit) => rosterStore.addEnchantStone('oblivion', { type: 'OBLIVION', quality: 60, stats: [{ type: 'CRIT_CHANCE', value: crit }] });
+  for (let i = 0; i < 13; i++) add(2);
+  const weak = add(1);
+  rosterStore.setRiftSocketOpen(true);
+  rosterStore.setRiftSocketStone(weak);
+  const app = mount(CharacterGearPage, { target, props: { realm: 'oblivion' } });
+  flushSync();
+  press(tab('Enchant stones'));
+  expect(target.querySelectorAll('.stone-tile')).toHaveLength(14);
+  expect(target.querySelector('[data-testid="stone-verdict"]')).toBeNull();
+  expect(target.innerHTML).toContain('second place');
+  unmount(app);
+});

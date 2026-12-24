@@ -95,7 +95,7 @@
   }
 </script>
 
-<div class="panes">
+<div class="panes" class:is-empty={!allRows.length}>
   <div class="stack">
     <Panel title="Opponent library" level="primary" scope="tool">
       {#snippet meta()}<span class="count" data-testid="opponent-count">{character.opponents.length} of {MAX_OPPONENTS}</span>{/snippet}
@@ -128,7 +128,7 @@
         {:else if allRows.length}
           <EmptyState title="No opponent matches" text="Clear the filter to see all saved opponents." />
         {:else}
-          <EmptyState title="No saved opponents yet" text="Add one below, or copy one of your presets as a starting point." />
+          <EmptyState title="No saved opponents yet" text="Add one, or copy one of your presets as a starting point. Its editor opens beside the list." />
         {/if}
       </div>
     </Panel>
@@ -166,72 +166,70 @@
     {/if}
   </div>
 
-  <div class="editor">
-    {#if selected}
+  <!-- with an empty library the one empty state is the library's own -->
+  {#if selected}
+    <div class="editor">
       {#key selected.id}
         <OpponentPanel opponent={selected} onRemoved={() => pick(null)} onRestored={pick} />
       {/key}
-    {:else}
-      <Panel title="Opponent" scope="tool">
-        <EmptyState title="Pick or add an opponent" text="Its editor opens here: name, class and spec, stat sheet and loadout." />
-      </Panel>
-    {/if}
-  </div>
+    </div>
+  {/if}
 </div>
 
 <style>
-  .panes { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+  .panes { display: grid; grid-template-columns: minmax(260px, var(--setup-w-compact)) minmax(0, 1fr); gap: var(--gutter); align-items: start; }
   @media (max-width: 1100px) { .panes { grid-template-columns: minmax(0, 1fr); } }
-  .stack { display: grid; gap: var(--sp-4); min-width: 0; }
+  .stack { display: grid; gap: var(--gutter); min-width: 0; }
   .editor { min-width: 0; }
+  .stack > :global(.btn) { justify-self: start; }
+  /* nothing saved yet: the library and the two ways to fill it stand side by side */
+  .panes.is-empty { grid-template-columns: minmax(0, 1fr); max-width: 960px; }
+  @media (min-width: 701px) {
+    .panes.is-empty .stack { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+    .panes.is-empty .stack > .note { grid-column: 1 / -1; }
+  }
   /* New | Clone: one above the other in the side column, side by side when the panel spans the page */
   .add { container-type: inline-size; }
-  .add-grid { display: grid; gap: var(--sp-3); }
+  .add-grid { display: grid; gap: var(--sp-4); }
   /* the button closes its group, so side by side + New opponent and Clone share one line */
-  .add-group { display: flex; flex-direction: column; gap: var(--sp-3); }
+  .add-group { display: flex; flex-direction: column; gap: var(--sp-2); }
   .add-group > :global(:last-child) { margin-top: auto; }
-  .add-group.clone { padding-top: var(--sp-3); border-top: 1px solid var(--line-hairline); }
+  .add-group.clone { padding-top: var(--sp-4); border-top: 1px solid var(--line-hairline); }
   @container (min-width: 36rem) {
     .add-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-8); }
     .add-group.clone { padding-top: 0; border-top: 0; padding-left: calc(var(--sp-8) / 2); border-left: 1px solid var(--line-hairline); margin-left: calc(var(--sp-8) / -2); }
   }
   .count { font-family: var(--font-data); font-size: var(--fs-12); color: var(--text-muted); }
-  .tools { display: grid; gap: var(--sp-2); margin-bottom: var(--sp-3); }
-  .field { display: grid; gap: 4px; min-width: 0; }
-  .field label { font-size: var(--fs-12); font-weight: var(--fw-bold); color: var(--text-soft); }
-  input[type='text'] {
-    height: var(--control-h);
-    padding: 0 var(--sp-3);
-    background: var(--surface-3);
-    color: var(--text-ink);
-    border: 1px solid var(--line-control);
-    border-radius: var(--r-1);
-    font-family: var(--font-ui);
-    font-size: var(--fs-14);
-    min-width: 0;
-  }
+  .tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); margin-bottom: var(--sp-3); }
+  .field { display: grid; gap: var(--field-gap); min-width: 0; }
+  .field label { font-size: var(--fs-12); line-height: var(--field-label-h); font-weight: var(--fw-medium); color: var(--text-muted); }
+  input[type='text'] { height: var(--control-h); padding: 0 var(--sp-3); width: 100%; }
   input[type='text']:hover { border-color: var(--line-control-hover); }
-  .list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); }
+  @media (pointer: coarse), (max-width: 700px) { input[type='text'] { height: var(--hit); } }
+  .list { list-style: none; margin: 0; padding: 0; }
+  .list li + li { border-top: 1px solid var(--line-hairline); }
   .row {
     width: 100%;
+    min-height: var(--hit);
     display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 2px var(--sp-3);
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 var(--sp-3);
     text-align: left;
     padding: var(--sp-2) var(--sp-3);
-    background: var(--surface-3);
+    background: transparent;
     color: var(--text-ink);
-    border: 1px solid var(--line-rule);
+    border: 1px solid transparent;
     border-radius: var(--r-1);
     cursor: pointer;
     font-family: var(--font-ui);
   }
-  .row:hover { border-color: var(--line-control-hover); }
-  .row.is-sel { border-color: var(--brass-400); box-shadow: inset 2px 0 0 var(--brass-400); }
-  .name { font-weight: var(--fw-bold); }
-  .sub { grid-column: 1; color: var(--text-soft); font-size: var(--fs-12); }
+  .row:hover { background: var(--surface-3); }
+  .row.is-sel { background: var(--accent-tint); border-color: var(--accent-500); }
+  .name { font-size: var(--fs-14); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+  .sub { grid-column: 1; color: var(--text-muted); font-size: var(--fs-12); }
   .state { grid-column: 2; grid-row: 1 / span 2; align-self: center; color: var(--text-muted); font-size: var(--fs-12); }
-  .state.warn { color: var(--verdict-warn, var(--text-soft)); }
-  .note { margin: 0; font-size: var(--fs-13); color: var(--text-soft); }
-  .clear { display: flex; justify-content: flex-end; margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--line-hairline); }
+  /* what is missing is a sentence of its own, under the name */
+  .state.warn { grid-column: 1 / -1; grid-row: auto; color: var(--status-warn); }
+  .note { margin: 0; font-size: var(--fs-13); color: var(--text-muted); max-width: 75ch; }
+  .clear { display: flex; justify-content: flex-end; margin-top: var(--sp-3); }
 </style>

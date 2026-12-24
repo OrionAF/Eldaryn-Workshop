@@ -11,10 +11,12 @@
   import Select from '../ui/Select.svelte';
   import SegmentedControl from '../ui/SegmentedControl.svelte';
   import DropZone from '../ui/DropZone.svelte';
+  import Modal from '../Modal.svelte';
   import ImportSection from '../import/ImportSection.svelte';
   import DangerZone from '../settings/DangerZone.svelte';
   import { rosterStore } from '../../lib/rosterStore.svelte.js';
-  import { importFlow, undoLastUpdate, loadImportFile, consumeImportFocus } from '../../lib/importFlow.svelte.js';
+  import { unreadableData, downloadUnreadableData } from '../../lib/storage.js';
+  import { importFlow, undoLastUpdate, cancelUndoConfirm, loadImportFile, consumeImportFocus } from '../../lib/importFlow.svelte.js';
   import { backup, isBackupStale, backupAge } from '../../lib/backupState.svelte.js';
   import { prefs, setPrefs } from '../../lib/prefs.svelte.js';
   import { CPU_PROFILES, workersFor } from '../../lib/tasks/cpuProfile.js';
@@ -27,6 +29,7 @@
   let { setStatus = () => {} } = $props();
 
   const current = $derived(rosterStore.current);
+  const hasUnreadable = unreadableData() !== null;
 
   // ---- Restore a backup ----------------------------------------------------------------------
   // While game-data import is hidden, a pointer link's focus request lands here instead (ImportSection
@@ -67,6 +70,7 @@
 </script>
 
 <div class="settings">
+  <div class="col">
   <Panel title="Data">
     <p class="note">
       Your characters are saved in this browser only. Export downloads a backup file you can restore here or on another device.
@@ -97,7 +101,13 @@
     {#if importFlow.undo}
       <div class="undo" role="status">
         <span>{importFlow.undo.name} was updated from a game profile.</span>
-        <Button variant="ghost" onclick={undoLastUpdate}>Undo update</Button>
+        <Button variant="ghost" onclick={() => undoLastUpdate()}>Undo update</Button>
+      </div>
+    {/if}
+    {#if hasUnreadable}
+      <div class="undo" data-testid="unreadable-data">
+        <span class="warn">Some saved data could not be read. It was kept aside.</span>
+        <Button variant="ghost" onclick={downloadUnreadableData}>Download it</Button>
       </div>
     {/if}
     {#if !rosterStore.saveState.ok}
@@ -107,6 +117,8 @@
 
   <Panel title="Preferences" scope="global" scopeLabel="This device">
     <div class="prefs">
+      <div class="field">
+      <span class="micro-label" aria-hidden="true">Density</span>
       <SegmentedControl
         label="Density"
         value={prefs.density}
@@ -116,6 +128,7 @@
         ]}
         onchange={(v) => setPrefs({ density: v })}
       />
+      </div>
       <Checkbox switch checked={prefs.reduceMotion} label="Reduce motion" onchange={(on) => setPrefs({ reduceMotion: on })} />
       <div class="effort-pref">
       <Select
@@ -132,10 +145,12 @@
       </div>
     </div>
   </Panel>
+  </div>
 
   <Panel title="Performance" scope="global" scopeLabel="This device">
     <div class="prefs">
       <div class="field">
+        <span class="micro-label" aria-hidden="true">Speed vs. battery</span>
         <SegmentedControl
           label="Speed vs. battery"
           value={prefs.cpuProfile}
@@ -177,6 +192,7 @@
   <Panel title="Advanced" scope="global" scopeLabel="This device">
     <div class="prefs">
       <div class="field" data-testid="debug-log-pref">
+        <span class="micro-label" aria-hidden="true">Debug log</span>
         <SegmentedControl
           label="Debug log"
           value={prefs.debugLog}
@@ -199,22 +215,35 @@
     </div>
   </Panel>
 
+  {#if importFlow.undoConfirm}
+    <Modal open title="Undo the update?" onclose={cancelUndoConfirm}>
+      <p class="note">{importFlow.undoConfirm?.name} has changed since the update. Undoing it also discards: {importFlow.undoConfirm?.loss}.</p>
+      {#snippet footer()}
+        <Button variant="ghost" onclick={cancelUndoConfirm}>Keep the update</Button>
+        <Button variant="danger" onclick={() => undoLastUpdate({ confirmed: true })}>Undo and discard</Button>
+      {/snippet}
+    </Modal>
+  {/if}
+
   <p class="privacy">100% local: everything runs in your browser and saves to this device only. Nothing is sent to a server.</p>
 </div>
 
 <style>
-  .settings { display: grid; gap: var(--sp-4); }
+  /* Two columns of panels: your data and the everyday choices, then speed; below them what is rarely touched. */
+  .settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gutter); align-items: start; }
+  .col { display: grid; gap: var(--gutter); }
+  @media (max-width: 1100px) { .settings { grid-template-columns: minmax(0, 1fr); } }
   .row { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-  .note { margin: 0; font-size: var(--fs-13); color: var(--text-soft); }
-  .restore { display: grid; gap: var(--sp-2); margin-top: var(--sp-4); padding-top: var(--sp-4); border-top: 1px solid var(--line-hairline); }
-  h3 { margin: 0; font-size: var(--fs-16); }
-  .undo { display: flex; align-items: center; gap: var(--sp-3); margin-top: var(--sp-3); font-size: var(--fs-13); }
+  .note { margin: 0; max-width: 75ch; font-size: var(--fs-13); color: var(--text-muted); }
+  .restore { display: grid; gap: var(--sp-2); }
+  h3 { margin: 0; font-size: var(--fs-14); }
+  .undo { display: flex; align-items: center; gap: var(--sp-3); font-size: var(--fs-13); }
   .warn { margin: 0; font-size: var(--fs-13); color: var(--verdict-down); }
   .effort-pref { max-width: 18rem; }
-  .prefs { display: grid; gap: var(--sp-4); }
+  .prefs { display: grid; gap: var(--sp-5); }
   .field { display: grid; gap: var(--sp-2); }
-  .profiles { margin: 0; padding-left: var(--sp-4); font-size: var(--fs-13); color: var(--text-soft); display: grid; gap: var(--sp-1); }
-  .profiles li.on { color: var(--text); font-weight: 600; }
+  .profiles { margin: 0; padding: 0; list-style: none; font-size: var(--fs-13); color: var(--text-muted); display: grid; gap: var(--sp-1); }
+  .profiles li.on { color: var(--text-ink); }
   .field .note, .field .warn { margin: 0; }
-  .privacy { margin: 0; font-size: var(--fs-12); color: var(--text-muted); }
+  .privacy { grid-column: 1 / -1; margin: 0; font-size: var(--fs-12); color: var(--text-muted); }
 </style>

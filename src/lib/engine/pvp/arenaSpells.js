@@ -13,7 +13,7 @@ import { applyDebuff, computeDebuffModifiers, weakenedAttack, woundVampCutPercen
 import { getBuffedMaxHp } from '../core/buffs.js';
 import { absorbWithShield, shieldRefillAmount } from '../core/shield.js';
 import {
-  damageMinion, endMinionEmpower, endMinionFrenzy, endMinionBastion, healMinion, isMinionAlive, minionDeathMeta,
+  damageMinion, endMinionEmpower, endMinionFrenzy, endMinionBastion, healMinion, isMinionAlive, minionHpPercent, minionDeathMeta,
 } from '../core/minions.js';
 import { entityTargetState, mythicAttack, mythicCcMs, mythicDefiance, mythicSpellMods } from '../core/mythicGlyph.js';
 import { arenaBarrierSurge, shieldJustBroke, surgeExtra } from './procs.js';
@@ -172,14 +172,14 @@ export { castLockoutMs } from '../core/stances.js';
 const SPELL_INPUT = {
   maxHp: 0, dtMs: 0, timestamp: 0, attack: 0, healReductionPercent: 0, hp: 0, enemyHp: 0, enemyMaxHp: 0,
   offensiveConditions: true, selfConditionsMet: false, spellDamage: 0, targetSpellResist: 0, spellCritChance: 0,
-  critDamage: 0, spellVamp: 0, silencedMs: 0, healingMult: 1, healBaseMaxHp: 0, minionAlive: false, damageMult: 1,
-  vampCutPercent: 0, godstones: undefined, mythicMods: undefined,
+  critDamage: 0, spellVamp: 0, silencedMs: 0, healingMult: 1, healBaseMaxHp: 0, minionAlive: false, minionHpPct: undefined,
+  damageMult: 1, vampCutPercent: 0, godstones: undefined, mythicMods: undefined,
 };
 
 // What processArenaSpells hands processSpellsTick, reduced to the fields spellsTickIsQuiet reads.
 const QUIET_INPUT = {
   dtMs: 0, maxHp: 0, hp: 0, enemyHp: 0, enemyMaxHp: 0, offensiveConditions: SPELL_INPUT.offensiveConditions,
-  selfConditionsMet: SPELL_INPUT.selfConditionsMet, silencedMs: 0, minionAlive: false,
+  selfConditionsMet: SPELL_INPUT.selfConditionsMet, silencedMs: 0, minionAlive: false, minionHpPct: undefined,
 };
 
 /**
@@ -200,6 +200,7 @@ export function arenaSpellsTickIsQuiet(runtimes, caster, target, dtMs, lockedOut
   qi.enemyMaxHp = target.maxHp;
   qi.silencedMs = lockedOut ? 1 : 0;
   qi.minionAlive = isMinionAlive(casterMinion);
+  qi.minionHpPct = minionHpPercent(casterMinion);
   return spellsTickIsQuiet(runtimes, qi);
 }
 
@@ -253,6 +254,7 @@ export function processArenaSpells(runtimes, input, rng) {
   si.healingMult = 1 - defFraction;
   si.healBaseMaxHp = caster.rawMaxHp;
   si.minionAlive = isMinionAlive(casterMinion);
+  si.minionHpPct = minionHpPercent(casterMinion);
   si.vampCutPercent = woundVampCutPercent(woundPercent); // 3.0.1 (3.0.0 L1727116-1727127)
   si.damageMult = damageMult; // 2.8.2 passes the fight's ramp as processSpellsTick's options (L1605410-1605459)
   const myth = procs === null ? null : procs.casterMyth;

@@ -7,12 +7,12 @@ import { CRAFT_PATHS, RECIPES, isPart, itemName, professionDef, recipesOf, recip
 
 const SMITH = {
   makes: [
-    { recipes: ['bs_fading_runic_chisel_c', 'bs_fading_runic_chisel_r', 'bs_runic_chisel'], text: 'Chisels open a jewel socket. The chisel\'s rarity is the highest jewel rarity the socket takes.' },
+    { recipes: ['bs_fading_runic_chisel_c', 'bs_fading_runic_chisel_r', 'bs_runic_chisel'], text: 'Chisels open a jewel socket. The chisel\'s rarity is the highest jewel rarity the socket takes. A Fading Runic Chisel\'s socket is temporary: change the item and the jewel in it is destroyed. A Runic Chisel makes the socket permanent, so the jewel stays.' },
     { recipes: ['bs_enhancement_kit_temp_c', 'bs_enhancement_kit_temp_r', 'bs_enhancement_kit_perm'], text: 'Enhancement Kits add a fixed amount to one of an item\'s first three secondary stats.' },
     { recipes: ['bs_seal_war_temp_c', 'bs_seal_war_temp_r', 'bs_seal_war_perm'], text: 'Seals add one stat to a slot, one seal per slot. War, Guardian, Vital and Arcane Seals differ only in the stats they can roll.' },
   ],
   tips: [
-    'Temporary pieces leave with the item. Permanent ones (skill 170 and up) stay on the slot when you change gear, so they are the ones worth saving for.',
+    'Temporary pieces are lost when you change the item, and so is a jewel in a temporary socket. Permanent ones (skill 170 and up) stay on the slot when you change gear, so they are the ones worth saving for.',
     'All four seals cost the same and give the same XP. Make whichever one sells, or the one you wear.',
     'Iron Ingots are the bulk of the early work. Queue them overnight: 100 take under seven hours on one hearth.',
   ],

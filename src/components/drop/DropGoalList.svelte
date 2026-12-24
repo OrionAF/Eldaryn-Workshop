@@ -195,14 +195,13 @@
     justify-content: space-between;
     flex-wrap: wrap;
     gap: var(--sp-2);
-    padding: var(--sp-2);
-    background: var(--surface-2);
-    border: 1px solid var(--line-hairline);
-    border-radius: var(--r-1);
+    padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3);
+    background: var(--surface-3);
+    border-radius: var(--r-2);
   }
   .list li.off .lbl { color: var(--text-soft); }
   .txt { display: grid; gap: var(--sp-1); min-width: 0; }
-  .lbl { font-size: var(--fs-13); color: var(--text-ink); overflow-wrap: anywhere; }
+  .lbl { font-size: var(--fs-14); color: var(--text-ink); overflow-wrap: anywhere; }
   .role {
     margin-right: var(--sp-2);
     font-size: var(--fs-12);
@@ -213,9 +212,9 @@
   .editor {
     display: grid;
     gap: var(--sp-3);
-    padding: var(--sp-3);
-    border: 1px solid var(--line-control);
-    border-radius: var(--r-1);
+    padding: var(--sp-4);
+    background: var(--surface-3);
+    border-radius: var(--r-2);
   }
   .field { display: grid; gap: var(--sp-1); }
   .presets {
@@ -229,6 +228,6 @@
   }
   .presets legend { width: 100%; margin-bottom: var(--sp-1); padding: 0; }
   .hint,
-  .note { margin: 0; font-size: var(--fs-12); color: var(--text-soft); }
+  .note { margin: 0; font-size: var(--fs-13); color: var(--text-muted); max-width: 75ch; }
   .note.bad { color: var(--status-warn); }
 </style>

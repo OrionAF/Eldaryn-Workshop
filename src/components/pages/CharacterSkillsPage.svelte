@@ -51,12 +51,16 @@
     }),
   );
   const totalToMax = $derived(rows.reduce((n, r) => n + r.toMax, 0));
+  // Two halves of one list: side by side when there is room, one under the other when not.
+  const half = Math.ceil(SKILLS.length / 2);
+  const columns = $derived([rows.slice(0, half), rows.slice(half)]);
 
   const banTitle = (s) =>
     !bans.includes(s.type) && bans.length >= maxBans
       ? `All ${maxBans} ban slots are used. Slots come from the Attunement skill plus a class bonus of ${attunementBonus(character.class)}.`
       : 'A banned secondary stat can no longer appear on drops.';
 
+  const GROUP_LABEL = { TOP: 'Top', BOTTOM: 'Bottom', CORE: 'Core' };
   function remapped(group) {
     return Object.entries(FORTRESS_BUFFS[group].combat).map(([stat, value]) => ({
       stat: remapFortressStat(character.class, stat),
@@ -76,65 +80,70 @@
 {#if character}
   <div class="skills-page">
     <Panel title="Skills">
-      <p class="note">Level 0 means not bought. Skills unlock from level {SKILLS_UNLOCK_LEVEL}; the Oblivion point needs Oblivion unlocked.</p>
-      <div class="bulk">
-        <ConfirmButton
-          variant="ghost"
-          size="small"
-          label="Max all unlocked"
-          confirmLabel="Confirm max"
-          prompt="Set every unlocked skill to its cap?"
-          onConfirm={() => rosterStore.setAllSkills('max')}
-        />
-        <ConfirmButton
-          variant="danger"
-          size="small"
-          label="Reset all skills"
-          confirmLabel="Confirm reset"
-          prompt="Sets every skill to level 0."
-          onConfirm={() => rosterStore.setAllSkills('clear')}
-        />
+      <div class="toolbar">
+        <p class="note">Level 0 means not bought. Skills unlock from level {SKILLS_UNLOCK_LEVEL}; the Oblivion point needs Oblivion unlocked.</p>
+        <div class="bulk">
+          <ConfirmButton
+            variant="ghost"
+            size="small"
+            label="Max all unlocked"
+            confirmLabel="Confirm max"
+            prompt="Set every unlocked skill to its cap?"
+            onConfirm={() => rosterStore.setAllSkills('max')}
+          />
+          <ConfirmButton
+            variant="danger"
+            size="small"
+            label="Reset all skills"
+            confirmLabel="Confirm reset"
+            prompt="Sets every skill to level 0."
+            onConfirm={() => rosterStore.setAllSkills('clear')}
+          />
+        </div>
       </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Skill</th>
-              <th scope="col">Level</th>
-              <th scope="col" class="r">Effect now → next</th>
-              <th scope="col" class="r">Next gems</th>
-              <th scope="col" class="r">Gems to max</th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each rows as r (r.skill.id)}
-              <tr data-skill={r.skill.id}>
-                <th scope="row">
-                  {r.skill.name}
-                  {#if r.locked}<span class="muted">(unlocks L{r.skill.unlockLevel})</span>{/if}
-                </th>
-                <td>
-                  <span class="level-cell">
-                    <Stepper label={r.skill.name} value={r.lvl} min={0} max={r.cap} onchange={(n) => rosterStore.setSkillLevel(r.skill.id, n)} />
-                    <span class="cap" data-testid="level-{r.skill.id}">of <span class="num">{r.cap}</span></span>
-                  </span>
-                </td>
-                <td class="r num">{r.now ?? '-'} → {r.next ?? 'max'}</td>
-                <td class="r num">{r.cost != null ? formatFlat(r.cost) : '-'}</td>
-                <td class="r num">{r.toMax > 0 ? formatFlat(r.toMax) : '-'}</td>
-              </tr>
-            {/each}
-          </tbody>
-          <tfoot>
-            <tr>
-              <th scope="row" colspan="4">Total gems to max everything (from level 1)</th>
-              <td class="r num" data-testid="gems-total"><Num value={totalToMax} format={formatFlat} /></td>
-            </tr>
-          </tfoot>
-        </table>
+      <div class="columns">
+        {#each columns as part, i (i)}
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Skill</th>
+                  <th scope="col">Level</th>
+                  <th scope="col" class="r">Now → next</th>
+                  <th scope="col" class="r">Next gems</th>
+                  <th scope="col" class="r">Gems to max</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each part as r (r.skill.id)}
+                  <tr data-skill={r.skill.id}>
+                    <th scope="row">
+                      {r.skill.name}
+                      {#if r.locked}<span class="locked">(unlocks L{r.skill.unlockLevel})</span>{/if}
+                    </th>
+                    <td>
+                      <span class="level-cell">
+                        <Stepper label={r.skill.name} value={r.lvl} min={0} max={r.cap} onchange={(n) => rosterStore.setSkillLevel(r.skill.id, n)} />
+                        <span class="cap" data-testid="level-{r.skill.id}">of <span class="num">{r.cap}</span></span>
+                      </span>
+                    </td>
+                    <td class="r num">{r.now ?? '-'} → {r.next ?? 'max'}</td>
+                    <td class="r num" class:none={r.cost == null}>{r.cost != null ? formatFlat(r.cost) : '-'}</td>
+                    <td class="r num" class:none={r.toMax <= 0}>{r.toMax > 0 ? formatFlat(r.toMax) : '-'}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        {/each}
       </div>
+      <p class="total">
+        <span>Total gems to max everything (from level 1)</span>
+        <strong class="num" data-testid="gems-total"><Num value={totalToMax} format={formatFlat} /></strong>
+      </p>
     </Panel>
 
+    <div class="lower">
     <Panel title="Attunement">
       <p class="note">
         {bans.length} / {maxBans} ban slots (from the Attunement skill plus a class bonus of {attunementBonus(character.class)}). A banned
@@ -166,16 +175,16 @@
         <fieldset class="side">
           <legend>Wall</legend>
           {#each ['TOP', 'BOTTOM'] as group (group)}
-            <Radio name="fortress-side" value={group} label={group} ariaLabel="Fortress {group}" checked={owned.includes(group)} onchange={pickSide} />
+            <Radio name="fortress-side" value={group} label={GROUP_LABEL[group]} ariaLabel="Fortress {group}" checked={owned.includes(group)} onchange={pickSide} />
           {/each}
           <Button variant="ghost" size="small" disabled={!side} onclick={clearSide}>Neither</Button>
         </fieldset>
-        <Checkbox checked={owned.includes('CORE')} label="Fortress CORE" onchange={() => rosterStore.toggleFortress('CORE')} />
+        <Checkbox checked={owned.includes('CORE')} label="Fortress Core" onchange={() => rosterStore.toggleFortress('CORE')} />
       </div>
       <div class="buffs">
         {#each ['TOP', 'BOTTOM', 'CORE'] as group (group)}
           <div class="buff" class:active={owned.includes(group)}>
-            <h3 class="buff-label">{group}</h3>
+            <h3 class="buff-label">{GROUP_LABEL[group]}</h3>
             <ul>
               {#each remapped(group) as r (r.from)}
                 <li>
@@ -188,60 +197,62 @@
         {/each}
       </div>
     </Panel>
+    </div>
   </div>
 {/if}
 
 <style>
-  .skills-page { display: grid; gap: var(--sp-4); }
-  .note { margin: 0 0 var(--sp-3); color: var(--text-soft); font-size: var(--fs-13); }
-  .bulk { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-3); }
-  .muted { color: var(--text-muted); font-weight: var(--fw-regular, 400); }
+  .skills-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gutter); }
+  .note { margin: 0; color: var(--text-muted); font-size: var(--fs-13); max-width: 75ch; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
+  .bulk { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-left: auto; }
+  .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(31rem, 100%), 1fr)); gap: 0 var(--sp-6); align-items: start; }
   /* On a phone the table scrolls inside its panel instead of being clipped; cells stay on one line so a level
      and its cap ("of 10") are never cut or wrapped. */
-  .table-wrap { overflow-x: auto; max-width: 100%; }
-  /* as wide as its columns (a skill's numbers stay near its name), never narrower than 44rem */
-  table { width: auto; min-width: 44rem; border-collapse: collapse; font-size: var(--fs-13); }
-  th, td { padding: var(--sp-2) var(--sp-4); text-align: left; border-bottom: 1px solid var(--line-rule); vertical-align: middle; white-space: nowrap; }
-  thead th {
-    color: var(--text-soft);
-    font-size: var(--fs-11);
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
-  }
+  .table-wrap { overflow-x: auto; max-width: 100%; min-width: 0; }
+  table { width: 100%; min-width: 30rem; border-collapse: collapse; font-size: var(--fs-14); }
+  th, td { padding: var(--sp-2) 6px; text-align: left; border-bottom: 1px solid var(--line-hairline); vertical-align: middle; white-space: nowrap; }
+  /* one header height and the same column shares, so the two halves line up row for row */
+  thead th { color: var(--text-muted); font-size: var(--fs-12); white-space: normal; vertical-align: bottom; height: 3.6rem; }
+  thead th:nth-child(1) { width: 24%; }
+  thead th:nth-child(2) { width: 33%; }
+  thead th:nth-child(3) { width: 17%; }
+  thead th:nth-child(4), thead th:nth-child(5) { width: 13%; }
   /* row heads are skill names, not the global th micro label */
-  tbody th, tfoot th { font-family: var(--font-ui); font-size: var(--fs-13); letter-spacing: normal; text-transform: none; }
-  tbody th { font-weight: var(--fw-bold, 700); color: var(--text-ink); }
-  tfoot th { color: var(--text-soft); font-weight: var(--fw-regular); }
+  tbody th { font-family: var(--font-ui); font-size: var(--fs-14); font-weight: var(--fw-medium); color: var(--text-ink); }
+  .locked { display: block; color: var(--text-muted); font-size: var(--fs-12); font-weight: var(--fw-regular); }
   .r { text-align: right; }
-  .level-cell { display: inline-flex; align-items: center; gap: var(--sp-2); }
-  .cap { color: var(--text-soft); }
+  td.none { color: var(--text-muted); }
+  .level-cell { display: inline-flex; align-items: center; gap: 6px; }
+  .cap { color: var(--text-muted); font-size: var(--fs-13); min-width: 2.8em; }
+  .total { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: var(--sp-1) var(--sp-4); margin: 0; font-size: var(--fs-13); color: var(--text-soft); }
+  .total strong { font-size: var(--fs-20); font-weight: var(--fw-bold); color: var(--text-ink); }
+  .lower { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--gutter); align-items: stretch; }
+  @media (max-width: 1279px) { .lower { grid-template-columns: minmax(0, 1fr); } }
+  .lower :global(.panel-body) { align-content: start; }
   .chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
   .chip {
     min-height: var(--control-h);
     padding: 0 var(--sp-3);
     background: var(--surface-3);
     color: var(--text-soft);
-    border: 1px solid var(--line-control);
+    border: 1px solid transparent;
     border-radius: var(--r-1);
     cursor: pointer;
   }
-  .chip.on { border-color: var(--brass-500); color: var(--text-ink); background: var(--surface-4); }
-  .chip[aria-disabled='true'] { color: var(--text-disabled); cursor: not-allowed; }
-  .fortress { display: flex; flex-wrap: wrap; gap: var(--sp-6); align-items: center; margin-bottom: var(--sp-3); }
-  .side { border: 0; padding: 0; margin: 0; display: flex; gap: var(--sp-4); align-items: center; }
-  .side legend { float: left; margin-right: var(--sp-3); color: var(--text-soft); font-size: var(--fs-12); font-weight: var(--fw-bold, 700); }
-  .buffs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: var(--sp-3); }
-  .buff { background: var(--surface-3); border: 1px solid var(--line-rule); border-radius: var(--r-1); padding: var(--sp-3); }
-  .buff.active { border-color: var(--brass-500); }
-  .buff-label {
-    margin: 0 0 var(--sp-2);
-    font-family: var(--font-ui);
-    font-size: var(--fs-11);
-    font-weight: var(--fw-bold);
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
-    color: var(--text-soft);
-  }
+  .chip:hover { background: var(--surface-4); color: var(--text-ink); }
+  .chip.on { border-color: var(--accent-500); color: var(--accent-200); background: var(--accent-tint); }
+  .chip[aria-disabled='true'] { color: var(--text-disabled); cursor: not-allowed; background: color-mix(in srgb, var(--surface-3) 50%, transparent); }
+  .fortress { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-6); align-items: center; }
+  .side { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); align-items: center; }
+  .side legend { float: left; margin-right: var(--sp-3); color: var(--text-muted); font-size: var(--fs-13); }
+  .buffs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(11.5rem, 100%), 1fr)); gap: var(--sp-2); }
+  /* a buff that is not owned is quiet; the owned one is ringed and in full ink */
+  .buff { background: var(--surface-3); border: 1px solid transparent; border-radius: var(--r-2); padding: var(--sp-3); color: var(--text-muted); font-size: var(--fs-13); }
+  .buff.active { border-color: var(--accent-500); color: var(--text-ink); }
+  .buff-label { margin: 0 0 var(--sp-2); font-family: var(--font-ui); font-size: var(--fs-13); font-weight: var(--fw-medium); color: var(--text-soft); }
+  .buff.active .buff-label { color: var(--accent-200); }
   .buff ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); }
   .buff li { display: flex; justify-content: space-between; gap: var(--sp-2); }
+  .muted { display: block; color: var(--text-muted); font-size: var(--fs-12); }
 </style>

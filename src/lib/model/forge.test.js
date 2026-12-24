@@ -44,6 +44,17 @@ describe('the game profile', () => {
       .toEqual({ gem: { rarity: 'EPIC', stats: ['ATTACK_PERCENT', 'CRIT_CHANCE'] }, seal: { rarity: 'RARE', stat: 'PENETRATION' }, kits: { p0: null, p1: 'EPIC', p2: null } });
     expect(normaliseForge(forgeOfState({ socket: { gem: 'godstone_weapon:RARE:flurry' }, seal: 7 }))).toBeNull();
   });
+  it("reads the Rift Core's second stone place, open only on a true flag (riftSocketOf 3.0.9 L990271)", () => {
+    const load = (riftSocket) => {
+      const profile = JSON.parse(JSON.stringify(warrior73));
+      profile.forge = { base1: null, base2: null, rift: { RIFT_CORE: { riftSocket } } };
+      return gameProfileToCharacter(profile, { now: '2026-12-24T00:00:00Z' }).equipment.oblivion.riftSocket;
+    };
+    expect(load({ open: true, stone: 'es-1' })).toEqual({ stone: 'es-1' });
+    expect(load({ open: true, stone: '' })).toEqual({ stone: null });
+    expect(load({ open: 1, stone: 'es-1' })).toBeUndefined();
+    expect(load(undefined)).toBeUndefined();
+  });
   it('puts each piece on the item or the slot it is bound to, and a permanent socket silences the item\'s', () => {
     const load = (p) => normaliseCharacter(gameProfileToCharacter(p, { now: '2026-12-16T00:00:00Z' }));
     const plain = load(warrior73);

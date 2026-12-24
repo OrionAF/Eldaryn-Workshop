@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { rowViolations, assertRow, contrastOut, estimateOut, headlineOf, rankRows, groupTies, nearestOfEqual, targetOut, failedResult, RESULT_SCHEMA } from './result.js';
+import { rowViolations, assertRow, contrastOut, flipContrast, estimateOut, headlineOf, rankRows, groupTies, nearestOfEqual, targetOut, failedResult, RESULT_SCHEMA } from './result.js';
 import { createBuildSpace } from './space.js';
 import { changesOf } from './effect.js';
 import { fixtureCharacter } from '../build/fixtures.js';
@@ -87,6 +87,17 @@ describe('result shapes', () => {
     const f = failedResult({ request: {}, target: t, objective: {}, baselineViolations: [{ gate: 'relicSlots', field: 'relicIds', detail: 'x' }] });
     expect(f).toMatchObject({ schema: RESULT_SCHEMA, status: 'failed', rows: [], baseline: null });
     expect(f.phases.every((p) => p.state === 'not-run')).toBe(true);
+  });
+});
+
+describe('flipContrast', () => {
+  it('reads a contrast the other way round, its share taken of the other build', () => {
+    const c = contrastOut({ delta: -20, lo: -30, hi: 5, pct: -0.2, n: 8, method: 'x', verdict: 'worse', nNeeded: 40, winRate: { delta: -0.1, lo: -0.2, hi: 0 } });
+    const f = flipContrast(c); // 80 against 100, so 100 against 80
+    expect(f).toMatchObject({ delta: 20, lo: -5, hi: 30, verdict: 'better', n: 8, nNeeded: 40, winRate: { delta: 0.1, lo: 0, hi: 0.2 } });
+    expect(f.pct).toBeCloseTo(0.25, 12);
+    expect(flipContrast({ ...c, lo: null, pct: null, verdict: 'unresolved' })).toMatchObject({ hi: null, pct: null, verdict: 'unresolved' });
+    expect(flipContrast(null)).toBeNull();
   });
 });
 

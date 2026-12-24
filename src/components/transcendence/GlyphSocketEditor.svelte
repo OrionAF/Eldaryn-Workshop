@@ -120,7 +120,9 @@
 <style>
   .editor { display: grid; gap: var(--sp-4); }
   .field { display: grid; gap: var(--sp-2); min-width: 0; }
-  .hint { font-size: var(--fs-12); color: var(--text-muted); margin: 0; }
+  /* every option stacks its name over its sub-label, so a short name ("Epic") reads like the others */
+  .field :global(.seg button) { flex-direction: column; justify-content: center; }
+  .hint { font-size: var(--fs-13); color: var(--text-muted); margin: 0; }
   .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
   .state { margin: 0; font-size: var(--fs-13); color: var(--text-soft); }
   .state.awake { color: var(--text-ink); }
@@ -132,8 +134,9 @@
     align-items: baseline;
     gap: var(--sp-3);
     padding: var(--sp-2) var(--sp-3);
+    min-height: var(--control-h);
     background: var(--surface-3);
-    border: 1px solid var(--line-control);
+    border: 1px solid transparent;
     border-radius: var(--r-1);
     color: var(--text-soft);
     font: inherit;
@@ -141,11 +144,11 @@
     text-align: left;
     cursor: pointer;
   }
-  .pick:hover { border-color: var(--brass-400); color: var(--text-ink); }
-  .pick.on { background: var(--brass-tint); border-color: var(--brass-400); color: var(--brass-200); }
+  .pick:hover { background: var(--surface-4); color: var(--text-ink); }
+  .pick.on { background: var(--accent-tint); border-color: var(--accent-500); color: var(--accent-200); }
   .amount { font-size: var(--fs-12); color: var(--text-muted); }
   .pick.on .amount { color: inherit; }
   .gain { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--sp-1); }
-  .gain li { display: flex; justify-content: space-between; gap: var(--sp-3); color: var(--text-soft); font-size: var(--fs-13); }
+  .gain li { display: flex; justify-content: space-between; gap: var(--sp-3); color: var(--text-soft); font-size: var(--fs-14); }
   .gain strong { color: var(--text-ink); }
 </style>

@@ -33,7 +33,7 @@ it('one tile per stone: type name, quality, amplify, and socket status in each s
   expect(target.textContent).toContain('+3');
   expect(target.textContent).toContain('Block Chance');
   expect(target.textContent).toContain('+1.416%'); // 1.2 x (1 + 0.06 x 3)
-  expect(target.textContent).toContain('Set 1: Helmet | Set 2: Ring');
+  expect(target.textContent).toContain('Set 1: Head | Set 2: Ring');
   unmount(app);
 });
 
@@ -83,16 +83,25 @@ it('Oblivion stones show their grade; clicking selects, clicking again deselects
   unmount(app);
 });
 
-it('grades the roll: letter on the Q100 roll, % now -> at Q100, one bar per stat; Roll grade sort uses Q100', () => {
+it('grades the roll: letter and % of the roll as it stands, one bar per stat; the Roll grade sort uses the same', () => {
   const best = stone({ id: 'best', type: 'MYTHIC', quality: 100, stats: [{ type: 'PVP_ATTACK', value: 25 }, { type: 'PVP_DEFENSE', value: 20 }] });
   const capped = stone({ id: 'capped', type: 'PVP', quality: 100, stats: [{ type: 'PVP_DEFENSE', value: 20 }, { type: 'BLOCK_CHANCE', value: 0.5 }] });
   const even = stone({ id: 'even', quality: 51, stats: [{ type: 'BLOCK_CHANCE', value: 1.25 }] });
   const app = mount(StoneGrid, { target, props: { stones: [capped, best, even, stone({ id: 'blank', stats: [] })], sets: sets(), sortBy: 'roll', onSelect: () => {} } });
   flushSync();
   const rolls = [...target.querySelectorAll('.stone-roll')].map((e) => e.textContent.replace(/[\s ]+/g, ' ').trim());
-  expect(rolls).toEqual(['S Roll 100%', 'S Roll 50% → 100%', 'B Roll 50%']);
+  expect(rolls).toEqual(['S Roll 100%', 'B Roll 50%', 'B Roll 50%']);
   expect(target.querySelectorAll('.stat-fill')[0].style.width).toBe('100%');
   expect(target.querySelectorAll('.stat-bar')).toHaveLength(5);
+  unmount(app);
+});
+
+it("names the Rift Core's second place and counts its stone as socketed", () => {
+  const o = (id) => stone({ id, type: 'OBLIVION', oblivionLevel: 3, stats: [] });
+  const s = [{ key: 'oblivion', label: 'Oblivion', enchantSlots: emptyEquip('oblivion').enchantSlots, riftSocket: { stone: 'b' } }];
+  const app = mount(StoneGrid, { target, props: { stones: [o('a'), o('b')], sets: s, onSelect: () => {} } });
+  flushSync();
+  expect([...target.querySelectorAll('.stone-socketed')].map((e) => e.textContent)).toEqual(['Oblivion: Rift Core, second place', 'Oblivion: No']);
   unmount(app);
 });
 

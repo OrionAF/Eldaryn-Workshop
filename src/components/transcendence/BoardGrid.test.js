@@ -1,4 +1,5 @@
 import { it, expect, afterEach } from 'vitest';
+import { flushSync } from 'svelte';
 import BoardGrid from './BoardGrid.svelte';
 import { setup } from '../ui/testkit.js';
 import { transcendenceBoard } from '../../lib/game/transcendence.js';
@@ -22,7 +23,7 @@ it('draws the five tier bands with their labels and links adjacent allocated nod
   const ui = mount({ allocatedIds: [first, second] });
   expect(ui.qa('.band')).toHaveLength(5);
   expect(ui.qa('.band-label').map((l) => l.textContent.replace(/\s+/g, ' ').trim())).toEqual(
-    ['Tier 1 ASCENDANT', 'Tier 2 EXALTED', 'Tier 3 RADIANT', 'Tier 4 MYTHIC', 'Tier 5 TRANSCENDENT'],
+    ['Tier 1 Ascendant', 'Tier 2 Exalted', 'Tier 3 Radiant', 'Tier 4 Mythic', 'Tier 5 Transcendent'],
   );
   expect(ui.qa('.edges line')).toHaveLength(2);
 });
@@ -66,4 +67,39 @@ it('sockets are inert without a glyph view and buttons with one; a glyph shows i
   expect(ui.qa('.tnode.in-reach')).toHaveLength(1);
   awake.click();
   expect(picked).toEqual(['soc_0,-14']);
+});
+
+it('Enter on a node works after the board was dragged; the click that ends the drag does not', () => {
+  const picked = [];
+  const ui = mount({ allocatedIds: [], onSelect: (node) => picked.push(node.id) });
+  const view = ui.q('.viewport');
+  view.setPointerCapture = () => {};
+  const pointer = (type, x) => view.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, clientX: x, clientY: 0, button: 0 }), { pointerId: 1 }));
+  pointer('pointerdown', 0);
+  pointer('pointermove', 60);
+  pointer('pointerup', 60);
+  const node = ui.q('.tnode.unlockable');
+  node.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+  expect(picked).toEqual([]);
+  node.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }));
+  expect(picked).toHaveLength(1);
+});
+
+it('is one tab stop: arrow keys move between nodes, and the last one keeps the stop', () => {
+  const ui = mount({ allocatedIds: [] });
+  const stops = () => ui.qa('.tnode[tabindex="0"]');
+  expect(stops()).toHaveLength(1);
+  const first = stops()[0];
+  expect(first.disabled).toBe(false);
+  first.focus();
+  first.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
+  flushSync();
+  expect(document.activeElement).not.toBe(first);
+  expect(document.activeElement.classList.contains('tnode')).toBe(true);
+  expect(stops()).toEqual([document.activeElement]);
+});
+
+it('a compact preview takes no focus', () => {
+  const ui = mount({ allocatedIds: [], readOnly: true, compact: true });
+  expect(ui.qa('.tnode[tabindex="0"]')).toHaveLength(0);
 });

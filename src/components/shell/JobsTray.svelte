@@ -22,6 +22,7 @@
   import StepList from '../ui/StepList.svelte';
   import { searchStepRows } from '../../lib/ui/searchSteps.js';
   import Button from '../ui/Button.svelte';
+  import Checkbox from '../ui/Checkbox.svelte';
   import { leave } from '../../lib/motion.js';
 
   const retiredOf = (job) => (job.tool === 'optimiser' ? retiredGoalBlock(job.request) : '');
@@ -141,10 +142,10 @@
 
       <div class="job-foot">
         <span class="time">
-          {#if job.status === 'running'}Elapsed <span class="num">{elapsed(job)}</span>{#if job.workers} · <span class="num" data-testid="job-workers">{job.workers} {job.workers === 1 ? 'core' : 'cores'}</span>{/if}
+          {#if job.status === 'running'}Elapsed <span class="num">{elapsed(job)}</span>{#if job.workers}{' on '}<span class="num" data-testid="job-workers">{job.workers} {job.workers === 1 ? 'core' : 'cores'}</span>{/if}
           {:else if job.status === 'queued'}Waiting for a free slot
           {:else}{st.word} <span class="num">{clock(job.endedAt ?? job.queuedAt)}</span>
-            {#if job.startedAt}· took <span class="num">{elapsed(job)}</span>{/if}
+            {#if job.startedAt}{', took '}<span class="num">{elapsed(job)}</span>{/if}
           {/if}
         </span>
         <span class="acts">
@@ -171,14 +172,9 @@
     </article>
   {/each}
 
-  <label class="keep">
-    <input
-      type="checkbox"
-      checked={jobsStore.persistCheckpoints}
-      onchange={(e) => setPersistCheckpoints(e.currentTarget.checked)}
-    />
-    Save progress on this device so Resume works after a reload
-  </label>
+  <div class="keep">
+    <Checkbox checked={jobsStore.persistCheckpoints} label="Save progress on this device so Resume works after a reload" onchange={(on) => setPersistCheckpoints(on)} />
+  </div>
   <div class="tray-foot" data-testid="tray-foot">
     Runs keep going when you change page.
     {jobsStore.persistCheckpoints ? 'Reloading the page pauses them; Resume picks up from the last saved point.' : 'Reloading the page cancels them.'}
@@ -213,28 +209,28 @@
   .job > :global(*) { min-width: 0; }
   .job-top { display: flex; align-items: flex-start; gap: var(--sp-2); }
   .t { flex: 1; min-width: 0; }
-  .t b { display: block; color: var(--text-ink); }
+  .t b { display: block; color: var(--text-ink); font-weight: var(--fw-medium); }
   .t span { font-size: var(--fs-12); color: var(--text-soft); }
-  .st { font-size: var(--fs-12); font-weight: var(--fw-bold); display: inline-flex; gap: 5px; align-items: center; white-space: nowrap; }
+  .st { font-size: var(--fs-12); font-weight: var(--fw-medium); display: inline-flex; gap: 5px; align-items: center; white-space: nowrap; }
   .st-queued { color: var(--text-muted); }
   .st-running { color: var(--ember-300); }
   .st-done { color: var(--verdict-up); }
   .st-failed { color: var(--verdict-down); }
   .st-cancelled { color: var(--text-muted); font-weight: var(--fw-medium); }
   .st-skipped { color: var(--status-warn); }
-  .err { margin: 0; padding: var(--sp-2) var(--sp-3); background: var(--surface-1); border: 1px solid var(--verdict-down); border-radius: var(--r-1); font-size: var(--fs-13); color: var(--text-ink); }
+  .err { margin: 0; padding: var(--sp-2) var(--sp-3); background: var(--verdict-down-tint); border-radius: var(--r-1); font-size: var(--fs-13); color: var(--text-ink); }
   .err span { color: var(--verdict-down); }
   .note { margin: 0; font-size: var(--fs-12); color: var(--text-soft); }
-  .stale { color: var(--status-warn); font-weight: var(--fw-bold); }
+  .stale { color: var(--status-warn); }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .sum { font-size: var(--fs-12); padding: 2px 6px; border: 1px solid var(--line-rule); border-radius: var(--r-1); color: var(--text-soft); }
+  .sum { font-size: var(--fs-12); padding: 2px var(--sp-2); background: var(--surface-3); border-radius: var(--r-pill); color: var(--text-soft); }
   .sum.up { color: var(--verdict-up); }
   .sum.down { color: var(--verdict-down); }
   .sum.warn { color: var(--status-warn); }
   .job-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; }
   .time { font-size: var(--fs-12); color: var(--text-soft); }
   .acts { display: flex; gap: var(--sp-2); }
-  .keep { display: flex; gap: var(--sp-2); align-items: center; padding: var(--sp-2) var(--sp-4); font-size: var(--fs-12); color: var(--text-soft); border-top: 1px solid var(--line-hairline); }
-  .tray-foot { padding: var(--sp-2) var(--sp-4); font-size: var(--fs-12); color: var(--text-muted); border-top: 1px solid var(--line-hairline); }
+  .keep { padding: var(--sp-3) var(--sp-4) var(--sp-1); }
+  .tray-foot { padding: 0 var(--sp-4) var(--sp-3); font-size: var(--fs-12); color: var(--text-muted); }
   .sr-only { position: absolute; top: 0; left: 0; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>

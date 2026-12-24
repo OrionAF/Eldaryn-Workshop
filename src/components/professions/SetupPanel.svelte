@@ -7,6 +7,7 @@
   import Panel from '../ui/Panel.svelte';
   import Select from '../ui/Select.svelte';
   import NumberField from '../ui/NumberField.svelte';
+  import Checkbox from '../ui/Checkbox.svelte';
   import Button from '../ui/Button.svelte';
   import ConfirmButton from '../ConfirmButton.svelte';
   import { CRAFT_PATHS, FORGE_SKILLS, MATERIALS, PROGRESS_BANDS, RAIDS, RAID_DAILY_STEPS, SKILL_CAP, craftItem, itemName, normalChapters, recipesOf } from '../../lib/game/crafting.js';
@@ -60,7 +61,12 @@
       <NumberField label="Raid steps a day" flat min={0} max={MAX_RAID_STEPS} value={s.me.raidSteps} onchange={(v) => v !== null && s.edit({ raidSteps: v })} />
     {/if}
   </div>
-  <p class="note">Materials drop from Progress and from your first <span class="num">{RAID_DAILY_STEPS}</span> raid steps a day. Progress is counted as running all day, so collect before its window is full.</p>
+  <div class="under">
+    {#if s.me.raid}
+      <Checkbox checked={s.me.villageCamp} label="Camped at a village: 10% more raid Gold" onchange={(v) => s.edit({ villageCamp: v })} />
+    {/if}
+    <p class="note">Materials drop from Progress and from your first <span class="num">{RAID_DAILY_STEPS}</span> raid steps a day. Progress is counted as running all day, so collect before its window is full.</p>
+  </div>
 
   <details>
     <summary>Forge skills</summary>
@@ -86,17 +92,21 @@
 </Panel>
 
 <style>
-  .other { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-4); padding: var(--sp-3); background: var(--surface-3); border: 1px solid var(--line-rule); border-radius: var(--r-2); }
+  .other { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-3); background: var(--surface-3); border-radius: var(--r-2); }
   .other p { margin: 0; flex: 1 1 20rem; max-width: 72ch; font-size: var(--fs-13); color: var(--text-soft); }
-  .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr)); gap: var(--sp-3) var(--sp-4); }
+  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: var(--sp-3) var(--sp-4); }
   .fields.wide { grid-template-columns: repeat(auto-fill, minmax(min(100%, 13rem), 1fr)); }
+  .under { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-6); }
+  .under .note { flex: 1 1 24rem; margin: 0; }
   .empty { margin-top: var(--sp-3); }
-  .note { margin: var(--sp-3) 0 0; max-width: 78ch; font-size: var(--fs-13); color: var(--text-muted); }
-  details { margin-top: var(--sp-4); border-top: 1px solid var(--line-hairline); }
+  .note { margin: var(--sp-3) 0 0; max-width: 75ch; font-size: var(--fs-13); color: var(--text-muted); }
+  details { margin-top: calc(-1 * var(--sp-2)); border-top: 1px solid var(--line-hairline); }
+  details[open] { padding-bottom: var(--sp-2); }
   details > .fields { margin-top: var(--sp-3); }
-  summary { display: flex; align-items: baseline; gap: var(--sp-3); padding: var(--sp-3) 0 var(--sp-1); cursor: pointer; font-weight: var(--fw-bold); }
-  summary::before { content: '▸'; color: var(--brass-400); }
+  summary { display: flex; align-items: baseline; gap: var(--sp-2); padding-top: var(--sp-3); cursor: pointer; font-weight: var(--fw-medium); color: var(--text-soft); }
+  summary:hover { color: var(--text-ink); }
+  summary::before { content: '▸'; color: var(--text-muted); }
   details[open] > summary::before { content: '▾'; }
   .sum { font-weight: var(--fw-regular); font-size: var(--fs-12); color: var(--text-muted); }
-  @media (pointer: coarse), (max-width: 700px) { summary { min-height: var(--hit); align-items: center; } }
+  @media (pointer: coarse), (max-width: 700px) { summary { min-height: var(--hit); align-items: center; padding-top: 0; } }
 </style>

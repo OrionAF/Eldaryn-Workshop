@@ -11,7 +11,7 @@
 
 <style>
   .skeletons { display: grid; gap: var(--sp-2); }
-  .skeleton { display: block; background: var(--surface-3); border-radius: 2px; }
+  .skeleton { display: block; background: var(--surface-3); border-radius: var(--r-1); }
   @media (prefers-reduced-motion: no-preference) {
     .skeleton { animation: skeleton-pulse 1.4s ease-in-out infinite; }
   }

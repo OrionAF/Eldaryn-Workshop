@@ -201,7 +201,12 @@ export function createCharactersStore(ctx) {
     }
   }
 
+  function forgetDeletedCharacter() {
+    lastDeleted = null;
+  }
+
   return {
+    forgetDeletedCharacter,
     addCharacter,
     duplicateCharacter,
     renameCharacter,

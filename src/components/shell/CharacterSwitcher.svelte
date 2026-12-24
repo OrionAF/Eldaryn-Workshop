@@ -8,7 +8,7 @@
   import { CLASSES, classLabel } from '../../lib/game/classes.js';
   import { go } from '../../lib/router.svelte.js';
   import { notify } from '../../lib/notify.svelte.js';
-  import { undoGoneMessage } from '../../lib/deleteUndo.js';
+  import { deleted, undoGoneMessage } from '../../lib/deleteUndo.js';
   import { AFTER_IMPORT_PAGE_ID } from '../../lib/routes.js';
   import { activeRealmOf } from '../../lib/model/oblivion.js';
   import Menu from '../ui/Menu.svelte';
@@ -36,12 +36,12 @@
 
   // In the Oblivion realm the hero's own level shows (the Rift hero levels separately from the base one).
   const inRift = (c) => activeRealmOf(c) === 'oblivion';
-  const sub = (c) => `${c.class ? classLabel(c.class) : 'No class'} · ${inRift(c) ? `Oblivion Lv ${c.oblivion.level ?? 0}` : `Lv ${c.level ?? 1}`}`;
+  const sub = (c) => `${inRift(c) ? `Oblivion level ${c.oblivion.level ?? 0}` : `Level ${c.level ?? 1}`} ${c.class ? classLabel(c.class) : '(no class)'}`;
   const items = $derived([
     ...characters.map((c) => ({
       id: c.id,
       label: c.name,
-      meta: `${sub(c)} · ${c.presets.length} preset${c.presets.length === 1 ? '' : 's'}`,
+      meta: `${sub(c)}, ${c.presets.length} preset${c.presets.length === 1 ? '' : 's'}`,
       checked: c.id === character.id,
     })),
     { id: '-sep', separator: true },
@@ -98,7 +98,7 @@
 
   function remove() {
     const { id, name } = character;
-    if (rosterStore.deleteCharacter(id)) {
+    if (deleted(() => rosterStore.deleteCharacter(id))) {
       editOpen = false;
       notify(`Deleted ${name}`, { action: { label: 'Undo', run: () => undoDelete(id, name) } });
     }
@@ -187,29 +187,29 @@
     display: flex;
     align-items: center;
     gap: var(--sp-2);
-    min-height: var(--control-h);
-    padding: 2px var(--sp-2);
+    min-height: 44px;
+    padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-1);
     background: none;
-    border: 1px solid transparent;
+    border: 0;
     border-radius: var(--r-1);
     color: var(--text-ink);
     text-align: left;
     cursor: pointer;
   }
-  .current:hover { background: var(--surface-3); border-color: var(--line-control-hover); }
+  .current:hover, .current[aria-expanded='true'] { background: var(--surface-3); }
   .text { display: grid; line-height: 1.15; min-width: 0; }
-  .name { font-size: var(--fs-14); max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .name { font-size: var(--fs-14); font-weight: var(--fw-bold); max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sub { font-size: var(--fs-12); color: var(--text-muted); white-space: nowrap; }
-  .sub.rift { color: var(--scope-oblivion); }
+  .sub.rift { color: var(--accent-400); }
   .chev { color: var(--text-muted); }
-  .pop { position: absolute; top: calc(100% + var(--sp-1)); left: 0; min-width: 280px; z-index: var(--z-popover); }
-  .form { display: grid; gap: var(--sp-3); }
-  .text-field { display: grid; gap: 4px; }
-  .text-field span { font-size: var(--fs-12); font-weight: var(--fw-bold); color: var(--text-soft); }
+  .pop { position: absolute; top: calc(100% + var(--sp-1)); left: 0; min-width: 280px; width: max-content; max-width: calc(100vw - 2 * var(--sp-3)); z-index: var(--z-popover); }
+  .form { display: grid; gap: var(--sp-4); }
+  .text-field { display: grid; gap: var(--field-gap); }
+  .text-field span { font-size: var(--fs-12); font-weight: var(--fw-medium); color: var(--text-muted); }
   .text-field input {
     height: var(--control-h);
-    padding: 0 var(--sp-2);
-    background: var(--surface-3);
+    padding: 0 var(--sp-3);
+    background: var(--surface-1);
     color: var(--text-ink);
     border: 1px solid var(--line-control);
     border-radius: var(--r-1);

@@ -35,6 +35,7 @@ import { EFFORT_LEVELS, familyOf, choiceBlocks, priorReserve, searchCutoffMs } f
 import {
   RESULT_SCHEMA, CHECKPOINT_SCHEMA, PHASES, MULTIPLICITY, estimateOut, contrastOut, targetOut, objectiveOut,
   headlineOf, rankRows, failedResult, rowViolations, nearestOfEqual, collapseBoardRows, groupTies, paidChanges,
+  flipContrast, fewestReaching,
 } from './result.js';
 
 /** The joint space is raced exhaustively at or below this many builds (a strategy switch, not a cap). */
@@ -418,6 +419,12 @@ function createRun(prep, hooks) {
   }
 
   /**
+   * How many fights the run has asked of an arm on a stage. Unlike the store's count (heldSet) it is the same in a
+   * resumed run, whose replayed steps draw nothing, so a choice that reads "the fights it already has" uses this.
+   */
+  const askedN = (a, stage) => st.ledger.get(`${stage.id}|${ekOf(a)}`) ?? 0;
+
+  /**
    * One logged decision. On resume the checkpoint's log is replayed step by step (same kind and
    * inputs), so the run reaches the cancel point without sampling and continues bit for bit.
    */
@@ -629,7 +636,7 @@ function createRun(prep, hooks) {
     });
   }
 
-  return { st, sampler, log, logCtx, base, armOf, ekOf, getSet, heldSet, prefetch, compare, contrastAt, raceArms, goalCheck, ceilingCheck, setPhase, progress, checkpoint, noteBest, t0, signal, finishSignal: hooks.finishSignal ?? null, workers: pool?.size ?? 1 };
+  return { st, sampler, log, logCtx, base, armOf, ekOf, getSet, heldSet, askedN, prefetch, compare, contrastAt, raceArms, goalCheck, ceilingCheck, setPhase, progress, checkpoint, noteBest, t0, signal, finishSignal: hooks.finishSignal ?? null, workers: pool?.size ?? 1 };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -867,7 +874,7 @@ async function searchPhase(prep, run) {
     if (enabled.has('realm')) {
       // of each realm only the builds the race kept longest: a build it dropped early can look good by luck
       const held = [];
-      for (const a of arms) held.push({ a, realm: space.realmOf(a.cand), n: (await run.heldSet(a, S1))?.n ?? 0 });
+      for (const a of arms) held.push({ a, realm: space.realmOf(a.cand), n: run.askedN(a, S1) });
       const most = (realm) => Math.max(...held.filter((h) => h.realm === realm).map((h) => h.n));
       realmPool.push(arms[r.winner], ...held.filter((h) => h.realm !== space.realmOf(arms[r.winner].cand) && h.n === most(h.realm)).map((h) => h.a));
     }
@@ -950,6 +957,21 @@ async function searchPhase(prep, run) {
 
   const twoPointArms = (x) => twoPointMoves(space, x.cand).map(armOf);
 
+  /** A race's open arms as `search.unresolved` pairs: each from the incumbent, which when open itself is paired with the leader. */
+  const openPairs = (arms, r, open) => open.map((u) => {
+    const to = arms[u.i === 0 ? r.leader : u.i];
+    const c = contrastOut(u.contrast);
+    return { fromKey: arms[0].key, toKey: to.key, change: labelOf(arms[0], to), contrast: u.i === 0 ? flipContrast(c) : c };
+  });
+  /**
+   * The arms of a race that accepted nothing which go on as contenders: its ties, its open arms and, unless the
+   * incumbent ties the leader, the leader and the winner. race() lists neither: the incumbent is then still open
+   * against the leader, or left the race behind it while the accept compare did not agree. At most two more per race.
+   */
+  const contendersOf = (arms, r, open, W) => [
+    ...(!W && !r.cut && r.winner !== 0 && !r.ties.includes(0) ? [r.winner, r.leader] : []), ...r.ties, ...open.map((u) => u.i),
+  ].map((i) => arms[i]);
+
   /** The arm to accept from a race, if one is significantly better than the incumbent (arms[0]). */
   async function acceptable(arms, r, visited) {
     const picks = [r.winner, r.leader].filter((v, i, a) => a.indexOf(v) === i && v !== 0);
@@ -1001,11 +1023,11 @@ async function searchPhase(prep, run) {
             st.eliminated += r.eliminated;
             const open = r.cut ? [] : r.unresolved; // a cut race's open arms are unexplored (see exhaustive)
             racedHere.push({ id, unresolved: open.length > 0 });
+            unresolved.push(...openPairs(arms, r, open));
+            const W = await acceptable(arms, r, visited);
             // boards that tie the leader are near-copies of it (one or two nodes apart), not other ideas: they
             // would only fill the result, so the board step keeps its tiers instead (below)
-            if (id !== 'boardAllocation' && id !== 'boardGlyphs') contenders.push(...r.ties.map((i) => arms[i]), ...open.map((u) => arms[u.i]));
-            for (const u of open) unresolved.push({ fromKey: arms[0].key, toKey: arms[u.i].key, change: labelOf(arms[0], arms[u.i]), contrast: contrastOut(u.contrast) });
-            const W = await acceptable(arms, r, visited);
+            if (id !== 'boardAllocation' && id !== 'boardGlyphs') contenders.push(...contendersOf(arms, r, open, W));
             // the smaller board changes stay candidates for rows of their own, next to the full one: per tier the
             // board that scored best on the fights the race already drew
             if (id === 'boardAllocation') {
@@ -1042,10 +1064,10 @@ async function searchPhase(prep, run) {
             if (r.cut) timedOut = true;
             st.eliminated += r.eliminated;
             const open = r.cut ? [] : r.unresolved;
-            for (const u of open) unresolved.push({ fromKey: arms[0].key, toKey: arms[u.i].key, change: labelOf(arms[0], arms[u.i]), contrast: contrastOut(u.contrast) });
+            unresolved.push(...openPairs(arms, r, open));
             if (open.length) racedHere.push({ id: 'talents', unresolved: true });
-            contenders.push(...r.ties.map((i) => arms[i]), ...open.map((u) => arms[u.i]));
             const W = await acceptable(arms, r, visited);
+            contenders.push(...contendersOf(arms, r, open, W));
             if (W) {
               x = W;
               visited.add(x.key);
@@ -1144,27 +1166,52 @@ async function searchPhase(prep, run) {
     return c;
   }
 
+  /**
+   * Of starts a cut left waiting, the best of each realm and talent set that scores above the current build, all on
+   * search fights already asked for: no new fight, and at most one Minimise per realm and talent set pair.
+   */
+  async function improvedStarts(list) {
+    const scoreOf = async (a) => {
+      const n = run.askedN(a, S1);
+      return n > 0 ? objective.score(await run.getSet(a, S1, n)) : -Infinity;
+    };
+    const floor = await scoreOf(B);
+    const best = new Map();
+    for (const a of list) {
+      const s = await scoreOf(a);
+      const k = `${space.realmOf(a.cand)}|${a.cand.talentSet}`;
+      if (s > floor && !(best.get(k)?.s >= s)) best.set(k, { a, s });
+    }
+    return [...best.values()].map((b) => b.a);
+  }
+
   async function local() {
     st.block = null;
     const starts = [B];
     if (enabled.has('spec')) for (const v of blockById.get('spec').domain(B.cand)) starts.push(await innerBest(v, SPEC_INNER));
     if (enabled.has('realm')) starts.push(...await realmArms(B.cand));
+    const innerEnd = starts.length; // the starts so far, past the current build, come from an inner ascent
     if (enabled.has('equipmentSet')) for (const v of blockById.get('equipmentSet').domain(B.cand)) starts.push(armOf(v));
     if (talentsLocal || forgeLocal) starts.push(armOf(greedyStart()));
     for (const c of prep.warmStarts ?? []) starts.push(armOf(c));
     for (let k = 0; k < effort.randomStarts - (prep.warmStarts?.length ?? 0); k++) starts.push(armOf(randomStart(k)));
     const distinct = [];
-    for (const s of starts) {
+    const improved = new Set();
+    starts.forEach((s, i) => {
       const a = simulable(s) ? canonArm(s) : null;
-      if (a && simulable(a) && !distinct.some((d) => d.key === a.key)) distinct.push(a);
-    }
+      if (!a || !simulable(a)) return;
+      if (i > 0 && i < innerEnd) improved.add(a.key);
+      if (!distinct.some((d) => d.key === a.key)) distinct.push(a);
+    });
     const optima = [];
     const contenders = [];
     // the smaller board changes become rows only around the start that ended best on the search fights:
     // kept for every start they would fill the result with near-copies of one idea
     let top = null;
+    const waiting = new Set(distinct);
     for (const s of distinct) {
       if (optima.length && over()) break;
+      waiting.delete(s);
       const r = await ascent(s, BLOCKS);
       optima.push(r.x);
       realmPool.push(r.x);
@@ -1181,6 +1228,13 @@ async function searchPhase(prep, run) {
     if (capped && !optima.some((a) => a.key === capped.key)) {
       optima.push(capped);
       await run.noteBest(capped);
+    }
+    // a cut before a start's own ascent must not lose what its inner ascent found (simulation.md §Time budget)
+    if (timedOut && !capped) {
+      for (const a of await improvedStarts([...waiting].filter((s) => improved.has(s.key)))) {
+        optima.push(a);
+        await run.noteBest(a);
+      }
     }
     return { strategy: 'local', starts: distinct.length, optima, contenders };
   }
@@ -1431,7 +1485,8 @@ export async function optimize(request, hooks = {}) {
       if (!a || a.key === B.key) continue;
       const F = searchOut.canonArm(a);
       if (F.key === B.key || fmap.has(F.key) || close.has(F.key)) continue;
-      const set = await run.heldSet(a, S1);
+      const n = run.askedN(a, S1);
+      const set = n > 0 ? await run.getSet(a, S1, n) : null;
       const est = set ? objective.estimate(set, { alpha: ALPHA }).value.est : null;
       close.set(F.key, { a, score: !Number.isFinite(est) ? -Infinity : objective.higherIsBetter === false ? -est : est });
     }
@@ -1601,16 +1656,16 @@ const ciText = (e) => (e.lo == null || e.hi == null ? '' : ` (likely ${pctText(e
 
 /**
  * The win-rate verdict (simulation.md §Win rate): 'already' (the baseline meets the target), 'reached'
- * (a row meets it; the first such row has the fewest changes) or 'not-reached' (the best row, or the
+ * (a row meets it; result.js fewestReaching names the one with the fewest changes) or 'not-reached' (the best row, or the
  * baseline, and how close it comes).
  */
-function goalOf(objective, baseline, rows, check) {
+export function goalOf(objective, baseline, rows, check) {
   if (objective.goal === 'max') return chanceGoalOf(baseline, rows, check);
   const target = objective.target;
   const base = { winRate: baseline.aux.winRate, meetsTarget: baseline.aux.meetsTarget, check: { meets: check.meets, n: check.n, value: estimateOut(check.value) } };
   const reaching = rows.filter((r) => r.aux.meetsTarget === true);
   if (reaching.length) {
-    const r = reaching[0];
+    const r = fewestReaching(reaching);
     const k = paidChanges(r).length;
     return {
       target, status: 'reached', baseline: base, bestKey: r.key,
@@ -1789,29 +1844,25 @@ export async function optimizeMore(request, hooks = {}) {
       });
     }
     const baseEst = objective.estimate(baseSet, { alpha: ALPHA });
-    // Re-rank on each row's latest data: a re-measured row on S4 at targetN, the others on S3 at their
-    // confirm n (the same fights the run reported). Adjacent rows are resolved apart on S4 when both were
-    // re-measured, else on S3 at the smaller of their confirm n.
-    const confirmN = new Map(result.rows.map((x) => [x.key, x.vsBaseline.n]));
-    const merged = result.rows.map((x) => (updated.has(x.key) ? { ...x, ...updated.get(x.key) } : x));
+    // Re-rank on each row's latest data, the fights its shown value comes from: the seed is in the value, n in the
+    // contrast. Adjacent rows are resolved apart on the stage they share, else on S3 at the smaller of their
+    // confirm n, which a re-measured row keeps as `confirmN`.
+    const confirmNOf = (x) => x.confirmN ?? x.vsBaseline.n;
+    const stageOf = (x) => [S3, S4].find((s) => s.seed === x.value.seed) ?? { id: `more@${x.value.seed}`, seed: x.value.seed };
+    const merged = result.rows.map((x) => (updated.has(x.key) ? { ...x, ...updated.get(x.key), confirmN: confirmNOf(x) } : x));
     const shown = merged.filter((x) => x.vsBaseline.verdict !== 'worse');
     const warnings = [...(result.warnings ?? [])];
     const kept = withholdViolations(space, B, shown, { strict, warnings, decided: () => null });
     const scores = new Map();
-    for (const x of kept) {
-      const set = updated.has(x.key) ? await run.getSet(armOf(x.candidate), S4, targetN) : await run.getSet(armOf(x.candidate), S3, confirmN.get(x.key));
-      scores.set(x.key, objective.score(set));
-    }
-    const pick = (a, b) => (updated.has(a.key) && updated.has(b.key)
-      ? { stage: S4, n: targetN }
-      : { stage: S3, n: Math.min(confirmN.get(a.key), confirmN.get(b.key)) });
     const primary = new Map();
-    if (objective.primary) {
-      for (const x of kept) {
-        const set = updated.has(x.key) ? await run.getSet(armOf(x.candidate), S4, targetN) : await run.getSet(armOf(x.candidate), S3, confirmN.get(x.key));
-        primary.set(x.key, objective.primary(set));
-      }
+    for (const x of kept) {
+      const set = await run.getSet(armOf(x.candidate), stageOf(x), x.vsBaseline.n);
+      scores.set(x.key, objective.score(set));
+      if (objective.primary) primary.set(x.key, objective.primary(set));
     }
+    const pick = (a, b) => (a.value.seed === b.value.seed
+      ? { stage: stageOf(a), n: Math.min(a.vsBaseline.n, b.vsBaseline.n) }
+      : { stage: S3, n: Math.min(confirmNOf(a), confirmNOf(b)) });
     const rows = await groupTies(rankRows(kept, (x) => scores.get(x.key), { primaryOf: objective.primary ? (x) => primary.get(x.key) : null }), apartOn(prep, run, pick));
     const baseline = { ...result.baseline, value: estimateOut({ ...baseEst.value, seed: S4.seed }), aux: auxOf(prep, baseEst, null, null) };
     const headline = headlineOf(rows, result.headline.worseHidden + merged.length - shown.length);

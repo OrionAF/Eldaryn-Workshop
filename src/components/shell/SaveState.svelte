@@ -23,8 +23,8 @@
 </span>
 
 <style>
-  .save { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-soft); white-space: nowrap; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--verdict-up); }
+  .save { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-muted); white-space: nowrap; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--verdict-up); }
   .bad { color: var(--verdict-down); font-weight: var(--fw-bold); }
   .bad .dot { background: var(--verdict-down); }
   @media (max-width: 1100px) {

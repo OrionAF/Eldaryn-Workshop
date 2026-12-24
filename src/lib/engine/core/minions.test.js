@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   createMinion, minionPenetration, minionSwing, minionAttackSpeed, minionSwingIntervalMs, minionCurrentAttack,
-  advanceMinionRespawn, elapseMinionRespawn, resummonIfDead, damageMinion, killMinion, summonMinion,
+  minionHpPercent, advanceMinionRespawn, elapseMinionRespawn, resummonIfDead, damageMinion, killMinion, summonMinion,
   soulLinkHeal, healMinionLifesteal, endMinionEmpower, carryMinionIntoNewFight, minionMsUntilSwing,
   mitigateMinionHit, openingSummonWindowMs, openingSwingTimerStart, minionCurrentLifesteal, currentSoulLink,
   minionDeathMeta, minionDeathWardLeft, expireMinionDeathWard, rollMinionReap, endMinionBastion, summonDominionTier, minionTieBreakHp, minionBaseMaxHp,
@@ -113,6 +113,24 @@ describe('respawn', () => {
     expect(advanceMinionRespawn(m, 6000)).toBe(true);
     expect(m).toMatchObject({ alive: true, hp: 600, respawnMs: 0, timer: 0 });
   });
+  it('Undying Servant: both timers run through a respawn countdown, not through elapse (3.0.9 L1195499-1195560)', () => {
+    const dead = () => Object.assign(mk(), { respawnMs: 10000, mythicUndying: { durationMs: 2500, cooldownMs: 20000, invulnMs: 500, cooldownLeftMs: 17500 } });
+    const m = dead();
+    advanceMinionRespawn(m, 4000);
+    expect(advanceMinionRespawn(m, 6000)).toBe(true);
+    expect(m.mythicUndying).toMatchObject({ invulnMs: 0, cooldownLeftMs: 7500 });
+    const e = dead();
+    elapseMinionRespawn(e, 4000);
+    expect(e.mythicUndying).toMatchObject({ invulnMs: 500, cooldownLeftMs: 17500 });
+  });
+  it('minionHpPercent: a living minion only', () => {
+    const m = mk();
+    expect(minionHpPercent(null)).toBeUndefined();
+    expect(minionHpPercent(m)).toBeUndefined();
+    summonMinion(m);
+    m.hp = m.maxHp / 4;
+    expect(minionHpPercent(m)).toBe(25);
+  });
   it('elapse floors at 0 and does not summon; resummon only when pending', () => {
     const m = mk(); summonMinion(m); damageMinion(m, 9999);
     elapseMinionRespawn(m, 99999);
@@ -208,7 +226,7 @@ describe('Dominion tiers, Reap and Infernal Bastion (2.8.2 L1105444-1106900, L11
     expect(createMinion(ol, owner, { totalDominion: 5 }, 'PVE').dominion).toEqual({ blockChance: 30, damageReduction: 30, thornsPercent: 20 });
     expect(() => createMinion(dg, owner, {}, 'ARENA')).toThrow(/Dominion mode/);
   });
-  it('summonDominionTier clamps the level to 1-5 and is null for a species without a table', () => {
+  it('summonDominionTier clamps the level to 1-6 and is null for a species without a table', () => {
     expect(summonDominionTier('DREADGUARDS_PACT', 99, 'PVE').maxHpPercent).toBe(40);
     expect(summonDominionTier('DREADGUARDS_PACT', 0.5, 'PVE').maxHpPercent).toBe(0);
     expect(summonDominionTier('DREADGUARDS_PACT', Number.NaN, 'PVE').maxHpPercent).toBe(0);

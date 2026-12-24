@@ -89,7 +89,7 @@
 <style>
   .modal {
     padding: 0;
-    border: 1px solid var(--frame-brass);
+    border: 0;
     border-radius: var(--r-3);
     background: var(--surface-2);
     color: var(--text-ink);
@@ -138,22 +138,23 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--sp-3);
-    padding: var(--sp-3) var(--sp-4);
-    background: var(--plate);
-    border-bottom: 2px solid var(--frame-brass);
+    padding: var(--sp-5) var(--sp-5) var(--sp-3);
   }
 
   .modal-head h2 {
     margin: 0;
     flex: 1;
     font-family: var(--font-display);
-    font-size: var(--fs-20);
+    font-size: var(--fs-22);
     line-height: var(--lh-tight);
   }
 
   .modal-close {
+    display: grid;
+    place-items: center;
+    padding: 0;
     background: none;
-    border: 1px solid transparent;
+    border: 0;
     border-radius: var(--r-1);
     color: var(--text-soft);
     font-size: var(--fs-20);
@@ -165,16 +166,16 @@
 
   .modal-close:hover {
     color: var(--text-ink);
-    border-color: var(--line-control);
+    background: var(--surface-4);
   }
 
   .modal-content {
-    padding: var(--sp-4);
+    padding: var(--sp-2) var(--sp-5) var(--sp-5);
     overflow: auto;
   }
 
   .modal-foot {
-    padding: var(--sp-3) var(--sp-4);
+    padding: var(--sp-4) var(--sp-5);
     border-top: 1px solid var(--line-hairline);
     display: flex;
     justify-content: flex-end;

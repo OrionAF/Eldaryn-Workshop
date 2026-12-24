@@ -55,7 +55,7 @@ const changeText = (c) => (c.from != null && c.to != null && c.from !== '' ? `${
 /**
  * The result card of a finished (or cancelled) deep check.
  * @returns {{chip: {verdict: string, label: string}, partial: boolean, unworn: boolean, drop: string, retune: string,
- *   withChanges: string[], withoutChanges: string[], guards: Array<{id: string, label: string, status: string, text: string}>,
+ *   withChanges: Object[], withoutChanges: string[], guards: Array<{id: string, label: string, status: string, text: string}>,
  *   reused: boolean, notes: string[]}}
  */
 export function deepCard(result) {
@@ -68,7 +68,7 @@ export function deepCard(result) {
     unworn: result?.reason === 'unworn',
     drop: figureText(dropFig, result?.drop?.unit),
     retune: figureText(retuneFig, result?.retune?.unit),
-    withChanges: (result?.with?.changes ?? []).map(changeText),
+    withChanges: result?.with?.changes ?? [],
     withoutChanges: (result?.without?.changes ?? []).map(changeText),
     guards: (result?.guards ?? []).filter((g) => g?.guard).map((g) => ({ id: g.goalId, label: g.label, status: g.guard.status, text: guardText(g) })),
     reused: !!result?.without?.run?.reused,

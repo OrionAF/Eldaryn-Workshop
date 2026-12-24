@@ -10,8 +10,9 @@
   import Button from '../ui/Button.svelte';
   import Checkbox from '../ui/Checkbox.svelte';
   import ScopeChip from '../ui/ScopeChip.svelte';
+  import FromTo from '../ui/FromTo.svelte';
   import Banner from '../ui/Banner.svelte';
-  import { applyPlan, changesOfGroup, sideEffectsOf } from '../../lib/ui/optimiserView.js';
+  import { applyPlan, changesOfGroup, freesNodesText, sideEffectsOf } from '../../lib/ui/optimiserView.js';
   import { medalCostText } from '../../lib/search/relicProgression.js';
 
   let { open = $bindable(false), row = null, presetName = '', error = '', onconfirm = () => {} } = $props();
@@ -41,11 +42,12 @@
             <ScopeChip scope={g.scope} target={g.title} sideEffects={g.sideEffects.map((s) => s.name)} />
             <ul class="changes">
               {#each changesOfGroup(row, g) as c (c.id)}
-                <li>{#if c.toStones}{c.label}:{#each c.toStones as s, si (si)}<span class="stone-line"><b>{s.slot}</b>: {s.head}</span>{#each s.lines as line, li (li)}<span class="stone-line">{line}</span>{/each}{/each}{:else if c.toLines}{c.label}:{#each c.toLines as line, li (li)}<span class="stone-line">{line}</span>{/each}{:else if c.moved}{c.label}: {c.moved}{:else}{c.label}: {c.from} <span class="to-line"><span class="arrow">→</span> <b>{c.to}</b></span>{/if}
+                <li>{#if c.toStones}{c.label}:{#each c.toStones as s, si (si)}<span class="stone-line"><b>{s.slot}</b>: {s.head}</span>{#each s.lines as line, li (li)}<span class="stone-line">{line}</span>{/each}{/each}{:else if c.toLines}{c.label}:{#each c.toLines as line, li (li)}<span class="stone-line">{line}</span>{/each}{:else if c.moved}{c.label}: {c.moved}{:else}<FromTo {c} />{/if}
                   {#if c.medalCost}<p class="note num">{medalCostText(c.medalCost)}</p>{/if}
                   {#if c.costNote}<p class="note num">{c.costNote}</p>{/if}
                 </li>
               {/each}
+              {#if freesNodesText(g)}<li data-testid="frees-nodes">{freesNodesText(g)}</li>{/if}
             </ul>
             {#each g.sideEffects as s (s.presetId + s.reason)}
               <p class="side" data-testid="side-effect">Also changes <b>{s.name}</b>: {s.reason}</p>
@@ -80,15 +82,13 @@
 <style>
   /* a stone change lists its stones one per line, with no "from" */
   .stone-line { display: block; }
-  /* the suggested replacement starts its own line, under what it replaces */
-  .to-line { display: block; }
+  .review, .group { grid-template-columns: minmax(0, 1fr); } /* a long scope chip shortens instead of widening the dialog */
   .review { display: grid; gap: var(--sp-3); }
   .lead, .note { margin: 0; color: var(--text-soft); font-size: var(--fs-13); }
-  .note { color: var(--text-muted); font-size: var(--fs-12); }
-  .group { display: grid; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--line-rule); border-radius: var(--r-1); background: var(--surface-1); }
+  .note { color: var(--text-muted); font-size: var(--fs-13); }
+  .group { display: grid; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-2); background: var(--surface-3); }
   .group.off { opacity: 0.6; }
-  .changes { margin: 0; padding-left: var(--sp-5); font-size: var(--fs-13); color: var(--text-soft); }
-  .changes b { color: var(--text-ink); }
-  .arrow { color: var(--text-muted); }
-  .side { margin: 0; font-size: var(--fs-12); color: var(--status-warn); }
+  .changes { margin: 0; padding-left: var(--sp-5); font-size: var(--fs-14); color: var(--text-soft); }
+  .changes b { color: var(--text-ink); font-weight: var(--fw-medium); }
+  .side { margin: 0; font-size: var(--fs-13); color: var(--status-warn); }
 </style>

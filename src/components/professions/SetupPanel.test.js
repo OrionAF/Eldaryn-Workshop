@@ -17,12 +17,14 @@ it('shows the record and passes on every change', () => {
   choose('Highest chapter', 'A');
   choose('Raid you farm', '');
   choose('Bellows', '3');
-  expect(s.edit.mock.calls).toEqual([[{ band: 'A' }], [{ raid: null }], [{ forge: { bellows: 3 } }]]);
+  click(view.qa('label').find((l) => l.textContent.includes('Camped at a village')).querySelector('input'));
+  expect(s.edit.mock.calls).toEqual([[{ band: 'A' }], [{ raid: null }], [{ forge: { bellows: 3 } }], [{ villageCamp: true }]]);
 });
 
 it('asks for raid steps only with a raid, and for no XP at the cap', () => {
   view = setup(SetupPanel, { s: fakeState({ me: { skill: 200, raid: null } }) });
   expect(field(view, 'Raid steps a day')).toBeUndefined();
+  expect(view.qa('label').some((l) => l.textContent.includes('Camped at a village'))).toBe(false);
   expect(field(view, 'XP into it')).toBeUndefined();
 });
 

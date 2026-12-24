@@ -47,18 +47,15 @@
 </table>
 
 <style>
-  .stat-table { width: 100%; border-collapse: collapse; font-size: var(--fs-13); }
+  .stat-table { width: 100%; border-collapse: collapse; font-size: var(--fs-14); }
   thead th {
     text-align: left;
     padding: 0 var(--sp-3);
-    height: 30px;
-    background: var(--surface-3);
+    height: 32px;
     border-bottom: 1px solid var(--line-rule);
-    font-size: var(--fs-11);
-    font-weight: var(--fw-heavy);
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
-    color: var(--text-soft);
+    font-size: var(--fs-12);
+    font-weight: var(--fw-medium);
+    color: var(--text-muted);
   }
   .r { text-align: right; }
   td, tbody th {
@@ -70,9 +67,9 @@
   }
   td:not(.src) { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
   tbody th.lbl { text-align: left; font-family: var(--font-ui); font-size: var(--fs-14); color: var(--text-soft); }
-  tbody tr:hover :is(td, th) { background: var(--surface-4); }
+  tbody tr:hover :is(td, th) { background: var(--surface-3); }
   tbody tr:last-child :is(td, th) { border-bottom: 0; }
   .dim { color: var(--text-muted); }
   .up { color: var(--verdict-up); }
-  tfoot td { height: 32px; background: var(--surface-2); color: var(--text-soft); font-family: var(--font-ui); border-top: 1px solid var(--line-rule); }
+  tfoot td { height: 36px; color: var(--text-soft); font-family: var(--font-ui); border-top: 1px solid var(--line-rule); }
 </style>

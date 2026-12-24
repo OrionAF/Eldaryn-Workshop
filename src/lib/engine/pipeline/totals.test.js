@@ -113,14 +113,15 @@ describe('calculateTotalStats (L1215735-1217872)', () => {
     expect(out.totalPvpAttack).toBe(10);
   });
 
-  it('gear: PVP secondaries have no switch case; conduits and Oblivion Power sum and round (L1215856-1216210)', () => {
+  it('gear: PVP secondaries count (3.0.9 L1369067); conduits and Oblivion Power sum and round (L1215856-1216210)', () => {
     const out = calc({
-      WEAPON: { ...item(0, 0, sec('PVP_ATTACK', 50), sec('OBLIVION_POWER', 5.4)), conduit: { type: 'FLAME', value: 10.4 } },
+      WEAPON: { ...item(0, 0, sec('PVP_ATTACK', 50), sec('PVP_DEFENSE', 30), sec('OBLIVION_POWER', 5.4)), conduit: { type: 'FLAME', value: 10.4 } },
       OFFHAND: { ...item(0, 0), conduit: { type: 'FLAME', value: 5.3 } },
       HEAD: { ...item(0, 0), conduit: { type: 'EARTHEN', value: 3.2 } },
       BELT: { ...item(0, 0), conduit: { type: 'DARK', value: 1.5 } },
     });
-    expect(out.totalPvpAttack).toBe(0);
+    expect(out.totalPvpAttack).toBe(50);
+    expect(out.totalPvpDefense).toBe(30);
     expect(out.totalOblivionPower).toBe(5);
     expect(out.totalFlameConduit).toBe(16);
     expect(out.totalEarthenConduit).toBe(3);

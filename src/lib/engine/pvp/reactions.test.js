@@ -269,10 +269,10 @@ describe('tagShieldSnapshots / tagMinionSnapshots (L1455280-1455346)', () => {
 describe('finishMinionTick / killMinionsOfDead (L1455347-1455562)', () => {
   it('event sets partition the damage events', () => {
     for (const t of ATTACKER_DAMAGE_EVENTS) expect(DEFENDER_DAMAGE_EVENTS.has(t)).toBe(false);
-    expect(ATTACKER_DAMAGE_EVENTS.size).toBe(10);
-    expect(DEFENDER_DAMAGE_EVENTS.size).toBe(10);
-    expect(ATTACKER_DAMAGE_EVENTS.has('attacker_minion_thorns')).toBe(true);
-    expect(DEFENDER_DAMAGE_EVENTS.has('defender_minion_thorns')).toBe(true);
+    expect(ATTACKER_DAMAGE_EVENTS.size).toBe(9); // 3.0.9 L1790003, L1790011: minion thorns are in neither
+    expect(DEFENDER_DAMAGE_EVENTS.size).toBe(9);
+    expect(ATTACKER_DAMAGE_EVENTS.has('attacker_minion_thorns')).toBe(false);
+    expect(DEFENDER_DAMAGE_EVENTS.has('defender_minion_thorns')).toBe(false);
   });
 
   it('soul-link heals each minion from its own side\'s damage, logging the HP gained', () => {
@@ -469,6 +469,21 @@ describe('minionStrike (L1455564-1455680)', () => {
       ['attacker_minion_hit', 0, true], ['defender_minion_damaged', 30, true], ['defender_minion_dead', 0, undefined],
     ]);
     expect(s.events[2]).toMatchObject({ minionDeathWard: 100, minionRespawnMs: 5000 });
+  });
+
+  it('a swing the foe minion blocks leaks the striking minion\'s Penetration (3.0.9 L1789159-1789178)', () => {
+    const strike = (penetration) => {
+      const s = setup({ defenderSummon: summon });
+      summonMinion(s.defenderMinion);
+      s.defenderMinion.hp = 1000;
+      s.defenderMinion.dominion = { blockChance: 50, damageReduction: 0, thornsPercent: 0 };
+      s.attackerMinion.penetration = penetration;
+      s.rng = () => 0;
+      createReactions(s, deps()).minionStrike(s.attackerMinion, 'attacker', s.defender, s.defender, s.defenderStack, s.attackerStack, s.defenderMinion);
+      return s.events.find((e) => e.type === 'defender_minion_damaged');
+    };
+    expect(strike(30)).toMatchObject({ damage: 15, minionBlocked: true }); // round(50 * 30%)
+    expect(strike(undefined)).toMatchObject({ damage: 0, minionBlocked: true });
   });
 
   it('soul link ignores minion-vs-minion rows', () => {

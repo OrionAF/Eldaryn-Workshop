@@ -247,7 +247,7 @@ export function prepareBatch(character, entries, { sets = 'all', goals = [], goa
 export function entryResults(offsets, rows, i, results) {
   return rows[i].map((_, k) => {
     const r = results?.[offsets[i] + k];
-    return r?.goals?.length || r?.noGoals ? r : null;
+    return !r?.unfinished && (r?.goals?.length || r?.noGoals) ? r : null;
   });
 }
 
@@ -272,7 +272,8 @@ function scoreOf(row, res) {
  * set, so every preset wearing that set is judged together (aggregateVerdict, as the single view does):
  * an item that helps one preset and hurts another on the same set is `mixed` (#97). Sets rank
  * upgrade, upgrade with a caveat, mixed, inconclusive, sidegrade, downgrade; ties go to the larger mean change. Rows without
- * a finished simulation are judged on the closed form (`basis: 'closed'`, an estimate).
+ * a finished simulation are judged on the closed form (`basis: 'closed'`, an estimate), and so is the whole
+ * item when any of them lacks one.
  *
  * @param {Array<object>} rows  the item's prepareSwap rows
  * @param {Array<object|null>} results  per row, its runSwapMetrics result or null
@@ -282,10 +283,12 @@ function scoreOf(row, res) {
  *   `row` is the set's row with the largest change (what the list shows); `score` the set's mean change in percent
  */
 export function judgeEntry(rows, results = []) {
+  // a cancelled run can finish one set and not the other: such a drop is not judged by either
+  const complete = rows.every((_, k) => results[k] && !results[k].unfinished);
   const bySet = new Map();
   rows.forEach((row, k) => {
     if (!bySet.has(row.setKey)) bySet.set(row.setKey, []);
-    const res = results[k] ?? null;
+    const res = complete ? results[k] : null;
     bySet.get(row.setKey).push({ row, res, v: verdictFor(row, res), score: scoreOf(row, res) });
   });
   const sets = [...bySet.entries()].map(([setKey, everyone]) => {

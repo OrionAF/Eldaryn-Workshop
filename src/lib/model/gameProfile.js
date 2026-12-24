@@ -49,11 +49,13 @@ export function isGameProfile(json) {
   return isObj(p) && CLASSES.includes(String(p.class).toUpperCase()) && typeof p.level === 'number' && isObj(json.equipment);
 }
 
-/** `name`, or `name (imported)` when a character of that name exists (case-insensitive). */
+/** `name`, or `name (imported)`, `name (imported 2)`... until no character has it (case-insensitive). */
 export function importedCharacterName(name, existingNames = []) {
   const base = str(name)?.trim() || 'Imported character';
   const taken = new Set(existingNames.map((n) => String(n).trim().toLowerCase()));
-  return taken.has(base.toLowerCase()) ? `${base}${IMPORT_SUFFIX}` : base;
+  let out = base;
+  for (let n = 1; taken.has(out.toLowerCase()); n += 1) out = `${base}${n === 1 ? IMPORT_SUFFIX : ` (imported ${n})`}`;
+  return out;
 }
 
 // --- equipment and stones ---
@@ -104,6 +106,9 @@ function mapEquip(items, sockets, slots, blocks) {
   for (const slot of slots) out.enchantSlots[slot] = str(sockets?.[slot]);
   out.godstones = mapGodstones(items, blocks);
   out.forge = mapSlotForge(out.items, blocks);
+  // riftSocketOf 3.0.9 L990271: open only when the flag is exactly true
+  const rift = blocks?.RIFT_CORE?.riftSocket;
+  if (rift?.open === true) out.riftSocket = { stone: str(rift.stone) };
   return out;
 }
 
@@ -482,6 +487,7 @@ export function gameProfileToCharacter(profile, { now = new Date().toISOString()
 
   return {
     name: str(player.name)?.trim() || 'Imported character',
+    ...(str(player.name)?.trim() ? { importedName: str(player.name).trim() } : {}),
     class: String(player.class).toUpperCase(),
     level: player.level,
     equipment: {

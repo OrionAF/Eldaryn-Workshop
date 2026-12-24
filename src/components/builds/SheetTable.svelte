@@ -55,8 +55,11 @@
       return;
     }
     invalid[key] = false;
-    onChange(key, v);
-    drafts[key] = statNumber(key, v);
+    // Leaving a field as it was is no edit: a write would round the stored number to what is shown, and hand
+    // the shared Oblivion sheet to the active preset.
+    const typed = values[key] === undefined || t !== statNumber(key, values[key]);
+    if (typed) onChange(key, v);
+    drafts[key] = statNumber(key, typed ? v : values[key]);
   }
 
   const onKey = (e) => {
@@ -251,34 +254,35 @@
   .head { display: flex; justify-content: flex-end; align-items: center; gap: var(--sp-4); flex-wrap: wrap; padding: 0 var(--sp-1) var(--sp-2); }
   .head .summary { margin-right: auto; }
   .note.empty { margin-left: var(--sp-3); }
-  .summary { font-size: var(--fs-13); color: var(--verdict-down); }
+  .summary { font-size: var(--fs-14); font-weight: var(--fw-medium); color: var(--status-warn); }
   .summary.all-good { color: var(--verdict-up); }
   .summary.progress { color: var(--text-soft); }
   .scroll { overflow-x: auto; max-width: 100%; }
-  /* sized to its columns, not stretched across the screen, so App and In-game sit side by side */
-  table.sheet { width: auto; border-collapse: collapse; font-size: var(--fs-13); }
-  table.sheet.full { min-width: 760px; }
+  /* With the app's numbers the table takes the panel's width, the slack going to the stat names; without
+     them (an opponent) it is only as wide as its columns. */
+  table.sheet { width: auto; border-collapse: collapse; font-size: var(--fs-14); }
+  table.sheet.full { width: 100%; min-width: 760px; }
+  .full thead th:first-child { width: 24%; }
   thead th {
     text-align: left;
     padding: 0 var(--sp-3);
     height: 30px;
     background: var(--surface-3);
     border-bottom: 1px solid var(--line-rule);
-    font-size: var(--fs-11);
-    font-weight: var(--fw-heavy);
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
-    color: var(--text-soft);
+    font-size: var(--fs-12);
+    font-weight: var(--fw-medium);
+    color: var(--text-muted);
   }
   .r { text-align: right; }
   /* every cell centred on the input's line, so labels, numbers and boxes in a row share one baseline */
   td, tbody th { padding: var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--line-hairline); font-weight: inherit; vertical-align: middle; }
-  tbody th.lbl { text-align: left; color: var(--text-soft); font-family: var(--font-ui); font-size: var(--fs-14); font-weight: var(--fw-regular); letter-spacing: normal; text-transform: none; white-space: nowrap; }
+  tbody th.lbl { text-align: left; color: var(--text-soft); font-family: var(--font-ui); font-size: var(--fs-14); font-weight: var(--fw-regular); white-space: nowrap; }
   .src-row > td { vertical-align: top; }
   .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
   .dim { color: var(--text-muted); }
   .warn { color: var(--status-warn); }
-  tr.off { background: var(--verdict-down-tint); }
+  /* a warning, not an alarm: the row is tinted lightly and the status says by how much */
+  tr.off { background: color-mix(in srgb, var(--status-warn) 8%, transparent); }
   .expand { display: inline-flex; gap: var(--sp-1); align-items: center; background: none; border: 0; padding: 0; cursor: pointer; color: inherit; font: inherit; }
   .input-wrap { position: relative; display: inline-flex; align-items: center; gap: 3px; }
   .echo {
@@ -343,11 +347,9 @@
     tr[data-key] > td::before {
       content: attr(data-label);
       display: block;
-      font-size: var(--fs-11);
-      font-weight: var(--fw-heavy);
-      letter-spacing: var(--track-label);
-      text-transform: uppercase;
-      color: var(--text-soft);
+      font-size: var(--fs-12);
+      font-weight: var(--fw-medium);
+      color: var(--text-muted);
     }
     tr[data-key] > td.raw:not(:has(input)) { display: none; }
     .input-wrap { display: flex; }

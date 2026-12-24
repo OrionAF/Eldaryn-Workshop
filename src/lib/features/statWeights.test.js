@@ -4,6 +4,7 @@ import {
   stoneScore, scaleOf, DEFAULT_GOAL,
 } from './statWeights.js';
 import { fixtureCharacter } from '../build/fixtures.js';
+import { cloneAsOpponent } from './duel.js';
 import { capConfig, applySoftCap } from '../engine/core/caps.js';
 
 const stats = (o = {}) => ({
@@ -57,6 +58,19 @@ describe('statWeightsRequest', () => {
     expect(atk[0].fighter.stats.totalAttack).toBeGreaterThan(r.base.stats.totalAttack);
     const other = statWeightsRequest(c, c.presets[0].id, { precision: 'quick', goal: { target: { kind: 'worldBoss' }, objective: { kind: 'dps' } } });
     expect(statWeightsInputs(other)).not.toBe(statWeightsInputs(r));
+  });
+
+  it('a Celestial partner saved as an opponent is an input: retyping its sheet changes the fingerprint', () => {
+    const me = fixtureCharacter('WARRIOR');
+    const ally = { ...cloneAsOpponent(me, me.presets[0].id, 'WARRIOR_TANK', 'Ally'), id: 'opp-ally' };
+    const goal = { target: { kind: 'celestial', difficulty: 'HARD', partner: { source: 'opponent', opponentId: ally.id }, tank: 'auto', starter: 'me' }, objective: { kind: 'win-chance' } };
+    const inputs = (o) => {
+      const c = { ...me, opponents: [o] };
+      return statWeightsInputs(statWeightsRequest(c, c.presets[0].id, { precision: 'quick', goal }));
+    };
+    const retyped = { ...ally, sheet: { ...ally.sheet, values: { ...ally.sheet.values, totalAttack: ally.sheet.values.totalAttack * 2 } } };
+    expect(inputs(ally)).toBe(inputs(structuredClone(ally)));
+    expect(inputs(retyped)).not.toBe(inputs(ally));
   });
 });
 
@@ -140,5 +154,26 @@ describe('reading a result', () => {
     expect(stoneScore({ ...stone, activated: false }, result)).toBeNull();
     expect(stoneScore({ ...stone, stats: [{ type: 'DOUBLE_HIT', value: 1 }] }, result)).toBeNull();
     expect(stoneScore(stone, null)).toBeNull();
+  });
+});
+
+describe('staleness inputs that come from the character', () => {
+  const sheet = { totalHp: 800, totalAttack: 30, totalAttackSpeed: 1 };
+  const foe = (id, values) => ({ ...cloneAsOpponent(fixtureCharacter('WARRIOR'), 'p1', 'WARRIOR_TANK', id), id, sheet: { values, enteredAt: '2026-01-01T00:00:00.000Z' } });
+  const inputs = (c, target, objective) => statWeightsInputs(statWeightsRequest(c, c.presets[0].id, { precision: 'quick', goal: { target, objective } }));
+
+  it('a PVP goal changes with an added or retyped opponent', () => {
+    const c = fixtureCharacter('WARRIOR');
+    const of = (opponents) => inputs({ ...c, opponents }, { kind: 'pvp', all: true, seats: 'both' }, { kind: 'pvp-winrate' });
+    const one = of([foe('a', sheet)]);
+    expect(of([foe('a', sheet)])).toBe(one);
+    expect(of([foe('a', sheet), foe('b', sheet)])).not.toBe(one);
+    expect(of([foe('a', { ...sheet, totalAttack: 90 })])).not.toBe(one);
+  });
+
+  it("a Fortress goal changes with the character's server", () => {
+    const c = fixtureCharacter('WARRIOR');
+    const of = (server) => inputs({ ...c, server }, { kind: 'fortressBoss', group: 'CORE' }, { kind: 'dps' });
+    expect(of(1)).not.toBe(of(200));
   });
 });
