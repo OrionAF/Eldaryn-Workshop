@@ -15,6 +15,9 @@
    * and what it is worth on the latest Stat weights result of this session (features/statWeights.js stoneWorth
    * over the job's result; Builds > Stat sheet runs it). Grade and Worth put every stone at the same quality and
    * Amplify level; only "Worth now" reads it as it stands.
+   *
+   * The base realm also has named stone sets (gear/StoneSets.svelte): while one is edited, StoneSetEditor takes the
+   * form's place and the grid fills the set. DefenceReminder shows on both tabs.
    */
   import { untrack } from 'svelte';
   import { rosterStore } from '../../lib/rosterStore.svelte.js';
@@ -35,6 +38,10 @@
   import ItemEditor from '../gear/ItemEditor.svelte';
   import StoneGrid from '../gear/StoneGrid.svelte';
   import StoneForm from '../gear/StoneForm.svelte';
+  import StoneSets from '../gear/StoneSets.svelte';
+  import StoneSetEditor from '../gear/StoneSetEditor.svelte';
+  import DefenceReminder from '../gear/DefenceReminder.svelte';
+  import { STONE_SET_SIZE, usableStones } from '../../lib/model/stoneSets.js';
   import { STONE_COLOR, slotLabel, statLabel, formatStatValue, stoneFullLabel } from '../gear/gearFormat.js';
   import { stoneStatValue } from '../../lib/engine/sources/stones.js';
   import { stoneImage } from '../../lib/assets/stones.js';
@@ -158,6 +165,19 @@
     if (rosterStore.copyEquipmentSet(otherKey, setKey)) notify(`Copied ${from} to ${setMeta.label}.`, { kind: 'success' });
   }
 
+  // ---- stone sets (base realm) ----
+  let editingId = $state(null);
+  const editing = $derived(realm === 'base' ? (character?.stoneSets.sets.find((s) => s.id === editingId) ?? null) : null);
+  function editSet(id) {
+    editingId = id;
+    selectedStoneId = null;
+  }
+  /** Socket a stone set in the app; the game is not touched. */
+  function putSet(set, key = setKey) {
+    const n = rosterStore.wearStoneSet(set.id, key);
+    if (n) notify(`${set.name} is in ${EQUIP_SETS.find((s) => s.key === key).label} in the app: ${n} stone${n === 1 ? '' : 's'} swapped. Socket ${n === 1 ? 'it' : 'them'} in the game too.`, { kind: 'success' });
+  }
+
   const setTabs = $derived([
     { id: 'set1', label: 'Set 1', sub: usersOf('set1').length ? `used by ${usersOf('set1').join(', ')}` : 'unused' },
     { id: 'set2', label: 'Set 2', sub: usersOf('set2').length ? `used by ${usersOf('set2').join(', ')}` : 'unused' },
@@ -231,6 +251,12 @@
       </div>
     {/if}
   </div>
+
+  {#if realm === 'base'}
+    <DefenceReminder {character}>
+      {#snippet action(gap)}<Button size="small" onclick={() => putSet(gap.set, gap.setKey)}>Put them back in</Button>{/snippet}
+    </DefenceReminder>
+  {/if}
 
   {#if view === 'equipment'}
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_interactive_supports_focus -->
@@ -327,11 +353,16 @@
       </Panel>
     </div>
   {:else}
-    <div role="tabpanel" id="gear-view-panel-stones">
+    <div class="stones-panel" role="tabpanel" id="gear-view-panel-stones">
+      {#if realm === 'base'}
+        <StoneSets {character} {setKey} setLabel={setMeta.label} editingId={editing?.id ?? null} onedit={editSet} onput={(set) => putSet(set)} />
+      {/if}
       <Panel title={realm === 'oblivion' ? 'Oblivion stones' : 'Stones for Set 1 and Set 2'} scope={realm === 'oblivion' ? 'oblivion' : null}>
         <div class="stones-layout">
           <div class="form-col">
-            {#key realm}
+            {#if editing}
+              {#key editing.id}<StoneSetEditor {character} set={editing} onedit={editSet} />{/key}
+            {:else}{#key realm}
               <StoneForm
                 {realm}
                 stones={pool}
@@ -343,7 +374,7 @@
                 {selectedStoneId}
                 onSelect={(id) => (selectedStoneId = id)}
               />
-            {/key}
+            {/key}{/if}
           </div>
           <div class="grid-col">
             <div class="grid-controls">
@@ -416,6 +447,9 @@
               {worthFormat}
               worthTitle={weightsJob ? `This stone's stats, each as a share of a full roll after Amplify, times that stat's worth per roll on ${worthBasis}. ${isRift ? 'Its rarity adds base Attack, base Health and Oblivion Power, measured the same way. ' : ''}At ${FULL} every stone has had all it can get, so all stones compare alike. A stat with no clear effect counts 0.` : ''}
               onSelect={(id) => (selectedStoneId = id)}
+              picked={editing ? new Set(editing.stoneIds) : null}
+              pickFull={!!editing && usableStones(character, editing).length >= STONE_SET_SIZE}
+              onPick={(id) => rosterStore.toggleStoneInSet(editing.id, id)}
             />
           </div>
         </div>
@@ -451,6 +485,7 @@
   .socket-art { width: 24px; height: 24px; object-fit: contain; }
   .stat { color: var(--text-muted); font-size: var(--fs-12); }
   .muted { color: var(--text-muted); font-size: var(--fs-13); }
+  .stones-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gutter); }
   .stones-layout { display: grid; grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr); gap: var(--gutter); align-items: start; margin-top: var(--sp-1); }
   /* the grid of stones is long: the form for the picked one stays beside it */
   .form-col { position: sticky; top: calc(var(--sticky-top) + var(--sp-3)); max-height: calc(100vh - var(--sticky-top) - var(--sp-6)); overflow-y: auto; padding: var(--sp-1); margin: calc(-1 * var(--sp-1)); min-width: 0; }

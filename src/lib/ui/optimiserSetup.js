@@ -212,6 +212,7 @@ function fullSearchCharacter(character) {
   if (c.oblivion?.activeRealm) c.oblivion.activeRealm = 'base';
   // fields newer than those runs: no key of theirs carries them
   delete c.importedName;
+  delete c.stoneSets; // lists of stones to swap in: no fight reads them
   if (c.crafting && !c.crafting.villageCamp) delete c.crafting.villageCamp;
   return c;
 }
