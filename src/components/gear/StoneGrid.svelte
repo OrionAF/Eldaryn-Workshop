@@ -18,6 +18,7 @@
    *                   sortBy 'worth' and 'worthNow'
    *   picked          Set of ids while a stone set is being filled (StoneSetEditor), else null: a click then calls onPick(id),
    *                   and with `pickFull` only stones in the set can be clicked. An inactive stone cannot be added
+   *   marks           Map id -> {mark, label, text, title} (stoneCheckView.js markText): what the stone check says to do
    *   only            Set of ids to show, or null for all; sortBy 'picked' puts the most picked first
    * Every sort puts the highest first and breaks ties in the default order.
    */
@@ -28,7 +29,7 @@
   import { stoneStatValue } from '../../lib/engine/sources/stones.js';
   import { stoneImage } from '../../lib/assets/stones.js';
 
-  let { stones, sets, cls = null, selectedStoneId = null, onSelect, equippedStoneId = null, typeFilter = '', sortBy = 'default', verdicts = new Map(), usage = new Map(), only = null, grades = new Map(), gradeTitle = () => '', worth = new Map(), worthFormat = String, worthTitle = '', picked = null, pickFull = false, onPick = () => {} } = $props();
+  let { stones, sets, cls = null, selectedStoneId = null, onSelect, equippedStoneId = null, typeFilter = '', sortBy = 'default', verdicts = new Map(), usage = new Map(), only = null, grades = new Map(), gradeTitle = () => '', worth = new Map(), worthFormat = String, worthTitle = '', picked = null, pickFull = false, onPick = () => {}, marks = new Map() } = $props();
 
   const typeRank = new Map(STONE_TYPES.map((t, i) => [t.enum, i]));
   const socketedIds = $derived(new Set(sets.flatMap((s) => [...socketedStoneIds(s)])));
@@ -149,6 +150,10 @@
             <span>Worth at {stoneFullLabel(stone.type)}</span> <span class="mono">{worthFormat(w.score)}</span>
             <span class="worth-now">Worth now</span> <span class="mono worth-now">{worthFormat(w.now)}</span>
           </span>
+        {/if}
+        {#if marks.has(stone.id)}
+          {@const m = marks.get(stone.id)}
+          <span class="stone-mark" title={m.title} data-testid="stone-mark"><span class="mark-tag mark-{m.mark}">{m.label}</span> {m.text}</span>
         {/if}
         {#if verdict}
           <span class="stone-verdict" title={verdictTitle(verdict)} data-testid="stone-verdict">
@@ -294,20 +299,26 @@
     color: var(--text-muted);
   }
   .stone-verdict,
+  .stone-mark,
   .stone-usage {
     font-size: var(--fs-12);
     color: var(--text-muted);
   }
-  .stone-verdict {
+  .stone-verdict,
+  .stone-mark {
     padding-top: var(--sp-1);
   }
-  .verdict-tag {
+  .verdict-tag,
+  .mark-tag {
+    --tag: var(--status-warn);
     padding: 0 6px;
     border-radius: var(--r-pill);
-    background: color-mix(in srgb, var(--status-warn) 14%, transparent);
-    color: var(--status-warn);
+    background: color-mix(in srgb, var(--tag) 14%, transparent);
+    color: var(--tag);
     font-weight: var(--fw-medium);
   }
+  .mark-keep { --tag: var(--text-soft); }
+  .mark-level { --tag: var(--verdict-up); }
   .stone-usage.never {
     color: var(--status-warn);
   }

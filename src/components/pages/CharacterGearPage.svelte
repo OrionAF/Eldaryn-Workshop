@@ -17,9 +17,11 @@
    * Amplify level; only "Worth now" reads it as it stands.
    *
    * The base realm also has named stone sets (gear/StoneSets.svelte): while one is edited, StoneSetEditor takes the
-   * form's place and the grid fills the set. DefenceReminder shows on both tabs.
+   * form's place and the grid fills the set. DefenceReminder shows on both tabs. Under the sets, the stone check
+   * (gear/StoneCheck.svelte) simulates which stones to keep, level or grind; its latest finished result marks the tiles
+   * and adds the three marks to the Show filter.
    */
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { rosterStore } from '../../lib/rosterStore.svelte.js';
   import { EQUIP_SETS, otherGodstoneEffect } from '../../lib/model/equipment.js';
   import { dropAscension } from '../../lib/model/drop.js';
@@ -39,6 +41,9 @@
   import StoneGrid from '../gear/StoneGrid.svelte';
   import StoneForm from '../gear/StoneForm.svelte';
   import StoneSets from '../gear/StoneSets.svelte';
+  import StoneCheck from '../gear/StoneCheck.svelte';
+  import { markText, MARK_LABEL } from '../gear/stoneCheckView.js';
+  import { stoneMarks } from '../../lib/features/stoneCheck.js';
   import StoneSetEditor from '../gear/StoneSetEditor.svelte';
   import DefenceReminder from '../gear/DefenceReminder.svelte';
   import { STONE_SET_SIZE, usableStones } from '../../lib/model/stoneSets.js';
@@ -123,14 +128,22 @@
   const stoneGrades = $derived(new Map((pool ?? []).map((s) => [s.id, stoneGrade(s, basis?.weights ?? null, character.class)]).filter(([, g]) => g)));
   const stoneGradeTitle = (g) =>
     `How high ${basis?.spec.specName} players rank the stats this stone drew, against the best it could have drawn. ${NOT_GRADED}: any stone can be raised to ${FULL}. PVP Attack, PVP Defense and Oblivion Power are not graded.${g.unrated.length ? ` No leaderboard data for ${g.unrated.map(statLabel).join(' and ')}, so left out.` : ''}`;
+  /** The stone checks of this session for this character, newest first: the marks come from the last one that finished. */
+  const checks = $derived(realm === 'base' ? [...jobsStore.list].reverse().filter((j) => j.tool === 'stone-check' && j.request?.characterId === character?.id) : []);
+  const checked = $derived(checks.find((j) => j.status === 'finished' && j.result) ?? null);
+  const marks = $derived(checked ? stoneMarks(checked.result, character) : new Map());
+  const markTexts = $derived(new Map([...marks].map(([id, m]) => [id, markText(m, checked.result.fights)])));
+  const marked = (mark) => new Set([...marks].filter(([, m]) => m.mark === mark).map(([id]) => id));
   const SHOWN = $derived({
     all: null,
+    ...(marks.size ? { keep: marked('keep'), level: marked('level'), grind: marked('grind') } : {}),
     surplus: new Set(verdicts.keys()),
     unpicked: new Set([...usageById].filter(([, u]) => u.picked.all === 0).map(([id]) => id)),
   });
   const showOptions = $derived(
     [
       ['all', 'All'],
+      ...(marks.size ? Object.entries(MARK_LABEL) : []),
       ['surplus', 'Surplus (never used)'],
       ['unpicked', 'Never picked by the Optimiser'],
     ].map(([value, label]) => ({ value, label: `${label} (${SHOWN[value]?.size ?? pool?.length ?? 0})` })),
@@ -171,6 +184,14 @@
   function editSet(id) {
     editingId = id;
     selectedStoneId = null;
+  }
+  /** Open one stone beside the grid, from a list above it. */
+  function showStone(id) {
+    editingId = null;
+    show = 'all';
+    filterType = '';
+    selectedStoneId = id;
+    tick().then(() => document.querySelector('.stone-tile.selected')?.scrollIntoView?.({ block: 'center', behavior: 'smooth' }));
   }
   /** Socket a stone set in the app; the game is not touched. */
   function putSet(set, key = setKey) {
@@ -356,6 +377,7 @@
     <div class="stones-panel" role="tabpanel" id="gear-view-panel-stones">
       {#if realm === 'base'}
         <StoneSets {character} {setKey} setLabel={setMeta.label} editingId={editing?.id ?? null} onedit={editSet} onput={(set) => putSet(set)} />
+        <StoneCheck {character} run={checks[0] ?? null} done={checked} {marks} onselect={showStone} />
       {/if}
       <Panel title={realm === 'oblivion' ? 'Oblivion stones' : 'Stones for Set 1 and Set 2'} scope={realm === 'oblivion' ? 'oblivion' : null}>
         <div class="stones-layout">
@@ -440,7 +462,7 @@
               {sortBy}
               {verdicts}
               usage={usageById}
-              only={SHOWN[show]}
+              only={SHOWN[show] ?? null}
               grades={stoneGrades}
               gradeTitle={stoneGradeTitle}
               {worth}
@@ -450,6 +472,7 @@
               picked={editing ? new Set(editing.stoneIds) : null}
               pickFull={!!editing && usableStones(character, editing).length >= STONE_SET_SIZE}
               onPick={(id) => rosterStore.toggleStoneInSet(editing.id, id)}
+              marks={markTexts}
             />
           </div>
         </div>
