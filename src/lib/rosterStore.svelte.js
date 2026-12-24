@@ -30,6 +30,7 @@ import { createPvpStore } from './store/pvp.js';
 import { createOblivionStore } from './store/oblivion.js';
 import { createRunsStore } from './store/runs.js';
 import { createCraftingStore } from './store/crafting.js';
+import { createStoneSetsStore } from './store/stoneSets.js';
 import { createApplyStore } from './store/apply.js';
 
 export const STALE_MESSAGE = 'Another tab changed the data. This tab has been refreshed: make your last change again.';
@@ -135,6 +136,7 @@ function createRosterStore() {
     createOblivionStore(ctx),
     createRunsStore(ctx),
     createCraftingStore(ctx),
+    createStoneSetsStore(ctx),
     createApplyStore(ctx),
   );
   return store;

@@ -17,6 +17,7 @@
   import { formatHash } from '../../lib/routes.js';
   import ClassPrompt from '../shell/ClassPrompt.svelte';
   import ClassCrest from '../shell/ClassCrest.svelte';
+  import DefenceReminder from '../gear/DefenceReminder.svelte';
   import Panel from '../ui/Panel.svelte';
   import Select from '../ui/Select.svelte';
   import Stepper from '../ui/Stepper.svelte';
@@ -137,6 +138,9 @@
     {#if classless}
       <ClassPrompt />
     {/if}
+    <DefenceReminder {character}>
+      {#snippet action()}<a href={formatHash('character/gear', 'stones')}>Open stone sets</a>{/snippet}
+    </DefenceReminder>
 
     <div class="lit" data-testid={power ? 'combat-power' : undefined}>
       <Panel title={character.name} level="primary">

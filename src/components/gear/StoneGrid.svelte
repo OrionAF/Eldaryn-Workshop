@@ -16,6 +16,8 @@
    *   worth           Map id -> {score, now} (features/statWeights.js stoneWorth) with `worthFormat(value)`: what
    *                   the stone is worth on a Stat weights result at full (gearFormat.js stoneFullLabel), and as it stands;
    *                   sortBy 'worth' and 'worthNow'
+   *   picked          Set of ids while a stone set is being filled (StoneSetEditor), else null: a click then calls onPick(id),
+   *                   and with `pickFull` only stones in the set can be clicked. An inactive stone cannot be added
    *   only            Set of ids to show, or null for all; sortBy 'picked' puts the most picked first
    * Every sort puts the highest first and breaks ties in the default order.
    */
@@ -26,7 +28,7 @@
   import { stoneStatValue } from '../../lib/engine/sources/stones.js';
   import { stoneImage } from '../../lib/assets/stones.js';
 
-  let { stones, sets, cls = null, selectedStoneId = null, onSelect, equippedStoneId = null, typeFilter = '', sortBy = 'default', verdicts = new Map(), usage = new Map(), only = null, grades = new Map(), gradeTitle = () => '', worth = new Map(), worthFormat = String, worthTitle = '' } = $props();
+  let { stones, sets, cls = null, selectedStoneId = null, onSelect, equippedStoneId = null, typeFilter = '', sortBy = 'default', verdicts = new Map(), usage = new Map(), only = null, grades = new Map(), gradeTitle = () => '', worth = new Map(), worthFormat = String, worthTitle = '', picked = null, pickFull = false, onPick = () => {} } = $props();
 
   const typeRank = new Map(STONE_TYPES.map((t, i) => [t.enum, i]));
   const socketedIds = $derived(new Set(sets.flatMap((s) => [...socketedStoneIds(s)])));
@@ -52,6 +54,11 @@
     }),
   );
 
+  const isOn = (stone) => (picked ? picked.has(stone.id) : selectedStoneId === stone.id);
+  function press(stone) {
+    if (picked) onPick(stone.id);
+    else onSelect(isOn(stone) ? null : stone.id);
+  }
   function typeName(t) {
     return STONE_TYPES.find((x) => x.enum === t)?.name ?? t;
   }
@@ -93,11 +100,12 @@
       <button
         type="button"
         class="stone-tile"
-        class:selected={selectedStoneId === stone.id}
+        class:selected={isOn(stone)}
         class:equipped={equippedStoneId === stone.id}
         style="--tile-color: {sc?.color}; --tile-light: {sc?.light}"
-        onclick={() => onSelect(selectedStoneId === stone.id ? null : stone.id)}
-        aria-pressed={selectedStoneId === stone.id}
+        disabled={!!picked && !isOn(stone) && (pickFull || !stone.activated)}
+        onclick={() => press(stone)}
+        aria-pressed={isOn(stone)}
       >
         <span class="stone-head">
           <span class="stone-art" aria-hidden="true">{#if art}<img src={art} alt="" loading="lazy" draggable="false" />{:else}<span class="gem"></span>{/if}</span>
@@ -180,7 +188,8 @@
     min-width: 0;
     cursor: pointer;
   }
-  .stone-tile:hover,
+  .stone-tile:disabled { opacity: 0.5; cursor: default; }
+  .stone-tile:hover:not(:disabled),
   .stone-tile.selected {
     background: var(--surface-4);
   }
