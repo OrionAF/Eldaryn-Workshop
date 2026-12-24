@@ -1396,3 +1396,41 @@ describe('Retribution (combat-pve.md §23)', () => {
     });
   });
 });
+
+// Adamant Scales (Game/combat-pve.md §16.2): Penetration cuts the boss's Spell Resist, a running buff's too
+describe('piercesSpellResist', () => {
+  const hits = (ctx, buff = null, stats = {}) => {
+    const spell = (species, s) => ({ species, name: species, icon: null, activationCondition: 'ON_COOLDOWN', spell: s });
+    const spells = initSpellRuntimes([
+      spell('HIT', { spellType: 'DAMAGE', baseDamage: 0, isDoT: false, attackPercent: 10000, cooldownMs: 1000 }),
+      ...(buff ? [spell('FURY', { spellType: 'BUFF', effects: [{ stat: 'PENETRATION', value: buff }], durationMs: 3000, cooldownMs: 60000 })] : []),
+    ]);
+    const boss = { ...mob({ hp: 1e12, attack: 0 }), spellResist: 60 };
+    const p = hero({ totalAttack: 1000, totalSpellDamage: 0, totalSpellCritChance: 0, totalPenetration: 20, ...stats });
+    const r = simulateFight(p, boss, { maxMs: 10000, spells, ...ctx }, never);
+    const cast = r.ticks.find((e) => e.type === 'spell_cast' && e.spell.species === 'FURY')?.timestamp ?? null;
+    return { cast, list: r.ticks.filter((e) => e.type === 'spell_damage').map((e) => [e.timestamp, e.damage]) };
+  };
+  const sizes = (list) => [...new Set(list.map(([, d]) => d))];
+
+  it('cuts the resist by the sheet Penetration only when the target says so', () => {
+    const full = sizes(hits({}).list);
+    const pierced = sizes(hits({ piercesSpellResist: true }).list);
+    expect(full).toHaveLength(1);
+    expect(pierced).toHaveLength(1);
+    expect(pierced[0] / full[0]).toBeCloseTo((1 - 0.6 * 0.8) / 0.4, 3);
+  });
+
+  it('counts a Penetration buff while it runs, and not after it', () => {
+    const plain = sizes(hits({ piercesSpellResist: true }).list)[0];
+    const { cast, list } = hits({ piercesSpellResist: true }, 30);
+    const during = list.filter(([t]) => t > cast && t < cast + 3000);
+    const after = list.filter(([t]) => t > cast + 3000);
+    expect(during.length).toBeGreaterThan(0);
+    expect(after.length).toBeGreaterThan(0);
+    for (const [, d] of during) expect(d / plain).toBeCloseTo((1 - 0.6 * 0.5) / (1 - 0.6 * 0.8), 3);
+    expect(sizes(after)).toEqual([plain]);
+    // a buff does nothing to the resist of any other target
+    expect(sizes(hits({}, 30).list)).toEqual(sizes(hits({}).list));
+  });
+});
