@@ -14,7 +14,7 @@
 // resist is `mob.spellResist` only), `opening: 'half'` (the mob's swing timer starts at half its
 // interval) and `ctx.liveLoop` (the Chrono Flux transform fires at the top of the next tick, §10).
 import { processSpellsTick, isTransformActive, hasPendingTransform, triggerTransformSpell, transformFireCount,
-  activeBuffThornsPercent, isSpellBuffActive, initSpellRuntimes } from '../core/spells.js';
+  activeBuffThornsPercent, computeActiveBuffModifiers, isSpellBuffActive, initSpellRuntimes } from '../core/spells.js';
 import { applyBuffsToEntity, hasActiveBuffs, getBuffedMaxHp } from '../core/buffs.js';
 import { initDebuffState, applyDebuff, processDebuffsTick, slowedAttackSpeed, weakenedAttack } from '../core/debuffs.js';
 import { applySunderToTarget, applyBulwarkDr, applyElusiveBuff, createStackCombat } from '../core/stacks.js';
@@ -283,7 +283,7 @@ function sameBuffSet(a, b) {
  * @property {Object|null} [minion]       Necromancer minion (mutated)
  * @property {boolean} [log=true]         false = no event array (the events still drive the stacks)
  * @property {boolean} [liveSpellResist=false]  spell resist = enemy.spellResist only (live loop)
- * @property {boolean} [piercesSpellResist=false]  the player's Penetration cuts the enemy's spell resist
+ * @property {boolean} [piercesSpellResist=false]  the player's Penetration, buffs included, cuts the enemy's spell resist
  * @property {((elapsedMs:number) => Object|null)|null} [enemyAt]  per-tick enemy field overrides, by the time
  *   since the opening summon window ended
  * @property {((event:Object, enemy:Object) => number)|null} [reboundFor]  extra enemy damage per event
@@ -385,9 +385,15 @@ export function simulateFight(player, enemy, ctx, rng) {
     bystanders = null, raidClock = null, retribution = null, targetIndex = null, capAfterSummon = false, mythic = null,
     piercesSpellResist = false,
   } = ctx ?? {};
-  // the share of the target's Spell Resist the spells meet: Penetration cuts it for Adamant Scales only
-  // (Game/combat-pve.md §16.2)
-  const resistMet = piercesSpellResist ? 1 - Math.min(Math.max(player.penetration, 0), 100) / 100 : 1;
+  // the target's Spell Resist as the spells meet it: Adamant Scales lets Penetration cut it, a running
+  // buff's included (Game/combat-pve.md §16.2). Read as the tick's spells start, so a buff cast on this
+  // tick counts from the next one
+  const resistMet = (resist) => {
+    if (!piercesSpellResist || !(resist > 0)) return resist;
+    const bm = spells ? computeActiveBuffModifiers(spells) : null;
+    const pen = bm?.penetration > 0 ? buffedPlayer(bm).penetration : player.penetration;
+    return resist * (1 - Math.min(Math.max(pen, 0), 100) / 100);
+  };
   const godstone = ctx?.godstone ?? createGodstoneRuntime(player, rng);
   // the output cut on a landed amount (a positive number); `directMult` adds the World Boss wrath cut
   // to the direct damage (swings, minion, spells, DoT ticks) once it holds
@@ -664,7 +670,7 @@ export function simulateFight(player, enemy, ctx, rng) {
         spellInput.timestamp = ts;
         spellInput.hp = hp;
         spellInput.enemyHp = enemyHp;
-        const resist = resistMet === 1 ? enemyView.spellResist : enemyView.spellResist * resistMet;
+        const resist = resistMet(enemyView.spellResist);
         spellInput.targetSpellResist = liveSpellResist ? resist : resist + enemyView.damageReduction;
         spellInput.minionAlive = isMinionAlive(minion);
         spellInput.minionHpPct = minionHpPercent(minion);
