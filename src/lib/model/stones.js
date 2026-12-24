@@ -11,7 +11,6 @@
 // Oblivion Power is derived from quality and grade by the engine and is not stored. Pure; L1 only.
 import { STONE_TYPES, STONE_STATS, SPECIAL_STONE_STATS, AMPLIFY_TABLE, OBLIVION_GRADES, statPool } from '../game/stones.js';
 import { newId } from './character.js';
-import { gradeLetter } from '../format.js';
 
 export const MAX_AMPLIFY_LEVEL = AMPLIFY_TABLE.length; // stones.md §8: 10
 export const MAX_OBLIVION_GRADE = OBLIVION_GRADES.length; // stones.md §7: 7 since 2.9.4
@@ -74,21 +73,20 @@ export function statRollFraction(typeEnum, value) {
   return Math.min(1, Math.max(0, (n - def.min) / (def.max - def.min)));
 }
 
-const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+/** The quality Attuning stops at; every stat is at its maximum there (stones.md §6). */
+export const MAX_STONE_QUALITY = 100;
 
 /**
- * A stone's roll as it stands, or null when no row grades (e.g. sealed).
- *   fraction - mean roll fraction of its rows, the mean the game's quality is made from
- *              (calculateEnchantStoneQuality 3.0.9 L2142136)
- *   grade    - letter on `fraction` (format.js gradeLetter). It rates the roll only, never whether the
- *              stat suits a build, and it says nothing about what the stone can become: since 3.0.0 Q100
- *              means every stat at its maximum, which Attuning can bring any stone to (stones.md §6).
+ * The stone with everything put into it that any stone can get: Q100 and the top Amplify level (stones.md §6, §8).
+ * The Oblivion grade stays as owned.
  */
-export function stoneRollGrade(stone) {
-  const rows = (stone?.stats ?? []).filter((s) => statRollFraction(s.type, s.value) != null);
-  if (rows.length === 0) return null;
-  const fraction = mean(rows.map((s) => statRollFraction(s.type, s.value)));
-  return { fraction, grade: gradeLetter(fraction) };
+export function stoneAtFull(stone) {
+  return {
+    ...stone,
+    quality: MAX_STONE_QUALITY,
+    amplifyLevel: MAX_AMPLIFY_LEVEL,
+    stats: (stone.stats ?? []).map((s) => ({ ...s, value: STONE_STAT_DEFS.get(s.type)?.max ?? s.value })),
+  };
 }
 
 /** Stat rows of a stone checked against its type's pools: guaranteed first, then the PvP draw, then free stats; each value clamped. */

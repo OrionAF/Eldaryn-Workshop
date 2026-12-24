@@ -416,7 +416,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* Base for any bare <button>; the five variants live in ui/Button.svelte. */
 button { font-size: var(--fs-13); border-radius: var(--r-1); padding: 0.4rem 0.75rem; cursor: pointer; border: 1px solid transparent; background: none; }
 button:disabled { color: var(--text-disabled); cursor: not-allowed; }
-/* Grade letters (format.js gradeLetter): the stone roll grade and the Pet Core score. */
+/* Grade letters (format.js gradeLetter): the stone grade and the Pet Core score. */
 .roll-grade { font-weight: var(--fw-bold); font-size: var(--fs-12); }
 .grade-S { color: var(--brass-200); }
 .grade-A { color: var(--brass-400); }

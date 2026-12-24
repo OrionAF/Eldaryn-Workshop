@@ -9,7 +9,7 @@
 //   runStatWeights()      async and pure over the samples (the worker task 'statWeights' runs it): the goal's
 //                         own fights (an Optimiser target and objective), each probe a common-random-number
 //                         paired contrast against the preset.
-// stoneScore() reads a finished result: what one owned stone is worth by it.
+// stoneScore() and stoneWorth() read a finished result: what one owned stone is worth by it.
 import { buildFighter } from '../build/fighter.js';
 import { computePresetStats } from '../build/stats.js';
 import { anchoredDeltaDetailed } from '../engine/pipeline/anchoredDelta.js';
@@ -17,6 +17,7 @@ import { sheetKeysForClass, sheetKeyMeta } from '../engine/pipeline/sheet.js';
 import { stoneStatValue } from '../engine/sources/stones.js';
 import { metricKey } from '../engine/metrics.js';
 import { STONE_STATS, SPECIAL_STONE_STATS } from '../game/stones.js';
+import { stoneAtFull } from '../model/stones.js';
 import { makeObjective, resolveTarget } from '../search/objectives.js';
 import { withPickedHolds } from '../search/celestialObjective.js';
 import { setOf } from '../search/sampler.js';
@@ -341,4 +342,15 @@ export function stoneScore(stone, result) {
     parts.push({ type: row.type, share, worth: s.perRoll == null ? null : share * s.perRoll });
   }
   return parts.length ? { score: parts.reduce((sum, p) => sum + (p.worth ?? 0), 0), parts } : null;
+}
+
+/**
+ * What a stone is worth by a finished result, on two bases: `score` with everything put into it (Q100, top
+ * Amplify; model/stones.js stoneAtFull), so a new stone and a built one compare on equal terms, and `now` as it
+ * stands. Null when stoneScore has nothing to say.
+ * @returns {{score: number, now: number}|null}
+ */
+export function stoneWorth(stone, result) {
+  const now = stoneScore(stone, result);
+  return now ? { score: stoneScore(stoneAtFull(stone), result).score, now: now.score } : null;
 }

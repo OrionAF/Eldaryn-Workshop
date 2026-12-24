@@ -3,37 +3,48 @@
   /**
    * StoneGrid.svelte - one pool of enchant stones as a grid of tiles (adapted from the v1 grid).
    * Display order: socketed first, then rarest type first, then quality descending; the stored
-   * array is never reordered. Each tile grades its roll (model/stones.js stoneRollGrade): a letter
-   * on the roll as it stands, the mean % of range, plus one bar per stat. Values show
-   * after Amplify (engine stoneStatValue); bars and grade read the stored roll. Props:
+   * array is never reordered. Values show after Amplify (engine stoneStatValue); the bar under
+   * each stat reads the stored roll. Props:
    *   stones          the pool (character.enchantStones or .oblivionEnchantStones)
    *   sets            the sets that draw from this pool: [{ key, label, enchantSlots, riftSocket? }]
    *   selectedStoneId, onSelect(id | null), equippedStoneId (stone in the selected slot: quiet accent ring)
    *   verdicts        Map id -> verdict (features/stoneVerdict.js): a stone no build can use is marked Surplus
    *   usage           Map id -> {picked, results} (each {all, pvp, pve}; stoneVerdict.js stoneUsage): in how many
    *                   saved Optimiser results the best build socketed the stone. No entry: nothing to say
-   *   worth           Map id -> {score} (features/statWeights.js stoneScore) with `worthFormat(score)`: what the
-   *                   stone is worth on the latest Stat weights result; sortBy 'worth' puts the highest first
+   *   grades          Map id -> {fit, grade} (features/stoneGrade.js): how well the stats it drew suit a spec,
+   *                   whatever its quality or Amplify; `gradeTitle(grade)` explains it. sortBy 'grade'
+   *   worth           Map id -> {score, now} (features/statWeights.js stoneWorth) with `worthFormat(value)`: what
+   *                   the stone is worth on a Stat weights result at Q100 and top Amplify, and as it stands;
+   *                   sortBy 'worth' and 'worthNow'
    *   only            Set of ids to show, or null for all; sortBy 'picked' puts the most picked first
+   * Every sort puts the highest first and breaks ties in the default order.
    */
   import { STONE_TYPES, oblivionGrade } from '../../lib/game/stones.js';
   import { slotLabel, statLabel, formatStatValue, STONE_COLOR } from './gearFormat.js';
-  import { statRollFraction, stoneRollGrade } from '../../lib/model/stones.js';
+  import { statRollFraction, MAX_AMPLIFY_LEVEL, MAX_STONE_QUALITY } from '../../lib/model/stones.js';
   import { socketedStoneIds } from '../../lib/model/equipment.js';
   import { stoneStatValue } from '../../lib/engine/sources/stones.js';
   import { stoneImage } from '../../lib/assets/stones.js';
 
-  let { stones, sets, cls = null, selectedStoneId = null, onSelect, equippedStoneId = null, typeFilter = '', sortBy = 'default', verdicts = new Map(), usage = new Map(), only = null, worth = new Map(), worthFormat = String, worthTitle = '' } = $props();
+  let { stones, sets, cls = null, selectedStoneId = null, onSelect, equippedStoneId = null, typeFilter = '', sortBy = 'default', verdicts = new Map(), usage = new Map(), only = null, grades = new Map(), gradeTitle = () => '', worth = new Map(), worthFormat = String, worthTitle = '' } = $props();
 
   const typeRank = new Map(STONE_TYPES.map((t, i) => [t.enum, i]));
   const socketedIds = $derived(new Set(sets.flatMap((s) => [...socketedStoneIds(s)])));
-  const grades = $derived(new Map(stones.map((s) => [s.id, stoneRollGrade(s)])));
+  /** sortBy -> the number it ranks a stone on; a stone without one goes last. */
+  const RANK = {
+    worth: (s) => worth.get(s.id)?.score,
+    worthNow: (s) => worth.get(s.id)?.now,
+    picked: (s) => usage.get(s.id)?.picked.all,
+    grade: (s) => grades.get(s.id)?.fit,
+    quality: (s) => s.quality,
+  };
   const sorted = $derived(
     [...stones.filter((x) => (!typeFilter || x.type === typeFilter) && (!only || only.has(x.id)))].sort((a, b) => {
-      if (sortBy === 'worth') return (worth.get(b.id)?.score ?? -Infinity) - (worth.get(a.id)?.score ?? -Infinity);
-      if (sortBy === 'picked') return (usage.get(b.id)?.picked.all ?? -1) - (usage.get(a.id)?.picked.all ?? -1);
-      if (sortBy === 'quality') return (b.quality ?? 0) - (a.quality ?? 0);
-      if (sortBy === 'roll') return (grades.get(b.id)?.fraction ?? -1) - (grades.get(a.id)?.fraction ?? -1);
+      const rank = RANK[sortBy];
+      if (rank) {
+        const [x, y] = [rank(a) ?? -Infinity, rank(b) ?? -Infinity];
+        if (x !== y) return y - x;
+      }
       const bySocketed = (socketedIds.has(b.id) ? 1 : 0) - (socketedIds.has(a.id) ? 1 : 0);
       if (bySocketed !== 0) return bySocketed;
       const byType = (typeRank.get(b.type) ?? -1) - (typeRank.get(a.type) ?? -1);
@@ -75,7 +86,7 @@
   {:else}
     {#each sorted as stone (stone.id)}
       {@const sc = STONE_COLOR[stone.type]}
-      {@const roll = grades.get(stone.id)}
+      {@const grade = grades.get(stone.id)}
       {@const verdict = verdicts.get(stone.id)}
       {@const use = usage.get(stone.id)}
       {@const art = stoneImage(stone.type)}
@@ -93,13 +104,10 @@
           <span class="stone-title">
             <span class="stone-type">{typeName(stone.type)}</span>
             <span class="stone-figures">
-              {#if roll}
-                <span
-                  class="stone-roll"
-                  title="How far up their possible ranges this stone's stats sit now, on average. The letter grades that. Attuning can raise any stone to Q100, where every stat is at its maximum."
-                >
-                  <span class="roll-grade grade-{roll.grade}">{roll.grade}</span>
-                  <span class="roll-pct mono">Roll {pct(roll.fraction)}</span>
+              {#if grade}
+                <span class="stone-grade" title={gradeTitle(grade)} data-testid="stone-grade">
+                  <span class="roll-grade grade-{grade.grade}">{grade.grade}</span>
+                  <span class="mono">Stats {pct(grade.fit)}</span>
                 </span>
               {/if}
               <span class="stone-quality mono">{stone.quality != null ? `Q${stone.quality}` : 'Q?'}</span>
@@ -128,7 +136,11 @@
           </span>
         {/each}
         {#if worth.has(stone.id)}
-          <span class="stone-worth" title={worthTitle} data-testid="stone-worth">Worth <span class="mono">{worthFormat(worth.get(stone.id).score)}</span></span>
+          {@const w = worth.get(stone.id)}
+          <span class="stone-worth" title={worthTitle} data-testid="stone-worth">
+            <span>Worth at Q{MAX_STONE_QUALITY} +{MAX_AMPLIFY_LEVEL}</span> <span class="mono">{worthFormat(w.score)}</span>
+            <span class="worth-now">Worth now</span> <span class="mono worth-now">{worthFormat(w.now)}</span>
+          </span>
         {/if}
         {#if verdict}
           <span class="stone-verdict" title={verdictTitle(verdict)} data-testid="stone-verdict">
@@ -223,7 +235,7 @@
     font-size: var(--fs-12);
     color: var(--text-soft);
   }
-  .stone-roll {
+  .stone-grade {
     display: flex;
     align-items: baseline;
     gap: 6px;
@@ -262,9 +274,15 @@
     white-space: nowrap;
   }
   .stone-worth {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    column-gap: var(--sp-2);
     padding-top: var(--sp-1);
     font-size: var(--fs-12);
     color: var(--text-ink);
+  }
+  .worth-now {
+    color: var(--text-muted);
   }
   .stone-verdict,
   .stone-usage {
