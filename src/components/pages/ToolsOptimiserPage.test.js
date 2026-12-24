@@ -2,7 +2,7 @@ import { it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import ToolsOptimiserPage from './ToolsOptimiserPage.svelte';
 import { rosterStore } from '../../lib/rosterStore.svelte.js';
-import { __resetJobs, jobsStore } from '../../lib/jobs.svelte.js';
+import { __resetJobs, jobsStore, resumeJob, restoreInterrupted } from '../../lib/jobs.svelte.js';
 import { loadUi, saveUi } from '../../lib/uiState.js';
 import { loadRoster } from '../../lib/storage.js';
 import { fixtureCharacter } from '../../lib/build/fixtures.js';
@@ -668,4 +668,47 @@ it('says which realm\'s gear did better when the run tried both', async () => {
   rosterStore.setActiveRealm('oblivion');
   flushSync();
   expect(view.q('[data-testid="other-realm"]').textContent).toMatch(/Started in your base gear.*does not list Gear realm/s);
+});
+
+// ---- saving a finished run wherever the user is ------------------------------------------------------
+
+const finished = () => vi.waitFor(() => expect(jobsStore.list.at(-1).status).toBe('finished'));
+const runsOf = (id) => rosterStore.roster.characters.find((c) => c.id === id).runs;
+
+it('saves a run that finishes after the page was left and another character picked, once, to its own character', async () => {
+  const id = rosterStore.current.id;
+  mountPage();
+  click(btn(/^Optimise Main/));
+  view.done();
+  rosterStore.addCharacter('Second', 'WARRIOR');
+  await finished();
+  expect(runsOf(id)).toHaveLength(1);
+  expect(rosterStore.current.runs).toHaveLength(0);
+  rosterStore.selectCharacter(id);
+  mountPage();
+  expect(runsOf(id)).toHaveLength(1);
+});
+
+it('drops the run quietly when its character was deleted while it ran', async () => {
+  const id = rosterStore.current.id;
+  mountPage();
+  click(btn(/^Optimise Main/));
+  view.done();
+  rosterStore.addCharacter('Second', 'WARRIOR');
+  rosterStore.deleteCharacter(id);
+  await finished();
+  expect(rosterStore.current.runs).toHaveLength(0);
+  mountPage();
+});
+
+it('saves a restored job that is resumed, with no page open', async () => {
+  const id = rosterStore.current.id;
+  const record = { id: 'job-old', tool: 'optimiser', title: 'Old', request: { mode: 'optimize', meta: { characterId: id, presetId: 'p1', presetName: 'Main' }, character: searchCharacter(rosterStore.current) }, checkpoint: { phase: 'search' }, at: 1 };
+  __resetJobs({ run: fakeRun(richResult()), persist: true, checkpointDb: { put: async () => {}, remove: async () => {}, all: async () => [record] } });
+  await restoreInterrupted();
+  resumeJob('job-old');
+  await finished();
+  expect(runsOf(id)).toHaveLength(1);
+  expect(runsOf(id)[0].presetName).toBe('Main');
+  mountPage();
 });

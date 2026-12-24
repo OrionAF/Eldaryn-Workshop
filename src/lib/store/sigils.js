@@ -53,7 +53,7 @@ export function createSigilsStore(ctx) {
 
   /**
    * Set (or clear, with null / ON_COOLDOWN) the character-wide activation condition of an owned sigil
-   * (sigils.md §7). Refused (false) for an unowned sigil or a condition no spec of the character offers.
+   * (sigils.md §7). Refused (false) for an unowned sigil or a condition the sigil does not offer.
    */
   function setSigilCondition(species, conditionId) {
     return ctx.edit((c) => {
@@ -63,8 +63,7 @@ export function createSigilsStore(ctx) {
         delete own.condition;
         return true;
       }
-      const specs = c.talentSets.map((s) => s.spec);
-      if (!(specs.some(Boolean) ? specs.filter(Boolean) : [null]).some((spec) => sigilConditionOptions(species, spec).includes(conditionId))) return false;
+      if (!sigilConditionOptions(species).includes(conditionId)) return false;
       own.condition = conditionId;
       return true;
     });

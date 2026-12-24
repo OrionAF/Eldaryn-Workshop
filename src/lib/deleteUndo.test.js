@@ -104,3 +104,17 @@ it('removing all opponents shows one Undo toast; Undo restores them, and a secon
   expect(onRestored).toHaveBeenCalledTimes(1);
   expect(lastToast().message).toBe('Restored 2 opponents');
 });
+
+it('a delete the store refused, because another tab saved first, shows no Deleted toast', () => {
+  rosterStore.addPreset('Arena');
+  rosterStore.addOpponent('WARRIOR_TANK', 'Wall');
+  const [p, foe] = [presets()[2], rosterStore.current.opponents[0]];
+  localStorage.setItem('eldaryn_optimiser_rev_v2', '999:other');
+  expect(deletePresetWithUndo(p)).toBe(false);
+  localStorage.setItem('eldaryn_optimiser_rev_v2', '1000:other');
+  expect(deleteOpponentWithUndo(foe)).toBe(false);
+  localStorage.setItem('eldaryn_optimiser_rev_v2', '1001:other');
+  expect(deleteAllOpponentsWithUndo()).toBe(0);
+  expect(notifications.toasts.map((t) => t.message).filter((m) => /^(Deleted|Removed)/.test(m))).toEqual([]);
+  expect(presets().map((x) => x.name)).toContain('Arena');
+});

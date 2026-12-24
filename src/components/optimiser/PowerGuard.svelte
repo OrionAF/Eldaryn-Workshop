@@ -42,6 +42,6 @@
   .guard { display: grid; gap: var(--sp-2); }
   .fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-2); }
   @media (max-width: 700px) { .fields { grid-template-columns: minmax(0, 1fr); } }
-  .hint { color: var(--text-muted); font-size: var(--fs-12); }
+  .hint { color: var(--text-muted); font-size: var(--fs-13); }
   .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
 </style>

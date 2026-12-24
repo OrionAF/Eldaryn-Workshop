@@ -190,6 +190,21 @@ describe('prepareBatch and ranking', () => {
   });
 });
 
+describe('a drop only one set of which finished', () => {
+  it('is judged by neither', () => {
+    const c = warrior();
+    const entries = parseDropBatch({ pendingItems: [bagItem({ slot: 'WEAPON' })] }, c).entries;
+    const { rows } = prepareBatch(c, entries);
+    const done = (r) => ({ presetId: r.presetId, goals: [{ goalId: 'dps', label: 'Dummy', delta: { delta: 5, verdict: 'better', zone: 1, pct: 0.05 } }] });
+    const results = rows[0].map(done);
+    expect(new Set(rows[0].map((r) => r.setKey)).size).toBe(2);
+    expect(judgeEntry(rows[0], results).basis).toBe('sim');
+    const cut = results.map((r, k) => (k === results.length - 1 ? { ...r, unfinished: true } : r));
+    expect(judgeEntry(rows[0], cut).basis).toBe('closed');
+    expect(entryResults([0], rows, 0, cut).at(-1)).toBeNull();
+  });
+});
+
 describe('judging per equipment set (#97, #100)', () => {
   const sharedSet = () => {
     const c = warrior();

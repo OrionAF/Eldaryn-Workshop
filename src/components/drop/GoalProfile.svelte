@@ -68,7 +68,7 @@
   .name-input {
     height: var(--control-h);
     padding: 0 var(--sp-2);
-    background: var(--surface-3);
+    background: var(--surface-1);
     border: 1px solid var(--line-control);
     border-radius: var(--r-1);
     color: var(--text-ink);

@@ -116,7 +116,6 @@
 
 <div class="page">
 <Panel title="Core Altar" scope="character">
-  {#snippet meta()}<span class="sub">the altar levels and tiers every core together · a preset picks which core it uses</span>{/snippet}
   <div class="field-row altar-row">
     <div class="altar-level">
       <span class="field-label">Core altar level</span>
@@ -138,6 +137,7 @@
         <Button variant="ghost" onclick={() => (pendingTier = null)}>Keep tier {altar.tier}</Button>
       </div>
     {/if}
+    <p class="hint altar-help control-align">The altar levels and tiers every core together. A preset picks which core it uses.</p>
   </div>
 </Panel>
 
@@ -171,14 +171,14 @@
     {/if}
     <span class="grow"></span>
     <div class="tool rarity"><Select label="Core rarity to add" options={rarityOptions} bind:value={newRarity} /></div>
-    <div class="control-align"><Button variant="primary" disabled={owned.length >= MAX_OWNED_CORES} onclick={addCore}>+ Add core</Button></div>
+    <div class="control-align"><Button variant={owned.length ? 'secondary' : 'primary'} disabled={owned.length >= MAX_OWNED_CORES} onclick={addCore}>+ Add core</Button></div>
   </div>
 
   {#if !owned.length}
     <EmptyState title="No Pet Cores yet" text="Since the 2.9.1 rework a pet's stats come from its core, so pets saved before it were removed. Add your cores to start." />
   {:else}
     {#if basis?.bracket}
-      <p class="hint score-hint">Scored for {basis.spec.specName} on leaderboard stat priorities, levels <span class="num">{basis.bracket.key}</span>. Gold secondaries are high priority, faded ones low; the bar under each is its roll.</p>
+      <p class="hint score-hint">Scored for {basis.spec.specName} on leaderboard stat priorities, levels <span class="num">{basis.bracket.key}</span>. Highlighted secondaries are high priority, faded ones low; the bar under each is its roll.</p>
     {:else if basis}
       <p class="hint score-hint">No leaderboard stat priorities for {basis.spec.specName} yet, so cards show the roll only.</p>
     {/if}
@@ -229,16 +229,17 @@
 <style>
   /* The panels size to their own width, never to the grids inside them: an auto-fill grid under a max-width is
      measured as that many columns, which pushed the page past the viewport (min-width: 0 stops it). */
-  .page { display: grid; gap: var(--sp-4); min-width: 0; overflow-x: auto; }
-  .sub { color: var(--text-muted); font-size: var(--fs-12); }
-  .hint { color: var(--text-muted); font-size: var(--fs-12); }
+  .page { display: grid; gap: var(--gutter); min-width: 0; overflow-x: auto; }
+  .sub { color: var(--text-muted); font-size: var(--fs-13); }
+  .hint { color: var(--text-muted); font-size: var(--fs-13); max-width: 75ch; margin: 0; }
+  .altar-help { flex: 1 1 18rem; align-self: flex-start; min-height: var(--control-h); display: flex; align-items: center; }
   .altar-row { gap: var(--sp-3) var(--sp-6); }
   .altar-level { display: grid; gap: var(--field-gap); min-width: 0; }
-  .field-label { font-size: var(--fs-12); line-height: var(--field-label-h); font-weight: var(--fw-bold); color: var(--text-soft); }
-  .level-line { display: flex; align-items: center; gap: var(--sp-3); height: var(--control-h); }
+  .field-label { font-size: var(--fs-12); line-height: var(--field-label-h); font-weight: var(--fw-medium); color: var(--text-muted); }
+  .level-line { display: flex; align-items: center; gap: var(--sp-2); height: var(--control-h); }
   /* the slider is the part that gives way on a phone, so "of 50" always stays on screen */
   .level-slider { flex: 1 1 14rem; min-width: 4rem; max-width: 14rem; }
-  .of { font-size: var(--fs-12); color: var(--text-muted); white-space: nowrap; }
+  .of { font-size: var(--fs-13); color: var(--text-muted); white-space: nowrap; }
   .tier-field { width: 12rem; }
   .tier-actions { display: flex; gap: var(--sp-2); }
   .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; color: var(--text-ink); }
@@ -249,7 +250,7 @@
   .tool.rarity { width: 10rem; }
   .grow { flex: 1; }
   .score-hint { margin: 0 0 var(--sp-3); }
-  .pet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: var(--sp-3); min-width: 0; }
+  .pet-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: var(--sp-3); min-width: 0; }
   .losses-head { margin: var(--sp-3) 0 var(--sp-1); font-weight: var(--fw-bold); }
   .losses { margin: 0; padding-left: var(--sp-5); }
   .losses .none { color: var(--text-muted); list-style: none; margin-left: calc(-1 * var(--sp-5)); }

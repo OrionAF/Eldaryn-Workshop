@@ -66,7 +66,7 @@
         {@const art = talentImage(specKey, talent.name)}
         {@const noPoints = unlocked && rank < talent.maxRank && pointsLeft <= 0}
         {@const p = parts(talent)}
-        <div class="talent-tile" class:locked={!unlocked} class:maxed={rank >= talent.maxRank} data-talent={talent.id}>
+        <div class="talent-tile" class:locked={!unlocked} class:maxed={rank >= talent.maxRank} class:invested={rank > 0} data-talent={talent.id}>
           {#if art}
             <img class="talent-art" src={art} alt="" loading="lazy" />
           {:else}
@@ -115,26 +115,11 @@
 {/each}
 
 <style>
-  .tier-section { margin-bottom: var(--sp-4); min-width: 0; }
-  .tier-header { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-2); }
-  .tier-title {
-    margin: 0;
-    font-family: var(--font-ui);
-    font-size: var(--fs-11);
-    font-weight: var(--fw-bold);
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
-    color: var(--text-soft);
-  }
-  .tier-badge {
-    font-size: var(--fs-11);
-    padding: 1px var(--sp-2);
-    border: 1px dotted var(--line-control);
-    border-radius: var(--r-pill);
-    color: var(--text-muted);
-  }
-  .tier-badge.unlocked { border-style: solid; border-color: var(--brass-400); color: var(--brass-200); }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(22rem, 100%), 1fr)); gap: var(--sp-2); }
+  .tier-section { margin-bottom: var(--sp-2); min-width: 0; }
+  .tier-header { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); margin-bottom: var(--sp-2); }
+  .tier-title { margin: 0; font-family: var(--font-ui); font-size: var(--fs-13); font-weight: var(--fw-medium); color: var(--text-soft); }
+  .tier-badge { font-size: var(--fs-12); color: var(--text-muted); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(21rem, 100%), 1fr)); gap: var(--sp-2); }
   .talent-tile {
     display: grid;
     grid-template-columns: 40px minmax(0, 1fr) auto auto;
@@ -144,13 +129,14 @@
     gap: var(--sp-1) var(--sp-3);
     padding: var(--sp-2) var(--sp-3);
     min-width: 0;
-    background: var(--surface-3);
-    border: 1px solid var(--line-control);
+    background: color-mix(in srgb, var(--surface-3) 45%, transparent);
     border-radius: var(--r-2);
   }
-  .talent-tile.maxed { border-color: var(--brass-500); }
+  /* a point invested raises the tile (as an owned relic's card); a full talent's rank is a filled pill */
+  .talent-tile.invested { background: var(--surface-3); }
+  .talent-tile:not(.invested) .talent-name { color: var(--text-soft); }
   .talent-tile.locked { opacity: 0.5; }
-  .talent-art { grid-area: art; width: 40px; height: 40px; object-fit: contain; border-radius: var(--r-2); background: var(--surface-1); }
+  .talent-art { grid-area: art; width: 40px; height: 40px; object-fit: contain; border-radius: var(--r-1); background: var(--surface-1); }
   .talent-art.placeholder {
     display: grid;
     place-items: center;
@@ -158,12 +144,14 @@
     color: var(--text-muted);
     font-size: var(--fs-14);
   }
-  .talent-main { grid-area: main; display: grid; gap: 2px; min-width: 0; }
-  .talent-name { font-size: var(--fs-13); font-weight: var(--fw-bold); color: var(--text-ink); }
+  .talent-main { grid-area: main; display: grid; gap: var(--sp-1); min-width: 0; }
+  .talent-name { font-size: var(--fs-14); font-weight: var(--fw-medium); color: var(--text-ink); }
   .pips { display: flex; gap: 3px; }
-  .pip { width: 8px; height: 8px; border: 1px solid var(--line-control); border-radius: var(--r-1); }
-  .pip.on { background: var(--brass-400); border-color: var(--brass-400); }
-  .talent-rank-badge { grid-area: rank; font-size: var(--fs-12); color: var(--text-muted); white-space: nowrap; }
+  .pip { width: 8px; height: 8px; border: 1px solid var(--line-control); border-radius: 50%; }
+  .pip.on { background: var(--accent-400); border-color: var(--accent-400); }
+  .talent-rank-badge { grid-area: rank; font-size: var(--fs-13); color: var(--text-muted); white-space: nowrap; padding: 0 var(--sp-2); border-radius: var(--r-pill); line-height: 20px; }
+  .invested .talent-rank-badge { color: var(--text-ink); }
+  .maxed .talent-rank-badge { background: var(--accent-500); color: var(--on-accent); font-weight: var(--fw-bold); }
   .talent-controls { grid-area: controls; display: flex; gap: var(--sp-1); }
   /* Prose in the UI face; only the figures elsewhere are mono. */
   /* Two lines reserved: a long sentence wraps inside the box instead of growing the tile. */
@@ -171,23 +159,22 @@
     grid-area: value;
     align-self: start;
     margin: 0;
-    min-height: calc(2 * var(--lh-body) * var(--fs-12));
+    min-height: calc(2 * var(--lh-body) * var(--fs-13));
     font-family: var(--font-ui);
     font-variant-numeric: tabular-nums;
-    font-size: var(--fs-12);
+    font-size: var(--fs-13);
     line-height: var(--lh-body);
     color: var(--text-soft);
   }
   .talent-value.unlearned { color: var(--text-muted); }
-  .v-now { color: var(--brass-200); font-weight: var(--fw-bold); }
-  .v-next { color: var(--text-ink); font-weight: var(--fw-bold); }
+  .v-now { color: var(--accent-200); font-weight: var(--fw-bold); }
+  .v-next { color: var(--text-ink); font-weight: var(--fw-medium); }
   .arrow { margin: 0 0.25em; color: var(--text-muted); }
-  .next-tag {
-    font-size: var(--fs-11);
-    font-weight: var(--fw-bold);
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
-    color: var(--text-muted);
+  .next-tag { font-weight: var(--fw-medium); color: var(--text-muted); }
+  /* phone: the buttons sit beside the sentence, so the name has the first line to itself and its rank */
+  @media (max-width: 700px) {
+    .talent-tile { grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-areas: 'art main rank' 'value value controls'; }
+    .talent-rank-badge { justify-self: end; }
+    .talent-controls { align-self: end; }
   }
-  .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
 </style>

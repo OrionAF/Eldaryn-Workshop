@@ -139,7 +139,7 @@
 {:else}
   <div class="page">
   <Panel title="Collection" scope="character">
-    {#snippet meta()}<span class="sub">unlock at level {UNLOCK_LEVELS.MOUNTS} · sockets: 3 minor, 2 major, 1 mythic · only the ridden mount counts</span>{/snippet}
+    {#snippet meta()}<span class="sub">Unlocks at level {UNLOCK_LEVELS.MOUNTS}. Sockets: 3 minor, 2 major, 1 mythic. Only the ridden mount counts.</span>{/snippet}
     {#if !mountsUnlocked(character.level)}
       <Banner variant="info">Mounts unlock at level {UNLOCK_LEVELS.MOUNTS}; this character is level {character.level}, so no mount counts yet.</Banner>
     {/if}
@@ -154,7 +154,7 @@
       <div role="tabpanel" id="mg-panel-mounts" aria-labelledby="mg-tab-mounts">
         <section class="add-mount field-row" aria-label="Add a mount">
           <div class="species"><Select label="Mount species" options={MOUNT_SPECIES.map((s) => ({ value: s.species, label: `${s.name} (${s.rarity})` }))} bind:value={newSpecies} /></div>
-          <div class="control-align"><Button variant="primary" onclick={addMount}>+ Add mount</Button></div>
+          <div class="control-align"><Button variant={mounts.length ? 'secondary' : 'primary'} onclick={addMount}>+ Add mount</Button></div>
           <span class="hint control-align add-hint">Each mount you own is its own roll: add the same species twice for two mounts.</span>
         </section>
 
@@ -259,25 +259,24 @@
   /* Panels size to their own width, never to the grids inside them. An auto-fill grid under a max-width is
      measured as that many columns of its minimum, which pushed the page past 1440 (the fifth mount card was
      cut off); min-width: 0 on every wrapper stops it, and the page scrolls inside itself as a last resort. */
-  .page { display: grid; gap: var(--sp-4); min-width: 0; overflow-x: auto; }
+  .page { display: grid; gap: var(--gutter); min-width: 0; overflow-x: auto; }
   .page [role='tabpanel'] { min-width: 0; }
-  .sub { color: var(--text-muted); font-size: var(--fs-12); }
-  .hint { color: var(--text-muted); font-size: var(--fs-12); margin: 0; }
+  .sub { color: var(--text-muted); font-size: var(--fs-13); }
+  .hint { color: var(--text-muted); font-size: var(--fs-13); margin: 0; max-width: 75ch; }
+  [role='tabpanel'] > .hint { margin-bottom: var(--sp-2); }
   .add-mount { margin: var(--sp-4) 0; }
   .add-mount .species { width: min(16rem, 100%); }
   .add-hint { display: flex; align-items: center; min-height: var(--control-h); margin-top: calc(var(--field-label-h) + var(--field-gap)); }
   .filters { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); }
   .filter { max-width: 16rem; margin: var(--sp-3) 0; }
-  .mount-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: var(--sp-3); min-width: 0; }
+  .mount-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: var(--sp-3); min-width: 0; }
   .glyph-group { margin: var(--sp-4) 0; min-width: 0; }
   .group-label {
     margin: 0;
     font-family: var(--font-ui);
-    font-size: var(--fs-11);
-    font-weight: var(--fw-bold);
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
+    font-size: var(--fs-14);
+    font-weight: var(--fw-medium);
     color: var(--text-soft);
   }
-  .glyph-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(170px, 100%), 1fr)); gap: var(--sp-2); margin-top: var(--sp-2); min-width: 0; }
+  .glyph-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(184px, 100%), 1fr)); gap: var(--sp-3); margin-top: var(--sp-2); min-width: 0; }
 </style>

@@ -10,6 +10,7 @@ describe('sourceContributions', () => {
     expect(contrib.total.totalAttack).toBe(computePresetStats(c, 'p1').computed.totalAttack);
     const ids = contrib.sources.map((s) => s.id);
     expect(ids).toEqual(expect.arrayContaining(['base', 'gear', 'talents', 'sigils', 'relics', 'mount']));
+    expect(contrib.sources.find((s) => s.id === 'relics').label).toBe('Relics');
     const { rows, rest, total } = contributionRows(contrib, 'totalAttack');
     expect(rows.find((r) => r.id === 'gear').value).toBeGreaterThan(0);
     expect(rows.reduce((a, r) => a + r.value, 0) + rest).toBeCloseTo(total, 6);

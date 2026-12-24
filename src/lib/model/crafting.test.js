@@ -13,7 +13,7 @@ describe('model/crafting', () => {
   });
 
   it('keeps a valid record as it is', () => {
-    const good = { profession: 'BLACKSMITHING', specialization: 'ARMORSMITHING', skill: 87, xp: 120, forge: { hearth: 2, bellows: 3, masterTouch: 1, smelting: 6, longWatch: 5, tradeLicense: 2 }, stash: { iron_ore: 400, iron_frame: 3, gold: 125000 }, band: 'E', raid: null, raidSteps: 8 };
+    const good = { profession: 'BLACKSMITHING', specialization: 'ARMORSMITHING', skill: 87, xp: 120, forge: { hearth: 2, bellows: 3, masterTouch: 1, smelting: 6, longWatch: 5, tradeLicense: 2 }, stash: { iron_ore: 400, iron_frame: 3, gold: 125000 }, band: 'E', raid: null, raidSteps: 8, villageCamp: true };
     expect(cleanCrafting(good)).toEqual(good);
     expect(cleanCrafting(JSON.parse(JSON.stringify(cleanCrafting(good))))).toEqual(good);
   });
@@ -22,6 +22,7 @@ describe('model/crafting', () => {
     const c = cleanCrafting({ profession: 'ALCHEMY', skill: 900, xp: 5, forge: { hearth: 9, bellows: 'x' }, stash: { iron_ore: -4, gem_ruby: 2, nope: 3, cobalt_ore: 2.9 }, band: 'Z', raid: 'raid_9', raidSteps: 99 });
     expect(c).toMatchObject({ profession: null, specialization: null, skill: 200, xp: 0, stash: { cobalt_ore: 2 }, band: 'D', raid: 'raid_3', raidSteps: 24 });
     expect(c.forge).toMatchObject({ hearth: 3, bellows: 1 });
+    expect(cleanCrafting({ villageCamp: 'yes' }).villageCamp).toBe(false);
   });
 
   it('a Blacksmith needs a known specialization; the others carry none', () => {

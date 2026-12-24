@@ -3,8 +3,9 @@
   // navigating away while its job keeps running. View state, never persisted.
   const keptBags = new Map();
   // Per single-drop job id: the rows it was started with, so a finished result is always shown against the
-  // rows it was computed for, even after the drop is edited.
+  // rows it was computed for, even after the drop is edited, and which drop they were for.
   const keptRows = new Map();
+  const dropPrint = (d) => JSON.stringify([d?.slot, d?.realm, d?.item]);
 </script>
 
 <script>
@@ -50,7 +51,7 @@
   import DropSetCard from '../drop/DropSetCard.svelte';
   import DropDeepCheck from '../drop/DropDeepCheck.svelte';
   import DropMetricTables from '../drop/DropMetricTables.svelte';
-  import { itemSummary, signedPct, dropStatRows, dropStatLines } from '../drop/dropFormat.js';
+  import { itemDetails, signedPct, dropStatRows, dropStatLines } from '../drop/dropFormat.js';
   import StatTable from '../ui/StatTable.svelte';
   import Panel from '../ui/Panel.svelte';
   import Tabs from '../ui/Tabs.svelte';
@@ -208,6 +209,13 @@
   const singleCards = $derived(setCards(shownRows, singleResults));
   const singleStale = $derived(!!singleJob && (isStale(singleJob) || (requestJson !== null && JSON.stringify(singleJob.request) !== requestJson)));
   const singleBusy = $derived(singleJob?.status === 'queued' || singleJob?.status === 'running');
+  // Apply writes the drop as it is now, so it must still be the one the cards judged. Staleness alone does not
+  // block it: applying to one set makes the check stale, and the same drop may then go to the other.
+  const applyBlock = $derived(
+    !singleJob ? ''
+      : ran ? (ran.drop === dropPrint(drop) ? '' : 'The drop changed since this check. Check it again first.')
+        : singleStale ? 'This check is out of date. Check the drop again first.' : '',
+  );
 
   function checkDrop(req = request) {
     if (!req) return;
@@ -226,7 +234,7 @@
         return tallyChips(tally(setCards(snapRows, byPreset), []));
       },
     });
-    keptRows.set(id, { rows: snapRows });
+    keptRows.set(id, { rows: snapRows, drop: dropPrint(drop) });
   }
 
   function runMoreSingle() {
@@ -238,11 +246,11 @@
     queueMicrotask(() => checkDrop(request));
   }
 
-  function applyTo(setKey) {
-    const sets = singleCards.find((c) => c.setKey === setKey);
+  /** Put the single drop (or a loot-bag `entry`) into a set; `presets` is how many presets wear that set. */
+  function applyTo(setKey, entry = null, presets = singleCards.find((c) => c.setKey === setKey)?.presetNames.length ?? 0) {
     const label = setLabelOf(setKey);
-    const ok = rosterStore.applyDropToSet(setKey);
-    if (ok) setStatus?.(`Applied to ${label}: ${sets?.presetNames.length ?? 0} preset(s) updated`);
+    const ok = rosterStore.applyDropToSet(setKey, entry);
+    if (ok) setStatus?.(`Applied to ${label}: ${presets} preset${presets === 1 ? '' : 's'} updated`);
     else setStatus?.(`Could not apply to ${label}`);
     return ok;
   }
@@ -435,11 +443,10 @@
     setStatus?.(`Loaded ${entry.name} into Single drop`);
   }
 
-  /** Apply a loot-bag item without leaving the bag: it becomes the saved drop, goes into the set, and leaves the list. */
+  /** Apply a loot-bag item without leaving the bag: it goes into the set and leaves the list. The Single drop stays as it was. */
   function applyEntry(entry, setKey) {
-    rosterStore.startDrop(entry.slot, entry.realm);
-    rosterStore.setDropItem(entry.item);
-    if (!applyTo(setKey)) return;
+    const row = bag.rows[bag.entries.findIndex((e) => e.key === entry.key)] ?? [];
+    if (!applyTo(setKey, entry, row.filter((r) => r.setKey === setKey).length)) return;
     const cur = keptBags.get(character.id);
     if (cur) keptBags.set(character.id, { ...cur, applied: [...(cur.applied ?? []), dropKeyOf(entry)] });
     if (expandedKey === entry.key) expandedKey = null;
@@ -492,9 +499,7 @@
   function applyCombo(set) {
     const done = [];
     for (const { entry } of set.picks) {
-      rosterStore.startDrop(entry.slot, entry.realm);
-      rosterStore.setDropItem(entry.item);
-      if (rosterStore.applyDropToSet(set.setKey)) done.push(entry);
+      if (rosterStore.applyDropToSet(set.setKey, entry)) done.push(entry);
     }
     const cur = keptBags.get(character.id);
     if (cur) keptBags.set(character.id, { ...cur, applied: [...(cur.applied ?? []), ...done.map(dropKeyOf)] });
@@ -527,25 +532,27 @@
 
 {#if drop}
   <div class="page">
-    <div class="tabs-row">
+    <div class="tabs-row" hidden={TABS.length < 2}>
       <Tabs items={TABS} bind:value={view} label="Drop Check" idPrefix="dc" hideSingle onchange={pickTab} />
     </div>
 
     {#if view !== 'bag' || !bagShown}
-      <div id="dc-panel-single" role="tabpanel" class="grid">
+      <div id="dc-panel-single" role="tabpanel" class="grid" class:checked={!!singleJob}>
         <div class="col setup">
-          <Panel title="Drop" scope="tool">
-            <!-- pick the slot on the left, describe the drop on the right; stacked when the column is narrow -->
-            <div class="drop-body">
-              <div class="pick">
-                {#if unlocked}
+          <div class="slot-drop">
+            <Panel title="Drop" scope="tool">
+              {#if unlocked}
+                <div>
                   <SegmentedControl
                     label="Realm"
                     value={realm}
                     options={[{ value: 'base', label: 'Base realm' }, { value: 'oblivion', label: 'Oblivion' }]}
                     onchange={(v) => rosterStore.setDropRealm(v)}
                   />
-                {/if}
+                </div>
+              {/if}
+              <!-- pick the slot, with what is worn there beside it; then describe the drop under both -->
+              <div class="pick">
                 <SlotSilhouette
                   items={character.equipment[silhouetteSet].items}
                   {realm}
@@ -554,22 +561,31 @@
                   onSelect={(s) => rosterStore.setDropSlot(s)}
                   label="Drop"
                 />
-                <!-- one small card per set: label and Copy on one line, the item under them -->
                 <ul class="equipped" aria-label="Currently equipped in this slot">
                   {#each equippedNow as e (e.key)}
-                    <li>
+                    {@const d = itemDetails(e.item)}
+                    <li class="rarity-card rarity-{d?.rarity?.toLowerCase() ?? 'unknown'}" class:is-empty={!d}>
                       <div class="eq-head">
-                        <span class="cap-label">{e.label}</span>
+                        <span class="eq-set">{e.label}</span>
                         <Button
-                          variant="ghost"
+                          variant="secondary"
                           size="small"
                           disabled={!e.item}
                           reason="Nothing equipped in this slot"
                           onclick={() => copyEquipped(e)}
                         >Copy into drop</Button>
                       </div>
-                      <span class="soft">{itemSummary(e.item)}</span>
-                      {#if e.item?.forge}<span class="soft" data-testid="forge-lost">Its temporary gem, seal and kits leave with it.</span>{/if}
+                      {#if d}
+                        {#if d.title}<p class="eq-title">{d.title}</p>{/if}
+                        {#if d.rows.length}
+                          <dl class="eq-stats">
+                            {#each d.rows as r, k (k)}<div><dt>{r.label}</dt><dd class="stat-value">{r.text}</dd></div>{/each}
+                          </dl>
+                        {/if}
+                      {:else}
+                        <p class="hint">empty</p>
+                      {/if}
+                      {#if e.item?.forge}<p class="hint" data-testid="forge-lost">Changing this item destroys the jewel in its temporary socket (one put in before 3.0.9 goes back to the Stash once). Its temporary seal and kits are lost too.</p>{/if}
                     </li>
                   {/each}
                 </ul>
@@ -577,129 +593,135 @@
               <div class="edit">
                 <ItemEditor value={drop.item} {realm} {...{ slot }} class={character.class} onchange={(item) => rosterStore.setDropItem(item)} />
                 {#if dropRows.length}
-                  <StatTable rows={dropRows} playerClass={character.class} caption="Stats of this drop" />
+                  <StatTable mode="plain" rows={dropRows} playerClass={character.class} caption="Stats of this drop" />
                 {/if}
                 <div class="discard">
                   <Button variant="ghost" size="small" onclick={() => { rosterStore.discardDrop(); setStatus?.('Drop discarded'); }}>Discard this drop</Button>
                 </div>
               </div>
-            </div>
-          </Panel>
-
-          <Panel title="Measure" scope="tool">
-            <div class="measure">
-            <div class="group">
-              {#if realm === 'base'}
-                <div class="block">
-                  <span class="cap-label">Compare against</span>
-                  <SegmentedControl label="Compare against" value={dropSets} options={SETS} onchange={(v) => setPrefs({ dropSets: v })} />
-                </div>
-              {/if}
-              <div class="presets">
-                <Select
-                  label="Presets"
-                  value={scopeId}
-                  options={[{ value: 'all', label: 'All presets' }, ...scopedPresets.map((p) => ({ value: p.id, label: p.name }))]}
-                  onchange={(v) => (scope = v)}
-                />
-              </div>
-            </div>
-            <div class="group goals-group" role="group" aria-labelledby="dc-measure-what">
-              <span class="cap-label" id="dc-measure-what">Goals</span>
-              <GoalProfile
-                profiles={character.dropCheck.profiles}
-                activeId={character.dropCheck.activeProfileId}
-                max={DROP_PROFILE_MAX}
-                onselect={(id) => rosterStore.selectDropProfile(id)}
-                onadd={(name, from) => rosterStore.addDropProfile(name, { copyFrom: from })}
-                onrename={(id, name) => rosterStore.renameDropProfile(id, name)}
-                onremove={(id) => rosterStore.removeDropProfile(id)}
-              />
-              <DropGoalList
-                resolved={resolvedGoals}
-                {character}
-                characters={others}
-                {realm}
-                max={DROP_GOAL_MAX}
-                onadd={(g) => rosterStore.addDropGoal(g)}
-                onupdate={(id, g) => rosterStore.updateDropGoal(id, g)}
-                onremove={(id) => rosterStore.removeDropGoal(id)}
-              />
-            </div>
-            <div class="block effort">
-              <span class="cap-label">Effort</span>
-              <div class="effort-line">
-                <SegmentedControl label="Effort" bind:value={precision} options={EFFORT} onchange={() => (maxNOverride = null)} />
-                <p class="hint">More effort spots smaller differences and takes longer. If an item stays too close to call, the check says so.</p>
-              </div>
-              <details class="basis">
-                <summary>How this works</summary>
-                <p>
-                  Each comparison starts with a few fights and adds more until the item is clearly better or clearly worse, or until it reaches a limit and is reported as too close to call.
-                  A drop gets the Godstone and the permanent gem, seal and kits of its slot. The temporary ones leave with the item it replaces.
-                  Every goal is checked on its own, and a preset's verdict weighs all its goals together.
-                  Effort sets the smallest difference it tries to spot: {EFFORT.map(({ value: k }) => k).map((k) => `${+(DROP_PRECISION[k].rel * 100).toFixed(2)}%`).join(', ')} of DPS, clear time or reward, and {EFFORT.map(({ value: k }) => k).map((k) => +(DROP_PRECISION[k].prob * 100).toFixed(2)).join(', ')} points of a clear chance, survival or win rate (Quick, Standard, Thorough).
-                  The limit is {EFFORT.map(({ value: k }) => k).map((k) => fmtCount(DROP_PRECISION[k].maxN)).join(', ')} fights per build and goal.
-                </p>
-              </details>
-              {#if request}<RunEstimate bound="upper" fights={dropFights(request, request.maxN ?? DROP_PRECISION[precision].maxN)} />{/if}
-            </div>
-            </div>
-            {#snippet footer()}
-              <Button variant="primary" disabled={!request || singleBusy} reason={!hasStats ? 'Enter at least one stat for the drop' : !rows.length ? 'No preset wears Set 1' : !anyGoal ? 'Add a goal to measure' : !realmGoals.length ? `No goal judges ${realm === 'oblivion' ? 'Oblivion' : 'base-realm'} drops` : !request ? 'No goal judges the chosen presets' : ''} loading={singleBusy} busyLabel="Checking…" onclick={() => checkDrop()}>
-                Check drop
-              </Button>
-              {#if singleBusy}<Button variant="ghost" onclick={() => cancelJob(singleJob.id)}>Cancel</Button>{/if}
-            {/snippet}
-          </Panel>
+            </Panel>
+          </div>
+          <div class="slot-deep">
+            <Panel title="Deep check" scope="tool">
+              <DropDeepCheck {character} {realm} {drop} resolved={resolvedGoals} {precision} {hasStats} signature={() => storeSignature()} {setStatus} />
+            </Panel>
+          </div>
         </div>
 
         <div class="col results">
-          <Panel title="Verdict by gear set" level="primary" scope="tool" stale={singleStale}>
-            {#if !hasStats}
-              <EmptyState title="No stats yet" text="Enter at least one stat for the drop to see verdicts." />
-            {:else}
-              {#if singleJob}
-                <RunProgress segments={segmentsOf(singleJob)} />
-                <RunPulse job={singleJob} />
-              {/if}
-              {#if singleJob?.status === 'failed'}
-                <Banner variant="error" lead="The check failed.">{singleJob.error}</Banner>
-              {:else if singleJob?.status === 'cancelled'}
-                <Banner variant="info" lead="Cancelled.">Finished presets are shown; the rest show only the quick estimate.</Banner>
-              {/if}
-              {#if singleStale}
-                <Banner variant="warn" lead="Out of date.">The drop, your gear or the settings changed since this check. Check the drop again for up-to-date verdicts.</Banner>
-              {/if}
-              {#if !singleJob}
-                <Banner variant="estimate" lead="Not checked yet.">The figures below are quick estimates from auto-attacks only. Press Check drop for a real verdict.</Banner>
-              {/if}
-              {#if !rows.length}
-                <Banner variant="info" lead="Nothing to compare.">No preset wears Set 1. Switch Compare against to Both sets, or give a preset Set 1.</Banner>
-              {:else if !anySheet}
-                <p class="hint">
-                  These presets have no in-game stats entered, so the numbers come from the app's own calculation.
-                  <button type="button" class="link" onclick={() => onNavigate('builds/sheet')}>Enter your in-game stats</button> for more exact results.
-                </p>
-              {/if}
-              {#if singleJob?.status === 'finished' && !singleStale}
-                <DropMetricTables cards={singleCards} />
-              {/if}
-              <div class="cards">
-                {#each singleCards as c (c.setKey)}
-                  <DropSetCard
-                    card={c}
-                    phase={stateOf(singleJob)}
-                    onapply={applyTo}
-                    onrunmore={singleJob?.status === 'finished' && !singleStale && runMoreRequest(request) ? runMoreSingle : null}
+          <div class="slot-measure">
+            <Panel title="Measure" scope="tool">
+              <div class="measure">
+              <div class="group">
+                {#if realm === 'base'}
+                  <div class="block">
+                    <span class="cap-label">Compare against</span>
+                    <SegmentedControl label="Compare against" value={dropSets} options={SETS} onchange={(v) => setPrefs({ dropSets: v })} />
+                  </div>
+                {/if}
+                <div class="presets">
+                  <Select
+                    label="Presets"
+                    value={scopeId}
+                    options={[{ value: 'all', label: 'All presets' }, ...scopedPresets.map((p) => ({ value: p.id, label: p.name }))]}
+                    onchange={(v) => (scope = v)}
                   />
-                {/each}
+                </div>
               </div>
-            {/if}
-          </Panel>
-          <Panel title="Deep check" scope="tool">
-            <DropDeepCheck {character} {realm} {drop} resolved={resolvedGoals} {precision} {hasStats} signature={() => storeSignature()} {setStatus} />
-          </Panel>
+              <div class="group goals-group" role="group" aria-labelledby="dc-measure-what">
+                <span class="cap-label" id="dc-measure-what">Goals</span>
+                <GoalProfile
+                  profiles={character.dropCheck.profiles}
+                  activeId={character.dropCheck.activeProfileId}
+                  max={DROP_PROFILE_MAX}
+                  onselect={(id) => rosterStore.selectDropProfile(id)}
+                  onadd={(name, from) => rosterStore.addDropProfile(name, { copyFrom: from })}
+                  onrename={(id, name) => rosterStore.renameDropProfile(id, name)}
+                  onremove={(id) => rosterStore.removeDropProfile(id)}
+                />
+                <DropGoalList
+                  resolved={resolvedGoals}
+                  {character}
+                  characters={others}
+                  {realm}
+                  max={DROP_GOAL_MAX}
+                  onadd={(g) => rosterStore.addDropGoal(g)}
+                  onupdate={(id, g) => rosterStore.updateDropGoal(id, g)}
+                  onremove={(id) => rosterStore.removeDropGoal(id)}
+                />
+              </div>
+              <div class="block effort">
+                <span class="cap-label">Effort</span>
+                <div class="effort-line">
+                  <SegmentedControl label="Effort" bind:value={precision} options={EFFORT} onchange={() => (maxNOverride = null)} />
+                  <p class="hint">More effort spots smaller differences and takes longer. If an item stays too close to call, the check says so.</p>
+                </div>
+                <details class="basis">
+                  <summary>How this works</summary>
+                  <p>
+                    Each comparison starts with a few fights and adds more until the item is clearly better or clearly worse, or until it reaches a limit and is reported as too close to call.
+                    A drop gets the Godstone and the permanent gem, seal and kits of its slot. Changing the item destroys the jewel in its temporary socket (one put in before 3.0.9 goes back to the Stash once); its temporary seal and kits are lost too.
+                    Every goal is checked on its own, and a preset's verdict weighs all its goals together.
+                    Effort sets the smallest difference it tries to spot: {EFFORT.map(({ value: k }) => k).map((k) => `${+(DROP_PRECISION[k].rel * 100).toFixed(2)}%`).join(', ')} of DPS, clear time or reward, and {EFFORT.map(({ value: k }) => k).map((k) => +(DROP_PRECISION[k].prob * 100).toFixed(2)).join(', ')} points of a clear chance, survival or win rate (Quick, Standard, Thorough).
+                    The limit is {EFFORT.map(({ value: k }) => k).map((k) => fmtCount(DROP_PRECISION[k].maxN)).join(', ')} fights per build and goal.
+                  </p>
+                </details>
+                {#if request}<RunEstimate bound="upper" fights={dropFights(request, request.maxN ?? DROP_PRECISION[precision].maxN)} />{/if}
+              </div>
+              </div>
+              {#snippet footer()}
+                <Button variant={singleJob?.status === 'finished' && !singleStale ? 'secondary' : 'primary'} disabled={!request || singleBusy} reason={!hasStats ? 'Enter at least one stat for the drop' : !rows.length ? 'No preset wears Set 1' : !anyGoal ? 'Add a goal to measure' : !realmGoals.length ? `No goal judges ${realm === 'oblivion' ? 'Oblivion' : 'base-realm'} drops` : !request ? 'No goal judges the chosen presets' : ''} loading={singleBusy} busyLabel="Checking…" onclick={() => checkDrop()}>
+                  Check drop
+                </Button>
+                {#if singleBusy}<Button variant="ghost" onclick={() => cancelJob(singleJob.id)}>Cancel</Button>{/if}
+              {/snippet}
+            </Panel>
+          </div>
+          <div class="slot-verdict">
+            <Panel title="Verdict by gear set" level="primary" scope="tool" stale={singleStale}>
+              {#if !hasStats}
+                <EmptyState title="No stats yet" text="Enter at least one stat for the drop to see verdicts." />
+              {:else}
+                {#if singleJob}
+                  <RunProgress segments={segmentsOf(singleJob)} />
+                  <RunPulse job={singleJob} />
+                {/if}
+                {#if singleJob?.status === 'failed'}
+                  <Banner variant="error" lead="The check failed.">{singleJob.error}</Banner>
+                {:else if singleJob?.status === 'cancelled'}
+                  <Banner variant="info" lead="Cancelled.">A gear set shows a verdict once every check for it has finished. The rest show only the quick estimate.</Banner>
+                {/if}
+                {#if singleStale}
+                  <Banner variant="warn" lead="Out of date.">The drop, your gear or the settings changed since this check. Check the drop again for up-to-date verdicts.</Banner>
+                {/if}
+                {#if !singleJob}
+                  <Banner variant="estimate" lead="Not checked yet.">The figures below are quick estimates from auto-attacks only. Press Check drop for a real verdict.</Banner>
+                {/if}
+                {#if !rows.length}
+                  <Banner variant="info" lead="Nothing to compare.">No preset wears Set 1. Switch Compare against to Both sets, or give a preset Set 1.</Banner>
+                {:else if !anySheet}
+                  <p class="hint">
+                    These presets have no in-game stats entered, so the numbers come from the app's own calculation.
+                    <button type="button" class="link" onclick={() => onNavigate('builds/sheet')}>Enter your in-game stats</button> for more exact results.
+                  </p>
+                {/if}
+                <div class="cards">
+                  {#each singleCards as c (c.setKey)}
+                    <DropSetCard
+                      card={c}
+                      phase={stateOf(singleJob)}
+                      onapply={(setKey) => applyTo(setKey)}
+                      blocked={applyBlock}
+                      onrunmore={singleJob?.status === 'finished' && !singleStale && runMoreRequest(request) ? runMoreSingle : null}
+                    />
+                  {/each}
+                </div>
+                {#if singleJob?.status === 'finished' && !singleStale}
+                  <DropMetricTables cards={singleCards} />
+                {/if}
+              {/if}
+            </Panel>
+          </div>
         </div>
       </div>
     {:else}
@@ -710,21 +732,27 @@
           </p>
           <ImportPointer what="a loot bag" />
           {#if batchError}<Banner variant="error">{batchError}</Banner>{/if}
-          <div class="row">
-            <span class="cap-label">Compare against</span>
-            <SegmentedControl label="Compare against" value={dropSets} options={SETS} onchange={(v) => setPrefs({ dropSets: v })} />
-          </div>
-          <div class="row">
-            <span class="cap-label">Effort</span>
-            <SegmentedControl label="Effort" bind:value={precision} options={EFFORT} />
-          </div>
-          <div class="row">
-            <Checkbox checked={prefs.dropCombine} label="Also find the best combination" onchange={(v) => setPrefs({ dropCombine: v })} />
-            <span class="hint">Checks the drops together: what is still worth equipping once the best ones are on.</span>
-          </div>
-          <div class="row">
-            <Checkbox checked={prefs.dropQuality100} label="Also check each drop at Quality 100" onchange={(v) => setPrefs({ dropQuality100: v })} />
-            <span class="hint">What a drop would be worth tempered to Quality 100: every secondary stat at its maximum for the item's level. Simulates each drop twice.</span>
+          <div class="bag-options">
+            <div class="group">
+              <div class="block">
+                <span class="cap-label">Compare against</span>
+                <SegmentedControl label="Compare against" value={dropSets} options={SETS} onchange={(v) => setPrefs({ dropSets: v })} />
+              </div>
+              <div class="block">
+                <span class="cap-label">Effort</span>
+                <SegmentedControl label="Effort" bind:value={precision} options={EFFORT} />
+              </div>
+            </div>
+            <div class="group">
+              <div class="option">
+                <Checkbox checked={prefs.dropCombine} label="Also find the best combination" onchange={(v) => setPrefs({ dropCombine: v })} />
+                <p class="hint">Checks the drops together: what is still worth equipping once the best ones are on.</p>
+              </div>
+              <div class="option">
+                <Checkbox checked={prefs.dropQuality100} label="Also check each drop at Quality 100" onchange={(v) => setPrefs({ dropQuality100: v })} />
+                <p class="hint">What a drop would be worth tempered to Quality 100: every secondary stat at its maximum for the item's level. Simulates each drop twice.</p>
+              </div>
+            </div>
           </div>
           {#if bagRequest}
             <RunEstimate bound="upper" fights={dropFights(bagRequest, DROP_PRECISION[precision].maxN)} />
@@ -817,6 +845,8 @@
                           : 'One drop on its own: these are its figures from the list below.'}
                       </p>
                       <DropSetCard card={s.card} phase="idle" count={s.picks.length} onapply={() => applyCombo(s)} />
+                    {:else if s.gone}
+                      <p class="hint" data-testid="combo-gone">A drop in this combination left the list, so it needs a re-check. Check again to measure what is left.</p>
                     {:else}
                       <p class="hint">The combination as a whole was not measured.</p>
                     {/if}
@@ -992,42 +1022,52 @@
 {/if}
 
 <style>
-  .cap-label { font-size: var(--fs-11); font-weight: var(--fw-heavy); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--text-soft); }
-  .page { display: grid; gap: var(--sp-4); padding-top: var(--sp-4); min-width: 0; }
-  /* The setup column is as wide as the slot picker and a full item editor side by side; the verdict takes the
-     rest, and on a wide screen its set cards sit side by side. */
-  .grid { display: grid; grid-template-columns: minmax(22rem, 58rem) minmax(24rem, 1fr); gap: var(--sp-4); align-items: start; }
-  .col,
-  .stack { display: grid; gap: var(--sp-4); min-width: 0; }
-  .setup { container-type: inline-size; }
+  .cap-label { font-size: var(--fs-12); font-weight: var(--fw-medium); color: var(--text-muted); }
+  .page { display: grid; gap: var(--sp-4); min-width: 0; }
+  /* Left: the drop (pick the slot, describe it) and the deep check. Right: what to measure and the verdict. */
+  .grid { display: grid; grid-template-columns: minmax(22rem, 40rem) minmax(24rem, 1fr); gap: var(--gutter); align-items: start; }
+  .col { display: flex; flex-direction: column; gap: var(--gutter); min-width: 0; }
+  .stack { display: grid; gap: var(--gutter); min-width: 0; }
+  .col > div { min-width: 0; }
+  .slot-drop { container-type: inline-size; }
+  /* Once a check has run, its verdict leads the column. */
+  .grid.checked .results .slot-verdict { order: -1; }
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(30rem, 100%), 1fr)); gap: var(--sp-3); align-items: start; }
-  .block { display: grid; gap: var(--sp-2); align-content: start; }
+  .block { display: grid; gap: var(--sp-2); align-content: start; justify-items: start; }
   .row { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
-  .drop-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
-  .pick, .edit { display: grid; gap: var(--sp-3); align-content: start; min-width: 0; }
+  .pick { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: var(--sp-4); }
+  .edit { display: grid; gap: var(--sp-4); align-content: start; min-width: 0; padding-top: var(--sp-4); border-top: 1px solid var(--line-hairline); }
   .discard { display: flex; justify-content: flex-end; }
-  @container (min-width: 50rem) {
-    .drop-body { grid-template-columns: 17rem minmax(0, 1fr); gap: var(--sp-6); }
-    .edit { padding-left: var(--sp-6); border-left: 1px solid var(--line-hairline); }
+  @container (min-width: 30rem) {
+    .pick { grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr); align-items: start; justify-items: stretch; }
   }
-  .equipped { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); font-size: var(--fs-12); }
-  .equipped li { display: grid; gap: var(--sp-1); padding: var(--sp-2); background: var(--surface-2); border: 1px solid var(--line-hairline); border-radius: var(--r-1); }
-  .eq-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+  .equipped { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); align-content: start; width: 100%; min-width: 0; }
+  .equipped li { display: grid; gap: var(--sp-2); padding: var(--sp-3); min-width: 0; }
+  .eq-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+  .eq-set { font-size: var(--fs-13); font-weight: var(--fw-medium); color: var(--text-muted); }
+  .eq-title { margin: 0; font-size: var(--fs-14); font-weight: var(--fw-medium); color: var(--r-up, var(--text-ink)); }
+  .eq-stats { margin: 0; display: grid; gap: 2px; font-size: var(--fs-13); }
+  .eq-stats div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-3); }
+  .eq-stats dt { color: var(--text-soft); min-width: 0; }
+  .eq-stats dd { margin: 0; color: var(--text-ink); }
   /* Measure: what to compare against | what to measure, then Effort across the panel */
   .measure { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: var(--sp-4) var(--sp-6); }
-  .group { display: grid; gap: var(--sp-3); align-content: start; min-width: 0; }
+  .group { display: grid; gap: var(--sp-4); align-content: start; min-width: 0; }
   .presets { max-width: 20rem; }
-  .goals-group { grid-column: 1 / -1; }
-  .effort { grid-column: 1 / -1; }
+  .goals-group { grid-column: 1 / -1; gap: var(--sp-2); }
+  .effort { grid-column: 1 / -1; justify-items: stretch; }
   .effort-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); }
-  .effort-line .hint { flex: 1 1 18rem; max-width: 46ch; }
-  .soft,
-  .hint { color: var(--text-soft); font-size: var(--fs-12); margin: 0; }
-  .basis { font-size: var(--fs-12); color: var(--text-muted); }
-  .basis summary { cursor: pointer; color: var(--brass-400); }
+  .effort-line .hint { flex: 1 1 18rem; }
+  .hint { color: var(--text-muted); font-size: var(--fs-13); margin: 0; max-width: 75ch; }
+  .soft { color: var(--text-soft); }
+  .basis { font-size: var(--fs-13); color: var(--text-muted); max-width: 75ch; }
+  .basis summary { cursor: pointer; color: var(--accent-400); }
   .basis p { margin: var(--sp-2) 0 0; }
-  .link { background: none; border: none; padding: 0; color: var(--brass-200); text-decoration: underline dotted; cursor: pointer; font: inherit; }
-  .summary { display: flex; flex-wrap: wrap; gap: var(--sp-4); font-size: var(--fs-13); color: var(--text-soft); }
+  .link { background: none; border: none; padding: 0; color: var(--accent-400); text-decoration: underline; cursor: pointer; font: inherit; }
+  .bag-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr)); gap: var(--sp-4) var(--sp-6); }
+  .option { display: grid; gap: var(--sp-1); }
+  .summary { display: flex; flex-wrap: wrap; gap: var(--sp-2); font-size: var(--fs-13); color: var(--text-soft); }
+  .summary .v { padding: var(--sp-1) var(--sp-3); border-radius: var(--r-pill); background: var(--surface-3); }
   .summary .up { color: var(--verdict-up); }
   .summary .down { color: var(--verdict-down); }
   .summary .side { color: var(--verdict-side); }
@@ -1037,46 +1077,52 @@
     grid-template-columns: minmax(180px, 1.3fr) minmax(160px, 2fr) minmax(130px, 1fr) minmax(130px, 0.9fr);
     gap: var(--sp-3);
     align-items: center;
-    padding: var(--sp-2) 0;
+    padding: var(--sp-2);
     border-bottom: 1px solid var(--line-hairline);
     min-width: 0;
   }
   .trow.thead { align-items: end; border-bottom-color: var(--line-rule); }
-  .trow.rank.open { background: var(--surface-3); }
+  .trow.rank.open { background: var(--surface-3); border-radius: var(--r-1) var(--r-1) 0 0; }
   .trow.skipped { grid-template-columns: minmax(180px, 1fr) auto; }
   .right { text-align: right; }
-  .toggle { display: flex; gap: var(--sp-2); align-items: center; background: none; border: none; color: inherit; text-align: left; cursor: pointer; padding: 0; font: inherit; min-width: 0; }
+  .toggle { display: flex; gap: var(--sp-2); align-items: center; background: none; border: none; color: inherit; text-align: left; cursor: pointer; padding: 0; font: inherit; min-width: 0; min-height: var(--control-h); }
   .toggle:focus-visible { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-offset); }
-  .name { display: block; font-weight: var(--fw-bold); font-size: var(--fs-13); overflow-wrap: anywhere; }
-  .meta { display: block; font-size: var(--fs-12); color: var(--text-soft); }
-  .delta { display: grid; justify-items: end; font-size: var(--fs-12); }
-  .delta .v { font-weight: var(--fw-bold); color: var(--text-ink); }
+  .name { display: block; font-weight: var(--fw-medium); font-size: var(--fs-14); overflow-wrap: anywhere; }
+  .meta { display: block; font-size: var(--fs-12); color: var(--text-muted); }
+  .delta { display: grid; justify-items: end; font-size: var(--fs-12); text-align: right; }
+  .delta .v { font-size: var(--fs-14); font-weight: var(--fw-bold); color: var(--text-ink); }
   .delta .v.up { color: var(--verdict-up); }
   .delta .v.down { color: var(--verdict-down); }
   .delta .est,
   .delta .ci { color: var(--text-soft); }
   .skip { color: var(--status-warn); font-size: var(--fs-12); }
   .drop-stats { display: grid; gap: var(--sp-1); }
-  .stat-lines { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); margin: 0; font-size: var(--fs-12); }
+  .stat-lines { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); margin: 0; font-size: var(--fs-13); }
   .stat-lines div { display: flex; gap: var(--sp-2); align-items: baseline; }
   .stat-lines dt { color: var(--text-soft); }
   .stat-lines dd { margin: 0; color: var(--text-ink); }
-  .expand { padding: var(--sp-3) 0 var(--sp-4); display: grid; gap: var(--sp-3); border-bottom: 1px solid var(--line-hairline); }
-  .combos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(30rem, 100%), 1fr)); gap: var(--sp-4); align-items: start; }
+  .expand { padding: var(--sp-3) var(--sp-2) var(--sp-4); display: grid; gap: var(--sp-3); justify-items: start; border-bottom: 1px solid var(--line-hairline); }
+  .expand > .cards,
+  .expand > .drop-stats { justify-self: stretch; }
+  .combos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(30rem, 100%), 1fr)); gap: var(--sp-6); align-items: start; }
   .combo { display: grid; gap: var(--sp-2); align-content: start; min-width: 0; }
-  .picks { margin: 0; padding-left: var(--sp-5); display: grid; gap: var(--sp-1); }
+  .picks { margin: 0; padding-left: var(--sp-5); display: grid; gap: var(--sp-2); }
   .picks li { min-width: 0; }
   .pick-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
   .pick-id { flex: 1 1 12rem; min-width: 0; }
   .pick-alone { display: inline-flex; align-items: center; gap: var(--sp-2); }
   .pick-alone .meta { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
-  @media (max-width: 1023px) {
+  @media (max-width: 1279px) {
     .grid { grid-template-columns: minmax(0, 1fr); }
   }
   @media (max-width: 700px) {
-    .results { order: -1; }
+    /* one column: the panels order themselves, and a verdict comes first */
+    .col { display: contents; }
+    .grid.checked .slot-verdict { order: -1; }
+    .slot-deep { order: 1; }
     .trow { grid-template-columns: minmax(0, 1fr); }
-    .trow.thead { display: grid; }
-    .delta { justify-items: start; }
+    .trow.thead > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .delta { justify-items: start; text-align: left; }
+    .toggle { min-height: var(--hit); }
   }
 </style>

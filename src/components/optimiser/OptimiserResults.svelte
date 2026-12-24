@@ -19,7 +19,7 @@
   import Drawer from '../ui/Drawer.svelte';
   import RecommendedTree from '../transcendence/RecommendedTree.svelte';
   import { triesPerClear } from '../../lib/ui/winRateFormat.js';
-  import { goalWinRate, fortressDamage, resultText } from '../../lib/ui/optimiserView.js';
+  import { goalWinRate, fortressDamage, freesNodesText, resultText } from '../../lib/ui/optimiserView.js';
   import { isWinRateKind } from '../../lib/search/objectives.js';
   import { medalCostText } from '../../lib/search/relicProgression.js';
   import { appliedChanges } from '../../lib/search/applied.js';
@@ -73,6 +73,9 @@
       done(false);
     }
   }
+  // Axis ticks only: damage figures run to billions, which in full would print over each other.
+  const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+  const tick = (x) => (view.unit !== 'p' && Math.abs(x) >= 10000 ? `${x > 0 ? '+' : ''}${compact.format(x)}` : fmtSigned(view.unit, x));
   const SEAT = { attacker: 'I attack', defender: 'I defend' };
 </script>
 
@@ -132,7 +135,7 @@
   <div class="sticky">
     <div class="head" role="presentation">
       <span class="lbl">{view.unit === 'damage' ? `Average damage in ${view.window} s` : 'Result'} · likely range</span>
-      <ForestAxis domain={view.domain} title={axisTitle} format={(x) => fmtSigned(view.unit, x)} />
+      <ForestAxis domain={view.domain} title={axisTitle} format={tick} />
       <span class="lbl right">Change</span>
       <span class="lbl">Verdict</span>
     </div>
@@ -143,10 +146,12 @@
     {/if}
   </div>
 
-  {#each view.rows as row (row.key)}
+  {#each view.rows as row, i (row.key)}
     <div data-testid="result-row">
       <ResultRank
         {row}
+        index={i}
+        best={i === 0}
         unit={view.unit}
         domain={view.domain}
         {presetName}
@@ -185,6 +190,9 @@
           {/each}
           {#each r.changes.filter((c) => c.costNote) as c (c.id)}
             <p class="note num" data-testid="source-cost">{c.label}: {c.costNote}</p>
+          {/each}
+          {#each (r.writes ?? []).filter(freesNodesText) as g (g.title)}
+            <p class="note" data-testid="frees-nodes">{freesNodesText(g)}</p>
           {/each}
           {#if r.aux?.matchups?.length}
             <table class="matchups" data-testid="matchups">
@@ -246,23 +254,33 @@
 </Drawer>
 
 <style>
-  .table { border: 1px solid var(--line-rule); border-radius: var(--r-1); background: var(--surface-2); }
+  .table { container-type: inline-size; min-width: 0; }
   .table.busy { opacity: 0.55; }
   .sticky { position: sticky; top: var(--sticky-top, 0); z-index: 2; background: var(--surface-2); border-bottom: 1px solid var(--line-rule); }
+  /* a phone held sideways has no room for a row that stays */
+  @media (max-height: 520px) { .sticky { position: static; } }
   .head {
     display: grid;
-    grid-template-columns: minmax(calc(var(--sp-10) * 3.25), 1.9fr) minmax(calc(var(--sp-10) * 3.75), 1.3fr) calc(var(--sp-10) * 2.4) calc(var(--sp-10) * 3.75);
+    grid-template-columns: minmax(calc(var(--sp-10) * 3.25), 1.9fr) minmax(calc(var(--sp-10) * 3.75), 1.3fr) calc(var(--sp-10) * 5) calc(var(--sp-10) * 3.75);
     column-gap: calc(var(--sp-1) * 2.5);
     align-items: end;
-    padding: 0 var(--sp-4);
+    padding: 0 var(--sp-3);
   }
-  .lbl { font-size: var(--fs-11); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--text-muted); padding-bottom: var(--sp-1); }
+  .lbl { font-size: var(--fs-12); color: var(--text-muted); padding-bottom: var(--sp-1); }
   .lbl.right { text-align: right; }
-  .tools { display: flex; justify-content: flex-end; padding: var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--line-rule); }
-  .goal { padding: var(--sp-3); border-bottom: 1px solid var(--line-rule); }
+  .tools { display: flex; justify-content: flex-end; }
+  .goal { padding-bottom: var(--sp-3); }
+
+  /* Beside the setup the table is too narrow for four columns: the axis takes a line of its own, as the rows' bars do (ui/ResultRank). */
+  @container (max-width: 1000px) {
+    .head { grid-template-columns: minmax(0, 1fr) auto; }
+    .head > :global(:nth-child(2)) { grid-column: 1 / -1; grid-row: 2; }
+    .head > :global(:nth-child(3)),
+    .head > :global(:nth-child(4)) { display: none; }
+  }
   .note { margin: 0; padding: var(--sp-1) var(--sp-4) var(--sp-1) var(--sp-8); font-size: var(--fs-12); color: var(--text-soft); }
   .actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4) var(--sp-3) var(--sp-8); }
-  .matchups { margin: var(--sp-2) var(--sp-4) var(--sp-2) var(--sp-8); border-collapse: collapse; font-size: var(--fs-12); color: var(--text-soft); }
+  .matchups { display: block; overflow-x: auto; margin: var(--sp-2) var(--sp-4) var(--sp-2) var(--sp-8); border-collapse: collapse; font-size: var(--fs-13); color: var(--text-soft); }
   .matchups caption { text-align: left; padding-bottom: var(--sp-1); color: var(--text-muted); }
   .matchups th, .matchups td { text-align: left; padding: calc(var(--sp-1) * 0.5) var(--sp-3) calc(var(--sp-1) * 0.5) 0; font-weight: var(--fw-medium); }
   .basis { margin: 0 var(--sp-4) var(--sp-2) var(--sp-8); font-size: var(--fs-12); color: var(--text-muted); }
@@ -271,9 +289,13 @@
   .matchups .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
   .lines { margin: 0; display: grid; gap: var(--sp-2); }
   .lines div { display: grid; gap: calc(var(--sp-1) * 0.5); }
-  .lines dt { font-size: var(--fs-11); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--text-muted); }
+  .lines dt { font-size: var(--fs-12); color: var(--text-muted); }
   .lines dd { margin: 0; color: var(--text-ink); font-size: var(--fs-13); }
   .inactive { color: var(--status-warn); }
+  @container (max-width: 1000px) {
+    .note, .actions, .basis { padding-left: var(--sp-3); }
+    .matchups { margin-left: var(--sp-3); }
+  }
   @media (max-width: 700px) {
     .head { display: none; }
   }

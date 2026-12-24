@@ -23,7 +23,8 @@
         <span class="nm">{p.name}</span>
         {#if p.id === s.myPath?.id}<span class="tag">Yours</span>{/if}
       </span>
-      {#if p.specialization}<span class="kind">Blacksmithing</span>{/if}
+      <!-- the empty line keeps the descriptions level across the cards -->
+      <span class="kind">{p.specialization ? 'Blacksmithing' : ''}</span>
       <span class="gist">{guideOf(p.id).gist}</span>
       <span class="time">{time(p)}</span>
     </button>
@@ -31,32 +32,34 @@
 </div>
 
 <style>
-  .paths { display: grid; grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr)); gap: var(--sp-2); }
+  /* wraps with the last row filling the width, never leaving an empty cell */
+  .paths { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
   .path {
-    position: relative;
+    flex: 1 1 9rem;
     display: flex;
     flex-direction: column;
     gap: 2px;
     padding: var(--sp-3);
     text-align: left;
-    background: var(--surface-2);
-    border: 1px solid var(--line-rule);
+    background: var(--surface-3);
+    border: 1px solid transparent;
     border-radius: var(--r-2);
     color: var(--text-ink);
     cursor: pointer;
   }
-  .path:hover { background: var(--surface-3); border-color: var(--line-control); }
-  .path[aria-pressed='true'] { background: var(--surface-3); border-color: var(--brass-500); }
-  .path[aria-pressed='true']::before { content: ''; position: absolute; left: -1px; top: var(--sp-2); bottom: var(--sp-2); width: 3px; background: var(--ember-500); }
+  .path:hover { background: var(--surface-4); }
+  .path[aria-pressed='true'] { background: color-mix(in srgb, var(--accent-500) 13%, var(--surface-3)); border-color: var(--accent-500); }
+  .path[aria-pressed='true'] .nm { color: var(--accent-200); }
   .top { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-2); }
-  .nm { font-weight: var(--fw-bold); font-size: var(--fs-16); }
-  .kind { font-size: var(--fs-12); color: var(--text-muted); }
+  .nm { font-weight: var(--fw-medium); font-size: var(--fs-16); }
+  .kind { min-height: 1lh; font-size: var(--fs-12); color: var(--text-muted); }
   .gist { font-size: var(--fs-13); color: var(--text-soft); }
-  .time { margin-top: auto; padding-top: var(--sp-2); font-size: var(--fs-12); color: var(--brass-400); font-variant-numeric: lining-nums tabular-nums; }
-  .tag { padding: 0 var(--sp-2); font-size: var(--fs-11); border: 1px solid var(--brass-500); border-radius: var(--r-pill); color: var(--brass-200); }
+  .time { margin-top: auto; padding-top: var(--sp-2); font-size: var(--fs-13); color: var(--text-muted); font-variant-numeric: lining-nums tabular-nums; }
+  .path[aria-pressed='true'] .time { color: var(--text-ink); }
+  .tag { padding: 0 var(--sp-2); font-size: var(--fs-12); background: var(--surface-1); border-radius: var(--r-pill); color: var(--text-soft); }
   /* on a phone: name and time on one line, so that the setup below is not a long scroll away */
   @media (max-width: 700px) {
-    .path { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; padding: var(--sp-2) var(--sp-3); }
+    .path { flex-basis: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; padding: var(--sp-2) var(--sp-3); }
     .time { grid-area: 1 / 2; max-width: 9rem; margin: 0; padding: 0; text-align: right; }
     .top { justify-content: flex-start; }
     .kind { display: none; }

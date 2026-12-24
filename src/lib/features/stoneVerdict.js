@@ -1,21 +1,23 @@
 // Stone verdict (Character > Gear > Enchant stones): which owned stones no build can ever use, so they are
 // free to grind for Stone Dust (Game/stones.md §3). An app convention; it rests on:
-//   - a set has nine sockets and no socket restricts the stone type (stones.md §4), and one stone may sit in
-//     Set 1 and Set 2 at once, so a build needs at most nine stones and each stone at most once;
+//   - a base set has nine sockets, the Oblivion set twelve and a thirteenth once a Rift Chisel opens it, and no socket restricts the stone type (stones.md §4), and one stone may sit in
+//     Set 1 and Set 2 at once, so a build needs at most one stone per socket and each stone at most once;
 //   - a stone only adds stats (stones.md §5; simulation.md §Search, dominance), so a stone that carries every
 //     stat of another at an equal or higher value is never worse in its socket.
-// So a stone with nine or more owned stones ahead of it is never needed: any build that sockets it leaves one
-// of those nine free, and the swap loses nothing. Values are compared as they stand, after Amplify and at the
+// So a stone with as many owned stones ahead of it as a set has sockets is never needed: any build that sockets it
+// leaves one of those free, and the swap loses nothing. Values are compared as they stand, after Amplify and at the
 // Oblivion grade owned (neither is refunded by a grind). Inactive stones and base stones with no stat entered
 // get no verdict and do not count. A socketed stone counts but is never marked: the game cannot grind it.
 import { socketSlots } from '../game/gear.js';
 import { STONE_TYPES } from '../game/stones.js';
 import { stonePoolOf } from '../model/stones.js';
+import { socketedStoneIds } from '../model/equipment.js';
 import { stoneStatValue, oblivionPowerForQuality, oblivionPowerGradeMult, normalizeOblivionLevel } from '../engine/sources/stones.js';
 import { countUsage } from './resultUsage.js';
 
-// stones.md §4: 9 sockets per base set, 12 in the rift
-const socketCount = (type) => socketSlots(stonePoolOf(type) === 'oblivion' ? 'oblivion' : 'set1').length;
+// stones.md §4: 9 sockets per base set, 12 in the rift. The Rift Core's second place counts whether or not it is open:
+// a stone it could still take one day is not surplus.
+const socketCount = (type) => (stonePoolOf(type) === 'oblivion' ? socketSlots('oblivion').length + 1 : socketSlots('set1').length);
 
 /** Stone Dust from grinding one stone (stones.md §1 getStoneDustYield): by type, an Oblivion stone 4 + (grade - 1). */
 export function stoneDustYield(stone) {
@@ -39,12 +41,12 @@ const covers = (b, a) => [...a].every(([k, v]) => (b.get(k) ?? -Infinity) >= v);
 
 /**
  * @param {Array<Object>} stones  one pool of model stones (base or Oblivion)
- * @param {Array<Object>} [sets]  the equipment sets drawing on the pool ({enchantSlots}); their stones are never marked
+ * @param {Array<Object>} [sets]  the equipment sets drawing on the pool ({enchantSlots, riftSocket?}); their stones are never marked
  * @returns {Map<string, {kind: 'surplus', ahead: number, dust: number}>}  only the stones no build can use;
  *   `ahead` is how many owned stones give every one of its stats at an equal or higher value
  */
 export function stoneVerdicts(stones, sets = []) {
-  const socketed = new Set(sets.flatMap((s) => Object.values(s?.enchantSlots ?? {})).filter(Boolean));
+  const socketed = new Set(sets.flatMap((s) => [...socketedStoneIds(s)]));
   const judged = (stones ?? [])
     .filter((s) => s && s.activated !== false && (s.type === 'OBLIVION' || (s.stats ?? []).length > 0))
     .map((s) => ({ stone: s, worth: worth(s) }));

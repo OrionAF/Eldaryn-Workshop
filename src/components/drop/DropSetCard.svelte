@@ -10,7 +10,7 @@
    *
    * Props: card (features/dropView.js setCards entry), phase ('idle'|'queued'|'running'),
    * onapply(setKey), onrunmore() (null hides Run more), count (items the card applies: more than one for a
-   * loot bag's combination, which changes the Apply wording).
+   * loot bag's combination, which changes the Apply wording), blocked (why Apply is off, '' when it is not).
    */
   import VerdictChip from '../ui/VerdictChip.svelte';
   import ScopeChip from '../ui/ScopeChip.svelte';
@@ -20,7 +20,7 @@
   import { fmtContrast, fmtContrastCi, fmtCount, fmtScalar, nNeededText } from '../../lib/ui/statsFormat.js';
   import { signedPct } from './dropFormat.js';
 
-  let { card, phase = 'idle', onapply, onrunmore = null, count = 1 } = $props();
+  let { card, phase = 'idle', onapply, onrunmore = null, count = 1, blocked = '' } = $props();
   const id = $props.id();
 
   let confirming = $state(false);
@@ -119,8 +119,8 @@
     {#if onrunmore && card.unresolved}
       <Button variant="secondary" size="small" onclick={onrunmore}>Run more</Button>
     {/if}
-    {#if !confirming}
-      <Button variant={card.verdict === 'upgrade' && card.basis === 'sim' ? 'primary' : 'secondary'} size="small" onclick={() => (confirming = true)}>
+    {#if !confirming || blocked}
+      <Button variant={card.verdict === 'upgrade' && card.basis === 'sim' ? 'primary' : 'secondary'} size="small" disabled={!!blocked} reason={blocked} onclick={() => (confirming = true)}>
         Apply {count > 1 ? 'all ' : ''}to {card.setLabel}…
       </Button>
     {:else}
@@ -135,16 +135,17 @@
 
 <style>
   .card {
-    background: var(--surface-1);
-    border: 1px solid var(--line-rule);
+    container-type: inline-size;
+    background: var(--surface-3);
     border-radius: var(--r-2);
-    padding: var(--sp-3) var(--sp-4);
+    padding: var(--sp-4);
     display: grid;
     gap: var(--sp-2);
     min-width: 0;
   }
-  /* Too close to call: the neutral verdict colour on the card's edge, never up or down. */
-  .card.inconclusive { border-left: var(--sp-1) solid var(--verdict-side); }
+  /* The verdict is light on the card: green or red falls from the top; a close call stays neutral. */
+  .card[data-verdict='better'] { background: linear-gradient(180deg, var(--verdict-up-tint), transparent 120px), var(--surface-3); }
+  .card[data-verdict='worse'] { background: linear-gradient(180deg, var(--verdict-down-tint), transparent 120px), var(--surface-3); }
   .head,
   .foot,
   .preset {
@@ -153,12 +154,23 @@
     flex-wrap: wrap;
     gap: var(--sp-2);
   }
-  .foot { align-items: center; padding-top: var(--sp-2); border-top: 1px solid var(--line-hairline); }
+  .head { align-items: center; }
+  /* The loudest thing on the page. */
+  .head :global(.vchip) {
+    order: 3;
+    height: auto;
+    min-height: 40px;
+    padding: var(--sp-1) var(--sp-4);
+    font-size: var(--fs-22);
+    font-weight: var(--fw-bold);
+    white-space: normal;
+  }
+  .foot { align-items: center; padding-top: var(--sp-3); margin-top: var(--sp-1); border-top: 1px solid var(--line-hairline); }
   .spacer { flex: 1; }
   h3 {
     margin: 0;
-    font-family: var(--font-display);
-    font-size: var(--fs-14);
+    font-size: var(--fs-16);
+    font-weight: var(--fw-bold);
     color: var(--text-ink);
   }
   .used,
@@ -166,39 +178,43 @@
   .hint,
   .basis,
   .estimate {
-    font-size: var(--fs-12);
-    color: var(--text-soft);
+    font-size: var(--fs-13);
+    color: var(--text-muted);
   }
   .coverage,
-  .estimate { margin: 0; }
-  .gtxt { font-size: var(--fs-12); color: var(--text-soft); grid-column: 2 / -1; }
+  .estimate { margin: 0; max-width: 75ch; }
+  .coverage { color: var(--text-soft); }
+  .gtxt { font-size: var(--fs-13); color: var(--text-soft); grid-column: 2 / -1; }
   .gtxt.fail { color: var(--status-warn); }
   .pchip {
     margin-left: var(--sp-1);
     padding: 0 var(--sp-2);
-    border: 1px solid var(--line-control);
-    border-radius: var(--r-1);
+    background: var(--surface-4);
+    border-radius: var(--r-pill);
     color: var(--text-ink);
+    font-size: var(--fs-12);
   }
-  .body { display: grid; gap: var(--sp-1); }
-  .pname { font-weight: var(--fw-bold); font-size: var(--fs-13); color: var(--text-ink); }
+  .body { display: grid; gap: var(--sp-2); padding-top: var(--sp-1); }
+  .pname { font-weight: var(--fw-medium); font-size: var(--fs-14); color: var(--text-ink); }
   .met {
     display: grid;
     grid-template-columns: minmax(0, 1.4fr) auto auto minmax(0, 1.6fr);
-    gap: var(--sp-3);
+    gap: var(--sp-1) var(--sp-3);
     align-items: baseline;
-    font-size: var(--fs-12);
+    font-size: var(--fs-13);
     color: var(--text-soft);
   }
-  .d { font-weight: var(--fw-bold); text-align: right; color: var(--text-ink); }
+  .d { font-size: var(--fs-14); font-weight: var(--fw-bold); text-align: right; color: var(--text-ink); }
   .d.up { color: var(--verdict-up); }
   .d.down { color: var(--verdict-down); }
-  .ci { text-align: right; }
+  .met .ci { text-align: right; font-size: var(--fs-12); color: var(--text-muted); }
   .est { color: var(--text-soft); }
   .confirm { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
-  @media (max-width: 700px) {
-    .met { grid-template-columns: 1fr auto; }
-    .val,
-    .ci { grid-column: 1 / -1; text-align: left; }
+  @container (max-width: 34rem) {
+    .met { grid-template-columns: minmax(0, 1fr) auto; }
+    .met .d { grid-column: 2; grid-row: 1; }
+    .met .val,
+    .met .ci { grid-column: 1 / -1; text-align: left; }
+    .gtxt { grid-column: 1 / -1; }
   }
 </style>

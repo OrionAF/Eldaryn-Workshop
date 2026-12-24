@@ -1,7 +1,7 @@
 // model/crafting.js - persisted character field: crafting (data-model.md §3). The character's profession, its
 // skill, the Forge skill levels, the stash the planner may use and where materials come from.
 //   crafting = { profession, specialization, skill, xp, forge: {<forge skill id>: level}, stash: {<item id>: count, gold},
-//                band, raid, raidSteps }
+//                band, raid, raidSteps, villageCamp: bool }
 // Kept on a profile update (merge.js): a captured profile says nothing about professions. The page stores the same
 // shape per device for a visitor without a character (uiState.js `crafting.draft`).
 import { CRAFT_ITEMS, CRAFT_PATHS, FORGE_SKILLS, PROGRESS_BANDS, RAIDS, RAID_STEPS_PER_RUN, SKILL_CAP } from '../game/crafting.js';
@@ -30,6 +30,7 @@ const emptyCrafting = () => ({
   band: 'D',
   raid: 'raid_3',
   raidSteps: 6,
+  villageCamp: false,
 });
 
 export const defaultCrafting = () => ({ crafting: emptyCrafting() });
@@ -53,6 +54,7 @@ export function cleanCrafting(raw) {
   if (raw.band === null || PROGRESS_BANDS.some((b) => b.id === raw.band)) out.band = raw.band;
   if (raw.raid === null || RAIDS.some((r) => r.id === raw.raid)) out.raid = raw.raid;
   out.raidSteps = int(raw.raidSteps, 0, MAX_RAID_STEPS, 6);
+  out.villageCamp = raw.villageCamp === true;
   return out;
 }
 

@@ -58,7 +58,7 @@
   onMount(() => {
     // a restored job's staleness is judged against the roster as it is now (null: its character is gone)
     setRestoredSignatureResolver((job) =>
-      restoredJobSignature(job, (id) => rosterStore.roster.characters.find((c) => c.id === id) ?? null),
+      restoredJobSignature(job, (id) => rosterStore.roster.characters.find((c) => c.id === id) ?? null, rosterStore.roster.characters),
     );
     void restoreInterrupted();
   });
@@ -99,15 +99,14 @@
     gap: var(--sp-2);
     height: var(--control-h);
     padding: 0 var(--sp-3) 0 var(--sp-2);
-    border: 1px solid var(--line-control);
+    border: 0;
     border-radius: var(--r-pill);
-    background: var(--surface-2);
+    background: var(--surface-3);
     color: var(--text-ink);
     cursor: pointer;
     font-weight: var(--fw-medium);
   }
-  .jobs-pill:hover { border-color: var(--line-control-hover); background: var(--surface-3); }
-  .jobs-pill[aria-expanded='true'] { border-color: var(--ember-500); background: var(--surface-3); }
+  .jobs-pill:hover, .jobs-pill[aria-expanded='true'] { background: var(--surface-4); }
   .ring-wrap { position: relative; display: inline-flex; flex: none; }
   .jobs-ring { width: 18px; height: 18px; flex: none; }
   .ping {
@@ -120,7 +119,7 @@
   }
   .jobs-lbl { max-width: 6ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .jobs-ring circle { fill: none; stroke-width: 2.5; }
-  .track { stroke: var(--line-rule); }
+  .track { stroke: var(--line-control); }
   .arc { stroke: var(--ember-500); stroke-linecap: round; transform-origin: center; animation: jobs-spin 1.4s linear infinite; }
   .count {
     min-width: 20px;

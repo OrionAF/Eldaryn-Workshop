@@ -34,7 +34,10 @@ it('New preset adds a column and selects it; clicking a column name switches the
 });
 
 it('Delete is disabled at the two-preset minimum, and the footer says so', () => {
-  for (const b of t.qa('thead button').filter((b) => b.textContent.trim() === 'Delete')) expect(b.disabled).toBe(true);
+  for (const b of t.qa('thead button').filter((b) => b.textContent.trim() === 'Delete')) {
+    expect(b.getAttribute('aria-disabled')).toBe('true');
+    expect(b.title).toContain('at least 2 presets');
+  }
   expect(t.q('.panel-foot').textContent).toContain('You need at least 2');
 });
 

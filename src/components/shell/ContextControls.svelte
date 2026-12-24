@@ -54,21 +54,26 @@
 </div>
 
 <style>
-  .context { display: flex; align-items: end; gap: var(--sp-4); min-width: 0; }
-  .preset { min-width: 160px; max-width: 240px; }
-  .realm { display: grid; gap: 4px; }
-  /* in Oblivion the pressed cell wears the realm's colour, not the usual brass */
-  .realm.rift :global([data-value='oblivion']) { color: var(--scope-oblivion); }
-  .realm.rift :global([data-value='oblivion']::after) { background: var(--scope-oblivion); }
-  .realm .micro-label { font-size: var(--fs-12); letter-spacing: 0; text-transform: none; }
+  .context { display: flex; align-items: center; gap: var(--sp-5); min-width: 0; }
+  /* one line: the label stands beside its control, not above it */
+  .preset { min-width: 0; width: 260px; }
+  .preset :global(.field) { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--sp-2); }
+  .preset :global(label) { overflow: visible; }
+  .realm { display: flex; align-items: center; gap: var(--sp-2); }
+  /* the top bar is as dark as a well, so its two controls are raised instead of sunk */
+  .preset :global(.select) { background: var(--surface-3); border-color: transparent; }
+  .preset :global(.select:hover) { background: var(--surface-4); }
+  .realm :global(.seg) { background: var(--surface-2); }
   .sr-only { position: absolute; top: 0; left: 0; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  @media (max-width: 700px) {
-    .realm .micro-label { display: none; }
-    /* the labels go (the controls keep their accessible names) so both fit one 44px row under the first */
+  @media (max-width: 1279px) {
+    .preset { width: 190px; }
     .preset :global(label) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-    .context { align-items: center; }
+    .realm .micro-label { display: none; }
+  }
+  @media (max-width: 700px) {
+    /* the labels are gone (the controls keep their accessible names), so both fit one 44px row under the first */
     /* the preset name must stay readable: a floor wide enough for a few characters, then it grows */
     .context { flex: 1 1 auto; }
-    .preset { min-width: 7rem; flex: 1 1 7rem; max-width: none; }
+    .preset { min-width: 7rem; flex: 1 1 7rem; width: auto; }
   }
 </style>

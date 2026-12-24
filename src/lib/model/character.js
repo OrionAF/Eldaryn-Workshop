@@ -81,7 +81,10 @@ export function makeSheet(values, enteredAt = new Date().toISOString(), meta = {
 /** The core (non-domain) character fields. `raw` may be anything. */
 export function normaliseCore(raw) {
   const c = raw && typeof raw === 'object' ? raw : {};
+  // the game profile's own name, kept so a later capture finds this character after a rename or an "(imported)" suffix
+  const importedName = typeof c.importedName === 'string' ? c.importedName.trim() : '';
   return {
+    ...(importedName ? { importedName } : {}),
     id: typeof c.id === 'string' && c.id ? c.id : newId(),
     name: typeof c.name === 'string' && c.name.trim() ? c.name.trim() : 'Character',
     class: normaliseClass(c.class),

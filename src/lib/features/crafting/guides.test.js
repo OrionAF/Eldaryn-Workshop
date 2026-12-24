@@ -21,6 +21,14 @@ describe('guides', () => {
     });
   }
 
+  it('every Blacksmith guide says a temporary socket costs the jewel, and what keeps it (3.0.9 L2710493)', () => {
+    for (const p of CRAFT_PATHS.filter((x) => x.profession === 'BLACKSMITHING')) {
+      const text = JSON.stringify(guideOf(p.id));
+      expect(text).toContain('change the item and the jewel in it is destroyed');
+      expect(text).toContain('A Runic Chisel makes the socket permanent');
+    }
+  });
+
   it('what one profession buys, another sells', () => {
     const sold = new Set(CRAFT_PATHS.flatMap((p) => partsToSell(p.profession, p.specialization).map((x) => x.id)));
     for (const p of CRAFT_PATHS) for (const x of partsToBuy(p.profession, p.specialization)) expect(sold.has(x.id), x.id).toBe(true);

@@ -227,3 +227,26 @@ describe('comboView', () => {
     expect(comboView({ rounds: 3, sets: [set()] }, entries.filter((e) => e.key === 'd')).sets).toEqual([]);
   });
 });
+
+describe('cancelled and departed (unfinished results, combination picks)', () => {
+  it('a preset with a goal still to run gives its set no verdict and no metrics', () => {
+    const done = { presetId: 'p1', goals: [metric('better', 80)] };
+    const [card] = setCards([row('set1', 'p1')], [{ ...done, unfinished: true }]);
+    expect(card.basis).toBe('closed');
+    expect(card.presets[0].metrics).toEqual([]);
+    expect(tally([card]).pending).toBe(1);
+    expect(setCards([row('set1', 'p1')], [done])[0].basis).toBe('sim');
+  });
+
+  it('a combination that lost a pick shows no figures and says it needs a re-check', () => {
+    const entries = [{ key: 'c', name: 'Chest C', slot: 'CHEST' }];
+    const combo = { rounds: 2, sets: [{
+      setKey: 'set1', status: 'done', steps: [{}, {}], alone: { c: 'sidegrade' }, onTop: {},
+      picks: [{ entry: 'a', slot: 'HEAD', alone: 'upgrade' }, { entry: 'c', slot: 'CHEST', alone: 'sidegrade' }],
+      total: { rows: [row('set1', 'p1')], results: [{ presetId: 'p1', goals: [metric('better', 80)] }], confirmed: true },
+    }] };
+    const [s] = comboView(combo, entries).sets;
+    expect(s).toMatchObject({ gone: true, card: null, confirmed: false });
+    expect(comboView(combo, [...entries, { key: 'a', name: 'Helm A', slot: 'HEAD' }]).sets[0]).toMatchObject({ gone: false, confirmed: true });
+  });
+});

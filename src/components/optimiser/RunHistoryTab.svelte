@@ -120,9 +120,9 @@
           <span>{run.presetName || 'Preset'}</span>
           <span>{run.target.label}</span>
           <span>{run.objective.label}</span>
-          <span class="num">{fmtScalar(h.unit, h.baseline)} to {fmtScalar(h.unit, h.best)}{#if gain(h)}, {gain(h)}{/if}</span>
           <span class="num">{fmtCount(h.n)} fights, {fmtCount(h.evaluated)} builds tried</span>
         </div>
+        <p class="change num">{fmtScalar(h.unit, h.baseline)} to {fmtScalar(h.unit, h.best)}{#if gain(h)}, <b class:up={h.gainPct > 0}>{gain(h)}</b>{/if}</p>
         {#if h.text}<p class="text">{h.text}</p>{/if}
 
         {#if openId === run.id}
@@ -172,31 +172,35 @@
 </div>
 
 <style>
-  .history { display: grid; gap: var(--sp-4); }
+  .history { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
   .top { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; justify-content: space-between; }
-  .hint { margin: 0; color: var(--text-muted); font-size: var(--fs-12); }
+  .hint { margin: 0; max-width: 75ch; color: var(--text-muted); font-size: var(--fs-13); }
   .filters { display: flex; align-items: flex-end; gap: var(--sp-3); flex-wrap: wrap; }
   .search { display: grid; gap: 4px; flex: 1; min-width: 160px; }
   .search input {
-    height: var(--control-h); padding: 0 var(--sp-3); background: var(--surface-3); color: var(--text-ink);
-    border: 1px solid var(--line-control); border-radius: var(--r-1); font: inherit; font-size: var(--fs-13);
+    height: var(--control-h); padding: 0 var(--sp-3); background: var(--surface-1); color: var(--text-ink);
+    border: 1px solid var(--line-control); border-radius: var(--r-1); font: inherit; font-size: var(--fs-14);
   }
-  .run { border-top: 1px solid var(--line-hairline); padding-top: var(--sp-3); display: grid; gap: var(--sp-2); }
+  .run { border-top: 1px solid var(--line-hairline); padding-top: var(--sp-3); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
   .head, .sub, .edit { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
   .spacer { flex: 1; }
-  .open { background: none; border: 0; padding: 0; cursor: pointer; color: var(--text-ink); font: inherit; font-weight: var(--fw-bold); text-align: left; }
+  .open { background: none; border: 0; padding: 0; min-width: 0; cursor: pointer; color: var(--text-ink); font: inherit; font-size: var(--fs-14); font-weight: var(--fw-medium); text-align: left; overflow-wrap: anywhere; }
+  @media (pointer: coarse), (max-width: 700px) { .open { min-height: var(--hit); } }
   .open:hover { color: var(--brass-200); }
-  .meta, .sub { color: var(--text-soft); font-size: var(--fs-12); }
+  .meta, .sub { color: var(--text-muted); font-size: var(--fs-13); }
+  .change { margin: 0; color: var(--text-soft); font-size: var(--fs-14); }
+  .change b { font-size: var(--fs-20); font-weight: var(--fw-bold); color: var(--text-ink); }
+  .change b.up { color: var(--verdict-up); }
   .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
   .text { margin: 0; color: var(--text-soft); font-size: var(--fs-13); }
-  .tag { font-size: var(--fs-11); color: var(--text-soft); border: 1px solid var(--line-control); border-radius: var(--r-1); padding: 1px 6px; }
-  .tag.rift { color: var(--scope-oblivion); border-color: var(--frame-oblivion); }
+  .tag { font-size: var(--fs-12); color: var(--text-soft); background: var(--surface-3); border-radius: var(--r-pill); padding: 1px var(--sp-2); }
+  .tag.rift { color: var(--scope-oblivion); }
   .body { display: grid; gap: var(--sp-3); }
   .edit { align-items: flex-end; }
   .name { display: grid; gap: 4px; flex: 1; min-width: 160px; }
-  .lbl { font-size: var(--fs-12); font-weight: var(--fw-bold); color: var(--text-soft); }
+  .lbl { font-size: var(--fs-12); font-weight: var(--fw-medium); color: var(--text-muted); }
   .name input {
-    height: var(--control-h); padding: 0 var(--sp-3); background: var(--surface-3); color: var(--text-ink);
-    border: 1px solid var(--line-control); border-radius: var(--r-1); font: inherit; font-size: var(--fs-13);
+    height: var(--control-h); padding: 0 var(--sp-3); background: var(--surface-1); color: var(--text-ink);
+    border: 1px solid var(--line-control); border-radius: var(--r-1); font: inherit; font-size: var(--fs-14);
   }
 </style>

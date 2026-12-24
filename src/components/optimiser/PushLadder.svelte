@@ -54,20 +54,20 @@
 <style>
   .push { display: grid; gap: var(--sp-2); }
   .lead { margin: 0; display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: baseline; }
-  .micro { font-size: var(--fs-11); font-weight: var(--fw-bold); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--text-soft); }
+  .micro { font-size: var(--fs-12); font-weight: var(--fw-medium); color: var(--text-muted); }
   .hint { margin: 0; color: var(--text-muted); font-size: var(--fs-12); overflow-wrap: anywhere; }
   .strip { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1); }
   .cell {
     --c: var(--line-control);
     display: inline-flex; align-items: center; gap: var(--sp-1);
     padding: var(--sp-1) var(--sp-2);
-    border: 1px solid var(--c); border-radius: var(--r-1);
-    background: var(--surface-2); color: var(--text-soft); font-size: var(--fs-12);
+    border-radius: var(--r-1);
+    background: var(--surface-3); color: var(--text-soft); font-size: var(--fs-12);
   }
   .cell.now { --c: var(--brass-500); }
   .cell.new { --c: var(--verdict-up); background: var(--verdict-up-tint); color: var(--text-ink); }
   .cell.stop { --c: var(--verdict-down); background: var(--verdict-down-tint); }
-  .cell.open { border-style: dashed; color: var(--text-muted); }
+  .cell.open { background: transparent; outline: 1px dashed var(--line-control); outline-offset: -1px; color: var(--text-muted); }
   .g { color: var(--c); }
   .cell.open .g { color: var(--text-muted); }
   .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
@@ -77,6 +77,6 @@
   .legend .stop .g { color: var(--verdict-down); }
   .facts { margin: 0; display: flex; flex-wrap: wrap; gap: var(--sp-4); }
   .facts div { display: grid; gap: 2px; }
-  .facts dt { font-size: var(--fs-11); font-weight: var(--fw-bold); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--text-muted); }
+  .facts dt { font-size: var(--fs-12); font-weight: var(--fw-medium); color: var(--text-muted); }
   .facts dd { margin: 0; font-size: var(--fs-14); color: var(--text-ink); }
 </style>

@@ -130,6 +130,13 @@ export function requiresLivingMinion(spell) {
   return minionEmpowerConfig(spell) !== null || minionFrenzyConfig(spell) !== null || minionBastionConfig(spell) !== null;
 }
 
+// port of spellTargetsMinion 3.0.9 L1186420-1186458: the minion buffs, and a heal that goes to the minion
+const spellTargetsMinion = (spell) => (spell.spellType === 'HEAL' ? spell.healsMinion === true : requiresLivingMinion(spell));
+
+// port of conditionHpPercent 3.0.9 L1186460-1186495: whose HP a MY_HP condition reads
+const conditionHpPercent = (spell, ownerPct, minionHpPct) => (
+  minionHpPct !== undefined && spellTargetsMinion(spell) ? minionHpPct : ownerPct);
+
 // port of momentumStackCount L1089793-1089841: undefined when no momentum spell is equipped
 export function momentumStackCount(runtimes) {
   let total;
@@ -261,6 +268,7 @@ const SPELL_RESIST_HARD = capConfig('SPELL_RESIST').hard;
  * @property {number} [healingMult=1]       [17] ?? scales spell vamp and self-heal
  * @property {number} [healBaseMaxHp=0]     [18] > 0 replaces maxHp as the HEAL / regen base
  * @property {boolean} [minionAlive=false]  [19]
+ * @property {number} [minionHpPct]         [19] minionHpPercent(minion): undefined without a living minion
  * @property {number} [damageMult=1]        [20] `damageMult` of the 2.8.2 options: PVP damage ramp on every
  *   spell hit (rampSpellDmg; updates-2.8.2.md §2)
  * @property {number} [vampCutPercent]      [21] 3.0.1: the cut on spell vamp heals; undefined means
@@ -308,7 +316,7 @@ function readySpellCasts(rt, input, minionAlive) {
   const enemyMaxHp = input.enemyMaxHp ?? 0;
   const myHpPct = maxHp > 0 ? ((input.hp ?? 0) / maxHp) * 100 : 100;
   const enemyHpPct = enemyMaxHp > 0 ? ((input.enemyHp ?? 0) / enemyMaxHp) * 100 : 100;
-  return isConditionMet(rt.config.activationCondition, myHpPct, enemyHpPct, input.selfConditionsMet ?? false);
+  return isConditionMet(rt.config.activationCondition, conditionHpPercent(spell, myHpPct, input.minionHpPct), enemyHpPct, input.selfConditionsMet ?? false);
 }
 
 /**
@@ -318,7 +326,7 @@ function readySpellCasts(rt, input, minionAlive) {
  * timers down (advanceQuietSpells) and return its empty result with unchanged buff modifiers. Reads only;
  * a duel driver asks this before it skips a tick.
  * @param {SpellRuntime[]} runtimes
- * @param {SpellTickInput} input  what processSpellsTick would be given this tick; read: dtMs, minionAlive,
+ * @param {SpellTickInput} input  what processSpellsTick would be given this tick; read: dtMs, minionAlive, minionHpPct,
  *   silencedMs, hp, maxHp, enemyHp, enemyMaxHp, offensiveConditions, selfConditionsMet
  */
 export function spellsTickIsQuiet(runtimes, input) {
@@ -387,7 +395,7 @@ export function processSpellsTick(runtimes, input, rng) {
   const {
     maxHp, dtMs, timestamp, attack = 0, healReductionPercent = 0, hp = 0, enemyHp = 0, enemyMaxHp = 0,
     offensiveConditions = false, selfConditionsMet = false, silencedMs = 0, healBaseMaxHp = 0,
-    minionAlive = false,
+    minionAlive = false, minionHpPct,
   } = input;
   const spellDamage = input.spellDamage ?? 0;
   const targetSpellResist = input.targetSpellResist ?? 0;
@@ -603,7 +611,8 @@ export function processSpellsTick(runtimes, input, rng) {
     const enemyHpPct = enemyMaxHp > 0 ? (enemyHp / enemyMaxHp) * 100 : 100;
     const blockedByMinion = !minionAlive && requiresLivingMinion(spell);
     if (!(rt.cooldownRemaining <= 0) || blockedByMinion) continue;
-    if (!bypassCondition && !isConditionMet(rt.config.activationCondition, myHpPct, enemyHpPct, selfConditionsMet)) continue;
+    if (!bypassCondition
+      && !isConditionMet(rt.config.activationCondition, conditionHpPercent(spell, myHpPct, minionHpPct), enemyHpPct, selfConditionsMet)) continue;
 
     const castAt = events.length;
     switch (spell.spellType) {

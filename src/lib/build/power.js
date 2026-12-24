@@ -9,6 +9,7 @@ import { sigilBySpecies } from '../game/sigils.js';
 import { mountBySpecies } from '../game/mountsGlyphs.js';
 import { relicById } from '../game/relics.js';
 import { pointsSpent } from '../model/talents.js';
+import { socketedStoneIds } from '../model/equipment.js';
 import { effectiveTranscendencePreset } from '../model/legality.js';
 import { resolvePreset, equipSetKey } from './presetInputs.js';
 
@@ -43,7 +44,7 @@ export function powerInputs(character, presetId, { realm = 'base' } = {}) {
   // The hook reads the base-realm stone pool in every realm (stats.md §8, 2.10.2): a Rift stone is not in it, so
   // the Combat Power the game shows in the Rift has no stones term. The server's totalPower does count them.
   const pool = character.enchantStones;
-  const socketed = new Set(Object.values(character.equipment?.[setKey]?.enchantSlots ?? {}).filter(Boolean));
+  const socketed = socketedStoneIds(character.equipment?.[setKey]);
   const enchants = (pool ?? []).filter((s) => s.activated && socketed.has(s.id)).map((s) => ({ quality: s.quality ?? 0, amplifyLevel: s.amplifyLevel ?? 0 }));
 
   const pet = preset?.petId ? (character.pets?.cores ?? []).find((p) => p.id === preset.petId) : null;

@@ -25,21 +25,21 @@
     grid-template-columns: 18px minmax(0, 1fr) auto;
     gap: var(--sp-3);
     align-items: start;
-    padding: var(--sp-3);
-    background: var(--surface-1);
-    border: 1px solid var(--line-rule);
-    border-left: 3px solid var(--bn);
-    border-radius: var(--r-1);
+    padding: var(--sp-3) var(--sp-4);
+    background: color-mix(in srgb, var(--bn) 9%, transparent);
+    border-radius: var(--r-2);
     font-size: var(--fs-13);
     color: var(--text-soft);
   }
   .banner.success { --bn: var(--verdict-up); }
   .banner.warn { --bn: var(--status-warn); }
   .banner.error { --bn: var(--verdict-down); }
-  .banner.estimate { --bn: var(--text-muted); border-left-style: dotted; }
-  .glyph { color: var(--bn); line-height: 1.3; }
+  .banner.estimate { --bn: var(--text-muted); }
+  .glyph { color: var(--bn); line-height: 1.5; }
   b { color: var(--text-ink); }
   .side { display: flex; gap: var(--sp-2); align-items: center; }
-  .close { background: none; border: 0; color: var(--text-soft); font-size: var(--fs-16); cursor: pointer; min-width: 24px; min-height: 24px; }
-  .close:hover { color: var(--text-ink); }
+  /* On a phone a banner's button goes under its text instead of squeezing it; a lone × stays in the corner. */
+  @media (max-width: 700px) { .side:has(> :global(:not(.close))) { grid-column: 2; } }
+  .close { display: grid; place-items: center; padding: 0; background: none; border: 0; color: var(--text-soft); font-size: var(--fs-16); cursor: pointer; min-width: 24px; min-height: 24px; }
+  .close:hover { color: var(--text-ink); background: var(--surface-4); }
 </style>

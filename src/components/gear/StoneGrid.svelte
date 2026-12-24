@@ -4,11 +4,11 @@
    * StoneGrid.svelte - one pool of enchant stones as a grid of tiles (adapted from the v1 grid).
    * Display order: socketed first, then rarest type first, then quality descending; the stored
    * array is never reordered. Each tile grades its roll (model/stones.js stoneRollGrade): a letter
-   * on the roll at Q100, the mean % of range now and at Q100, plus one bar per stat. Values show
+   * on the roll as it stands, the mean % of range, plus one bar per stat. Values show
    * after Amplify (engine stoneStatValue); bars and grade read the stored roll. Props:
    *   stones          the pool (character.enchantStones or .oblivionEnchantStones)
-   *   sets            the sets that draw from this pool: [{ key, label, enchantSlots }]
-   *   selectedStoneId, onSelect(id | null), equippedStoneId (stone in the selected slot: gold ring)
+   *   sets            the sets that draw from this pool: [{ key, label, enchantSlots, riftSocket? }]
+   *   selectedStoneId, onSelect(id | null), equippedStoneId (stone in the selected slot: quiet accent ring)
    *   verdicts        Map id -> verdict (features/stoneVerdict.js): a stone no build can use is marked Surplus
    *   usage           Map id -> {picked, results} (each {all, pvp, pve}; stoneVerdict.js stoneUsage): in how many
    *                   saved Optimiser results the best build socketed the stone. No entry: nothing to say
@@ -19,19 +19,21 @@
   import { STONE_TYPES, oblivionGrade } from '../../lib/game/stones.js';
   import { slotLabel, statLabel, formatStatValue, STONE_COLOR } from './gearFormat.js';
   import { statRollFraction, stoneRollGrade } from '../../lib/model/stones.js';
+  import { socketedStoneIds } from '../../lib/model/equipment.js';
   import { stoneStatValue } from '../../lib/engine/sources/stones.js';
+  import { stoneImage } from '../../lib/assets/stones.js';
 
   let { stones, sets, cls = null, selectedStoneId = null, onSelect, equippedStoneId = null, typeFilter = '', sortBy = 'default', verdicts = new Map(), usage = new Map(), only = null, worth = new Map(), worthFormat = String, worthTitle = '' } = $props();
 
   const typeRank = new Map(STONE_TYPES.map((t, i) => [t.enum, i]));
-  const socketedIds = $derived(new Set(sets.flatMap((s) => Object.values(s.enchantSlots).filter(Boolean))));
+  const socketedIds = $derived(new Set(sets.flatMap((s) => [...socketedStoneIds(s)])));
   const grades = $derived(new Map(stones.map((s) => [s.id, stoneRollGrade(s)])));
   const sorted = $derived(
     [...stones.filter((x) => (!typeFilter || x.type === typeFilter) && (!only || only.has(x.id)))].sort((a, b) => {
       if (sortBy === 'worth') return (worth.get(b.id)?.score ?? -Infinity) - (worth.get(a.id)?.score ?? -Infinity);
       if (sortBy === 'picked') return (usage.get(b.id)?.picked.all ?? -1) - (usage.get(a.id)?.picked.all ?? -1);
       if (sortBy === 'quality') return (b.quality ?? 0) - (a.quality ?? 0);
-      if (sortBy === 'roll') return (grades.get(b.id)?.potential ?? -1) - (grades.get(a.id)?.potential ?? -1);
+      if (sortBy === 'roll') return (grades.get(b.id)?.fraction ?? -1) - (grades.get(a.id)?.fraction ?? -1);
       const bySocketed = (socketedIds.has(b.id) ? 1 : 0) - (socketedIds.has(a.id) ? 1 : 0);
       if (bySocketed !== 0) return bySocketed;
       const byType = (typeRank.get(b.type) ?? -1) - (typeRank.get(a.type) ?? -1);
@@ -51,13 +53,16 @@
     return sets
       .map((s) => {
         const slot = Object.keys(s.enchantSlots).find((x) => s.enchantSlots[x] === stoneId);
-        return `${s.label}: ${slot ? slotLabel(cls, slot) : 'No'}`;
+        const place = slot ? slotLabel(cls, slot) : s.riftSocket?.stone === stoneId ? `${slotLabel(cls, 'RIFT_CORE')}, second place` : 'No';
+        return `${s.label}: ${place}`;
       })
       .join(' | ');
   }
   const pct = (f) => formatRate(f, 0);
+  const isRift = $derived(sets.some((s) => s.key === 'oblivion'));
+  const SOCKETS = $derived(isRift ? 'the Oblivion set has twelve sockets, thirteen with a Rift Chisel' : 'a set has nine sockets, and one stone can sit in Set 1 and Set 2 at once');
   const verdictTitle = (v) =>
-    `No build can use this stone: ${v.ahead} owned stones give every one of its stats at an equal or higher value, a set has nine sockets, and one stone can sit in Set 1 and Set 2 at once. Grinding it gives ${v.dust} Stone Dust.`;
+    `No build can use this stone: ${v.ahead} owned stones give every one of its stats at an equal or higher value, and ${SOCKETS}. Grinding it gives ${v.dust} Stone Dust.`;
   const usageTitle = (u) =>
     `In the best build of ${u.picked.pvp} of ${u.results.pvp} PVP results and ${u.picked.pve} of ${u.results.pve} PVE results. Counted from saved Optimiser results that searched stones; it only covers the targets you have run.`;
 </script>
@@ -73,31 +78,34 @@
       {@const roll = grades.get(stone.id)}
       {@const verdict = verdicts.get(stone.id)}
       {@const use = usage.get(stone.id)}
+      {@const art = stoneImage(stone.type)}
       <button
         type="button"
         class="stone-tile"
         class:selected={selectedStoneId === stone.id}
         class:equipped={equippedStoneId === stone.id}
-        style="--tile-color: {sc?.color}; --tile-tint: {sc?.tint}"
+        style="--tile-color: {sc?.color}; --tile-light: {sc?.light}"
         onclick={() => onSelect(selectedStoneId === stone.id ? null : stone.id)}
         aria-pressed={selectedStoneId === stone.id}
       >
         <span class="stone-head">
-          <span class="stone-type">{typeName(stone.type)}</span>
-          <span class="stone-quality mono">{stone.quality != null ? `Q${stone.quality}` : 'Q?'}</span>
-        </span>
-        {#if roll}
-          {@const rises = pct(roll.potential) !== pct(roll.fraction)}
-          <span
-            class="stone-roll"
-            title={rises
-              ? `Stats sit ${pct(roll.fraction)} of the way up their ranges now and reach at least ${pct(roll.potential)} once attuned to Q100. Graded on the latter.`
-              : 'Mean position of each stat in its possible range'}
-          >
-            <span class="roll-grade grade-{roll.grade}">{roll.grade}</span>
-            <span class="roll-pct mono">Roll {pct(roll.fraction)}{#if rises}&nbsp;<span class="roll-potential">→ {pct(roll.potential)}</span>{/if}</span>
+          <span class="stone-art" aria-hidden="true">{#if art}<img src={art} alt="" loading="lazy" draggable="false" />{:else}<span class="gem"></span>{/if}</span>
+          <span class="stone-title">
+            <span class="stone-type">{typeName(stone.type)}</span>
+            <span class="stone-figures">
+              {#if roll}
+                <span
+                  class="stone-roll"
+                  title="How far up their possible ranges this stone's stats sit now, on average. The letter grades that. Attuning can raise any stone to Q100, where every stat is at its maximum."
+                >
+                  <span class="roll-grade grade-{roll.grade}">{roll.grade}</span>
+                  <span class="roll-pct mono">Roll {pct(roll.fraction)}</span>
+                </span>
+              {/if}
+              <span class="stone-quality mono">{stone.quality != null ? `Q${stone.quality}` : 'Q?'}</span>
+            </span>
           </span>
-        {/if}
+        </span>
         {#if stone.amplifyLevel > 0 || stone.oblivionLevel || !stone.activated}
           <span class="stone-tags mono">
             {#if !stone.activated}<span>Inactive</span>{/if}
@@ -133,7 +141,7 @@
             <span class="mono">{use.results.all}</span> {use.results.all === 1 ? 'result' : 'results'}
           </span>
         {/if}
-        <span class="stone-socketed">{socketStatus(stone.id)}</span>
+        <span class="stone-socketed" class:in-use={socketedIds.has(stone.id)}>{socketStatus(stone.id)}</span>
       </button>
     {/each}
   {/if}
@@ -142,90 +150,107 @@
 <style>
   .stone-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(172px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(12rem, 100%), 1fr));
     gap: var(--sp-2);
   }
   .stone-tile {
     position: relative;
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    padding: var(--sp-2);
-    background: var(--surface-1);
-    border: 1px solid var(--tile-color, var(--line-rule));
+    align-items: stretch;
+    gap: 3px;
+    padding: var(--sp-2) var(--sp-3) var(--sp-2);
+    background: var(--surface-3);
+    border: 0;
     border-radius: var(--r-2);
     text-align: left;
     color: var(--text-soft);
     min-width: 0;
+    cursor: pointer;
   }
   .stone-tile:hover,
   .stone-tile.selected {
-    background: var(--tile-tint, var(--surface-3));
-  }
-  .stone-tile.selected {
-    box-shadow: 0 0 0 1px var(--tile-color, var(--brass-400));
+    background: var(--surface-4);
   }
   .stone-tile.equipped {
-    border-color: var(--brass-400);
-    box-shadow: 0 0 0 1px var(--brass-400);
+    box-shadow: inset 0 0 0 1px var(--accent-700);
+  }
+  .stone-tile.selected {
+    box-shadow: inset 0 0 0 2px var(--accent-500);
   }
   .stone-head {
     display: flex;
-    justify-content: space-between;
-    align-items: baseline;
+    align-items: center;
     gap: var(--sp-2);
-    width: 100%;
+    margin-bottom: var(--sp-1);
+    min-width: 0;
   }
+  /* The stone stands in a dark niche, lit from below by its own colour. */
+  .stone-art {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--r-1);
+    background:
+      radial-gradient(circle at 50% 78%, color-mix(in srgb, var(--tile-color, transparent) 40%, transparent), transparent 72%),
+      var(--surface-1);
+  }
+  .stone-art img { width: 32px; height: 32px; object-fit: contain; }
+  /* no picture for this type: a cut gem in its colour */
+  .gem { width: 14px; height: 14px; border-radius: 3px; transform: rotate(45deg); background: var(--tile-color, var(--line-control)); }
+  .stone-title { display: grid; flex: 1; min-width: 0; }
   .stone-type {
-    font-weight: 600;
-    font-size: var(--fs-12);
-    color: var(--tile-color, var(--text-soft));
+    font-weight: var(--fw-medium);
+    font-size: var(--fs-14);
+    color: var(--tile-light, var(--text-ink));
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    min-width: 0;
   }
+  .stone-figures { display: flex; justify-content: space-between; align-items: baseline; gap: var(--sp-2); }
   .stone-quality {
-    font-size: 11px;
+    margin-left: auto;
+    font-size: var(--fs-12);
     color: var(--text-muted);
     white-space: nowrap;
   }
   .stone-tags {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--sp-2);
-    font-size: var(--fs-11);
-    color: var(--brass-200);
+    font-size: var(--fs-12);
+    color: var(--text-soft);
   }
   .stone-roll {
     display: flex;
     align-items: baseline;
-    gap: var(--sp-2);
-    font-size: var(--fs-11);
+    gap: 6px;
+    font-size: var(--fs-12);
     color: var(--text-muted);
-  }
-  .roll-potential {
-    color: var(--text-soft);
+    white-space: nowrap;
   }
   .stone-stat {
     display: grid;
     grid-template-columns: 1fr auto;
     column-gap: var(--sp-2);
     width: 100%;
-    font-size: var(--fs-11);
+    font-size: var(--fs-12);
   }
   .stat-bar {
     grid-column: 1 / -1;
-    height: 2px;
-    margin-bottom: 2px;
-    background: var(--line-hairline);
-    border-radius: 1px;
+    height: 3px;
+    margin-block: 1px 2px;
+    background: var(--surface-1);
+    border-radius: var(--r-pill);
     overflow: hidden;
   }
   .stat-fill {
     display: block;
     height: 100%;
-    background: var(--tile-color, var(--brass-400));
+    border-radius: var(--r-pill);
+    background: color-mix(in srgb, var(--tile-color, var(--brass-400)) 75%, transparent);
   }
   .stat-label {
     color: var(--text-muted);
@@ -233,30 +258,28 @@
   .stat-value {
     font-family: var(--font-data);
     font-variant-numeric: tabular-nums;
-    color: var(--text-soft);
+    color: var(--text-ink);
     white-space: nowrap;
   }
   .stone-worth {
     padding-top: var(--sp-1);
-    font-size: var(--fs-11);
-    color: var(--text-soft);
+    font-size: var(--fs-12);
+    color: var(--text-ink);
   }
   .stone-verdict,
   .stone-usage {
-    font-size: var(--fs-11);
+    font-size: var(--fs-12);
     color: var(--text-muted);
   }
   .stone-verdict {
     padding-top: var(--sp-1);
   }
   .verdict-tag {
-    padding: 0 var(--sp-1);
-    border: 1px solid var(--line-control);
+    padding: 0 6px;
     border-radius: var(--r-pill);
+    background: color-mix(in srgb, var(--status-warn) 14%, transparent);
     color: var(--status-warn);
-    font-weight: var(--fw-bold);
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
+    font-weight: var(--fw-medium);
   }
   .stone-usage.never {
     color: var(--status-warn);
@@ -264,8 +287,12 @@
   .stone-socketed {
     margin-top: auto; /* pinned to the tile's foot, so every footer in a row sits on one line */
     padding-top: var(--sp-1);
-    font-weight: 700;
-    font-size: var(--fs-11);
+    border-top: 1px solid var(--line-hairline);
+    font-size: var(--fs-12);
+    color: var(--text-muted);
+  }
+  .stone-socketed.in-use {
+    font-weight: var(--fw-medium);
     color: var(--text-ink);
   }
   .empty-note {

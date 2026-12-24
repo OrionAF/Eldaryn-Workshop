@@ -19,6 +19,7 @@
   import { reusableRun, DEEP_SPACES } from '../../lib/features/deepCheck.js';
   import { setLabelOf } from '../../lib/features/dropView.js';
   import { runIsStale } from '../../lib/ui/optimiserSetup.js';
+  import { freesNodesText } from '../../lib/ui/optimiserView.js';
   import { deepGoals, deepRequest, deepCard, DEEP_MINUTES, DEEP_DEFAULT_MINUTES } from '../../lib/ui/deepCheckView.js';
   import Select from '../ui/Select.svelte';
   import SegmentedControl from '../ui/SegmentedControl.svelte';
@@ -28,6 +29,7 @@
   import RunPulse from '../ui/RunPulse.svelte';
   import VerdictChip from '../ui/VerdictChip.svelte';
   import ScopeChip from '../ui/ScopeChip.svelte';
+  import FromTo from '../ui/FromTo.svelte';
 
   let { character, realm, drop, resolved, precision, hasStats, signature, setStatus = () => {} } = $props();
   const id = $props.id();
@@ -105,6 +107,8 @@
   }
 
   let confirming = $state(null); // 'item' | 'retune' | null
+  // idle Ancient nodes the re-tune gives back: a write of its own that no listed change covers (effect.js writesOf)
+  const freed = $derived((result?.with?.freed ?? []).map(freesNodesText).filter(Boolean).join(' '));
   const setKey = $derived(result?.setKey ?? null);
   function applyItem() {
     confirming = null;
@@ -181,7 +185,7 @@
         {#if card.withChanges.length && !card.unworn}
           <div class="changes">
             <span class="lbl">With the drop, also change</span>
-            <ul>{#each card.withChanges as c (c)}<li>{c}</li>{/each}</ul>
+            <ul>{#each card.withChanges as c (c.id)}<li>{#if c.from}<FromTo {c} />{:else}{c.label}{/if}</li>{/each}</ul>
           </div>
         {:else if result.with && !card.unworn}
           <p class="hint">The drop needs no other change.</p>
@@ -207,7 +211,7 @@
                 <span class="hint">
                   {confirming === 'item'
                     ? `This puts the item in ${setLabelOf(setKey)} and changes ${wornBy.join(', ')}.`
-                    : `This puts the item in ${setLabelOf(setKey)} and writes the re-tune to ${ranPreset?.name ?? 'the preset'}. Stones, talents and other character-wide choices change for every preset that shares them.`}
+                    : `This puts the item in ${setLabelOf(setKey)} and writes the re-tune to ${ranPreset?.name ?? 'the preset'}. Stones, talents and other character-wide choices change for every preset that shares them.${freed ? ` ${freed}` : ''}`}
                 </span>
                 <Button variant="primary" size="small" confirming onclick={confirming === 'item' ? applyItem : applyRetune}>Confirm apply</Button>
                 <Button variant="ghost" size="small" onclick={() => (confirming = null)}>Cancel</Button>
@@ -221,30 +225,32 @@
 </div>
 
 <style>
-  .deep { display: grid; gap: var(--sp-3); min-width: 0; }
-  .controls { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: flex-end; }
-  .block { display: grid; gap: var(--sp-1); }
+  .deep { display: grid; gap: var(--sp-4); min-width: 0; }
+  .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: var(--sp-3) var(--sp-4); align-items: end; }
+  .block { grid-column: 1 / -1; display: grid; gap: var(--sp-1); justify-items: start; }
   .actions { display: flex; gap: var(--sp-2); align-items: center; }
-  .hint, .note { margin: 0; font-size: var(--fs-12); color: var(--text-soft); }
+  .hint, .note { margin: 0; font-size: var(--fs-13); color: var(--text-muted); max-width: 75ch; }
   .note { color: var(--text-ink); }
   .card {
-    background: var(--surface-1);
-    border: 1px solid var(--line-rule);
+    background: var(--surface-3);
     border-radius: var(--r-2);
-    padding: var(--sp-3) var(--sp-4);
+    padding: var(--sp-4);
     display: grid;
     gap: var(--sp-2);
     min-width: 0;
   }
+  .card[data-verdict='better'] { background: linear-gradient(180deg, var(--verdict-up-tint), transparent 120px), var(--surface-3); }
+  .card[data-verdict='worse'] { background: linear-gradient(180deg, var(--verdict-down-tint), transparent 120px), var(--surface-3); }
   .head, .foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); }
-  .foot { padding-top: var(--sp-2); border-top: 1px solid var(--line-hairline); }
+  .head :global(.vchip) { height: auto; min-height: 36px; padding: var(--sp-1) var(--sp-4); font-size: var(--fs-20); font-weight: var(--fw-bold); white-space: normal; }
+  .foot { padding-top: var(--sp-3); margin-top: var(--sp-1); border-top: 1px solid var(--line-hairline); }
   .spacer { flex: 1; }
-  h3 { margin: 0; font-family: var(--font-display); font-size: var(--fs-14); color: var(--text-ink); }
-  .line { margin: 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-soft); }
+  h3 { margin: 0; font-size: var(--fs-16); font-weight: var(--fw-bold); color: var(--text-ink); }
+  .line { margin: 0; display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-13); color: var(--text-soft); }
   .lbl { color: var(--text-ink); }
   .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; color: var(--text-ink); }
   .guard .fail { color: var(--status-warn); }
-  .changes { display: grid; gap: var(--sp-1); font-size: var(--fs-12); }
+  .changes { display: grid; gap: var(--sp-1); font-size: var(--fs-13); }
   .changes ul { margin: 0; padding-left: var(--sp-4); color: var(--text-soft); }
   .confirm { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 </style>

@@ -68,7 +68,7 @@
                 <span class="label">{page.label}</span>
               {/if}
               {#if locked}
-                <span class="tag lock"><NavIcon name="lock" size={12} /> locked</span>
+                <span class="tag lock"><NavIcon name="lock" size={14} /><span class="visually-hidden">locked</span></span>
               {:else if needsClass}
                 <span class="tag">needs class</span>
               {/if}
@@ -83,7 +83,7 @@
       <span class="glyph"><NavIcon name="settings" /></span>
       <span class="label">Data & Settings</span>
     </a>
-    <p class="privacy">100% local: nothing leaves this device.</p>
+    <p class="privacy">Everything stays on this device.</p>
   </div>
 </nav>
 
@@ -101,73 +101,64 @@
     position: sticky;
     top: var(--topbar-h);
     align-self: start;
-    height: calc(100vh - var(--topbar-h));
+    height: calc(100vh - var(--topbar-h) - var(--strip-h, 0px)); /* its foot is on screen before any scroll */
     overflow-y: auto;
     width: var(--rail-w);
-    padding: var(--sp-3) 0 0;
+    padding: 0 var(--sp-3) var(--sp-3);
+    display: flex;
+    flex-direction: column;
     background: var(--surface-1);
-    border-right: 1px solid var(--line-rule);
     z-index: var(--z-rail);
   }
   .group + .group { margin-top: var(--sp-3); }
   .group-head {
     margin: 0;
-    padding: var(--sp-2) var(--sp-4);
-    font-family: var(--font-ui);
-    font-size: var(--fs-11);
-    color: var(--brass-400);
-    border-bottom: 1px solid var(--brass-700);
+    padding: var(--sp-1) var(--sp-3);
+    color: var(--text-muted);
   }
-  ul { list-style: none; margin: 0; padding: var(--sp-1) 0 0; }
+  ul { list-style: none; margin: 0; padding: 0; }
   .item {
     position: relative;
     display: flex;
     align-items: center;
-    gap: var(--sp-2);
-    min-height: 36px;
-    padding: 0 var(--sp-4);
+    gap: var(--sp-3);
+    min-height: var(--rail-item-h);
+    padding: 0 var(--sp-3);
+    border-radius: var(--r-1);
     color: var(--text-soft);
     text-decoration: none;
+    white-space: nowrap;
     font-size: var(--fs-14);
-    transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+    isolation: isolate;
+    transition: color var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out);
   }
-  .item:hover { background: var(--surface-3); color: var(--text-ink); }
-  .item[aria-current='page'] {
-    background: var(--surface-4);
-    color: var(--text-ink);
-    font-weight: var(--fw-bold);
-  }
-  /* The current page's ember bar: a pseudo-element so it can glide from the page before (lib/motion.js). */
+  .item:hover { background: var(--surface-2); color: var(--text-ink); }
+  .item[aria-current='page'] { color: var(--accent-200); font-weight: var(--fw-medium); background: none; }
+  /* The current page is the lit one. The pill is a pseudo-element so it can glide from the page before
+     (lib/motion.js). */
   .item[aria-current='page']::before {
     content: '';
     position: absolute;
-    left: 0;
-    top: 0;
-    bottom: 0;
-    width: 3px;
-    background: var(--ember-500);
+    inset: 0;
+    z-index: -1;
+    border-radius: var(--r-1);
+    background: var(--accent-tint);
   }
-  .glyph { display: inline-flex; justify-content: center; width: 18px; color: var(--brass-400); }
+  .glyph { display: inline-flex; justify-content: center; width: 18px; color: var(--text-muted); transition: color var(--dur-1) var(--ease-out); }
+  .item:hover .glyph { color: var(--text-soft); }
+  .item[aria-current='page'] .glyph { color: var(--accent-400); }
   .label-short { display: none; }
   .lock { display: inline-flex; align-items: center; gap: 4px; }
   .tag {
     margin-left: auto;
-    font-size: var(--fs-11);
+    font-size: var(--fs-12);
     color: var(--text-muted);
     white-space: nowrap;
   }
-  /* Pinned to the bottom of the rail: on a short window the page list scrolls under it, so Settings is
-     always one click away. */
-  .foot {
-    position: sticky;
-    bottom: 0;
-    margin-top: var(--sp-3);
-    padding: var(--sp-1) 0 var(--sp-3);
-    background: var(--surface-1);
-    border-top: 1px solid var(--brass-700);
-  }
+  /* Not pinned: Settings is also the button in the top bar, so nothing covers the page list on a short window. */
+  .foot { margin-top: auto; padding-top: var(--sp-3); }
   .privacy {
-    margin: var(--sp-2) var(--sp-4) 0;
+    margin: var(--sp-1) var(--sp-3) 0;
     font-size: var(--fs-12);
     color: var(--text-muted);
   }
@@ -177,25 +168,21 @@
   /* Icon rail: labels hidden, the data-tip flyout names the page. */
   @media (max-width: 1279px) {
     .rail { width: var(--rail-w-icon); }
-    .group-head {
-      height: 0;
-      padding: 0;
-      overflow: hidden;
-      border-bottom: 1px solid var(--brass-700);
-      margin: var(--sp-1) var(--sp-3);
-    }
+    .group + .group { margin-top: 0; }
+    .group-head { height: 1px; padding: 0; margin: var(--sp-2) var(--sp-2); overflow: hidden; background: var(--line-rule); }
+    .group:first-child .group-head { height: 0; margin: 0; }
     .item { justify-content: center; padding: 0; }
     .label, .tag, .privacy { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
     .item:hover::after, .item:focus-visible::after {
       content: attr(data-tip);
       position: fixed;
       left: calc(var(--rail-w-icon) + var(--sp-1));
-      padding: 6px var(--sp-2);
+      padding: 6px var(--sp-3);
       background: var(--surface-4);
-      border: 1px solid var(--line-control);
-      border-radius: var(--r-2);
+      border-radius: var(--r-1);
       box-shadow: var(--elev-2);
-      font-size: var(--fs-12);
+      font-size: var(--fs-13);
+      font-weight: var(--fw-regular);
       color: var(--text-ink);
       white-space: nowrap;
       z-index: var(--z-tooltip);
@@ -209,23 +196,22 @@
       top: 0;
       width: auto;
       height: auto;
-      display: flex;
+      flex-direction: row;
       overflow-x: auto;
       overflow-y: hidden;
       scroll-snap-type: x proximity;
-      padding: 0;
-      border-right: 0;
+      padding: 0 var(--sp-2);
+      scrollbar-width: none;
       border-bottom: 1px solid var(--line-rule);
       z-index: var(--z-sticky);
     }
-    /* Settings stays on the top bar's gear on a phone; the strip lists only the area's pages. */
-    .group:not(.current), .group-head, .privacy, .foot { display: none; }
+    /* Settings stays on the top bar on a phone; the strip lists only the area's pages. */
+    .group:not(.current), .group-head, .group:first-child .group-head, .privacy, .foot { display: none; }
     .group + .group { margin: 0; }
     ul { display: flex; padding: 0; }
     li { flex: none; scroll-snap-align: start; }
     .item { min-height: var(--hit); padding: 0 var(--sp-3); }
-    .item[aria-current='page'] { background: none; }
-    .item[aria-current='page']::before { top: auto; right: 0; width: auto; height: 3px; background: var(--brass-400); }
+    .item[aria-current='page']::before { inset: auto var(--sp-3) 0; height: 2px; border-radius: var(--r-pill); background: var(--accent-500); }
     .item .label, .item .tag { position: static; width: auto; height: auto; clip-path: none; margin: 0; }
     .item .glyph { display: none; }
     .item .label-full { display: none; }
@@ -248,15 +234,13 @@
       justify-items: center;
       align-content: center;
       gap: 2px;
-      height: 56px;
+      height: var(--tabbar-h);
       min-height: var(--hit);
       color: var(--text-soft);
       text-decoration: none;
-      background: none;
-      border: 0;
-      border-radius: 0;
       cursor: pointer;
     }
-    .tab[aria-current='page'] { color: var(--ember-300); box-shadow: inset 0 3px 0 var(--ember-500); }
+    .tab .glyph, .tab .micro-label { color: inherit; }
+    .tab[aria-current='page'] { color: var(--accent-400); }
   }
 </style>

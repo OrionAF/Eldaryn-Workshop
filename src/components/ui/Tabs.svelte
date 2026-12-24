@@ -64,11 +64,11 @@
 </div>
 
 <style>
-  .tabs { display: flex; gap: var(--sp-1); box-shadow: inset 0 -1px 0 var(--line-hairline); overflow-x: auto; overflow-y: hidden; }
+  .tabs { display: flex; gap: var(--sp-1); box-shadow: inset 0 -1px 0 var(--line-rule); overflow-x: auto; overflow-y: hidden; }
   .tabs[hidden] { display: none; }
   .tab {
     position: relative;
-    height: 36px;
+    height: 40px;
     padding: 0 var(--sp-3);
     background: transparent;
     border: 0;
@@ -84,15 +84,16 @@
     transition: color var(--dur-1) var(--ease-out);
   }
   .tab:hover { color: var(--text-ink); }
-  .tab[aria-selected='true'] { color: var(--text-ink); font-weight: var(--fw-bold); }
+  .tab[aria-selected='true'] { color: var(--text-ink); }
   .tab[aria-selected='true']::after {
     content: '';
     position: absolute;
-    left: var(--sp-2);
-    right: var(--sp-2);
+    left: var(--sp-3);
+    right: var(--sp-3);
     bottom: 0;
-    height: 3px;
-    background: var(--brass-400);
+    height: 2px;
+    border-radius: var(--r-pill);
+    background: var(--accent-500);
   }
   .tab[aria-disabled='true'] { color: var(--text-muted); cursor: not-allowed; }
   .tab[aria-disabled='true']:hover { color: var(--text-muted); }

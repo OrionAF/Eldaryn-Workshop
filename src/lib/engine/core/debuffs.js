@@ -245,8 +245,10 @@ export function applyDebuff(state, spec, timestamp, ctx = null) {
     existing.damagePerTickFlat = dpt;
     existing.critChance = n0(spec.critChance);
     existing.critMult = spec.critMult == null ? DEFAULT_DOT_CRIT_MULT : spec.critMult;
+    // the last caster's rune, or none (3.0.9 L1193413-1193440)
+    if (spec.godstoneRune !== undefined) existing.godstoneRune = spec.godstoneRune;
+    else if (existing.godstoneRune !== undefined) delete existing.godstoneRune;
   }
-  if (spec.godstoneRune !== undefined) existing.godstoneRune = spec.godstoneRune;
   if (!existing.isPermanent && !shared) existing.remainingMs = spec.config.durationMs;
   return {
     timestamp,

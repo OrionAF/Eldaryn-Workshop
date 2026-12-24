@@ -2,8 +2,9 @@
 // the 2.9.8 client's simulateCrusadeFight (L2237818-2238308) and its simulateBossFight (L2231333-2237566),
 // shipped and never called (combat-pve.md §24 has the rules, the per-tick order, the version history and
 // every line reference). Written from the 2.7.0 text, brought up to 2.9.8 (2.7.5 weakened boss attack,
-// 2.8.2 minion death ward, 2.9.2 per-seat stacks). The server runs the real fight, and no solo Crusade log
-// has checked this port yet, so every result is a 'server-model' (CRUSADE_ASSUMPTIONS).
+// 2.8.2 minion death ward, 2.9.2 per-seat stacks). The server runs the real fight; one solo log
+// (Normal) matches this port row for row (combat-pve.md §24), but every result stays a 'server-model'
+// (CRUSADE_ASSUMPTIONS).
 //
 // The boss fight is its own loop, not the dungeon one (fight.js): it walks the players in seat order each
 // tick, ticks the boss's debuffs after the swings, never rolls a boss crit, absorbs hits 1:1 with the
@@ -27,7 +28,7 @@ import {
 import { rollStanceDaze, rollShieldBash, tickDazedMs, SHIELD_BASH_STUN_SOURCE } from '../core/stances.js';
 import {
   advanceMinionRespawn, openingSummonWindowMs, openingSwingTimerStart, minionSummonMeta, soulLinkHeal, killMinion,
-  isMinionAlive, createMinion, summonMinion, carryMinionIntoNewFight, minionSwing, minionSwingDamage, minionSwingFlag, rollMinionSwingAvoidance,
+  isMinionAlive, minionHpPercent, createMinion, summonMinion, carryMinionIntoNewFight, minionSwing, minionSwingDamage, minionSwingFlag, rollMinionSwingAvoidance,
   healMinionLifesteal, damageMinion, minionDeathMeta, expireMinionDeathWard, minionDeathWardLeft, rollMinionReap,
   REAP_STUN_SOURCE,
 } from '../core/minions.js';
@@ -55,7 +56,7 @@ export const BOSS_START_GAP_MS = 500;
 const note = (key, text) => Object.freeze({ key, text });
 /** Labels for what the Crusade results rest on (combat-pve.md §24). */
 export const CRUSADE_ASSUMPTIONS = Object.freeze({
-  serverFight: note('crusade-server-fight', "Server-run fight: simulated with the client's own simulateCrusadeFight, which the client ships but never calls. No solo Crusade log has checked it yet."),
+  serverFight: note('crusade-server-fight', "Server-run fight: simulated with the client's own simulateCrusadeFight, which the client ships but never calls. One solo server log (Normal, a Necromancer) agrees with it row for row; solo Hard and Mythic runs and other classes are not checked yet."),
   soloScaling: note('crusade-solo-scaling', 'A solo run scales the bosses for a party of one (the client\'s playerCountScaling[1]); the server sets the party size.'),
   drops: note('crusade-drops', "Enchant stones per run follow the client's rollEnchantDrops table; the server rolls the real drops."),
 });
@@ -436,7 +437,7 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
   const spellInput = {
     maxHp: 0, dtMs, timestamp: 0, attack: 0, healReductionPercent: 0, hp: 0, enemyHp: 0, enemyMaxHp: boss.maxHp,
     offensiveConditions: false, selfConditionsMet: false, spellDamage: 0, targetSpellResist: 0, spellCritChance: 0,
-    critDamage: 0, spellVamp: 0, silencedMs: 0, healingMult: 1, healBaseMaxHp: 0, minionAlive: false,
+    critDamage: 0, spellVamp: 0, silencedMs: 0, healingMult: 1, healBaseMaxHp: 0, minionAlive: false, minionHpPct: undefined,
   };
   // this tick's events for the stack runtimes (type, damage, seat), kept even without a log
   const tickEvents = [];
@@ -506,6 +507,7 @@ export function simulateBossFight(bossIndex, boss, s, o, rng) {
         spellInput.critDamage = base.critDamage;
         spellInput.spellVamp = base.spellVamp;
         spellInput.minionAlive = minionsOn && isMinionAlive(s.minions[i]);
+        spellInput.minionHpPct = minionsOn ? minionHpPercent(s.minions[i]) : undefined;
         const res = processSpellsTick(spells, spellInput, rng);
         const minionEvents = minionsOn ? routeSpellHealToMinion(s.minions[i], res, maxHp) : [];
         const bm = res.buffModifiers;

@@ -12,11 +12,15 @@
    * touch - tracked via a Map of active pointers; a second pointer joining
    * switches from single-finger pan to pinch-zoom (toward the midpoint
    * between the two touches) until either finger lifts.
+   *
+   * Keyboard: the board is one tab stop; arrow keys go to the nearest node that way (boardKeys.js) and pan it into
+   * view, Enter or Space selects. The nodes of a compact preview take no focus: its caller has a button of its own.
    */
   import { canAllocateNode, allocCost, boardGraph } from '../../lib/transcendence.js';
   import { TRANSCENDENCE_TIERS } from '../../lib/game/transcendence.js';
   import BoardNode from './BoardNode.svelte';
   import { fitView, startView } from './boardView.js';
+  import { nodeInDirection } from './boardKeys.js';
   import Button from '../ui/Button.svelte';
 
   // `glyphView` (build/transcendenceGlyphs.js boardGlyphView) makes the sockets editable and marks empowered
@@ -200,10 +204,48 @@
   }
 
   // Node clicks/pans both fire on pointerup; suppress the click that follows
-  // a drag so dragging past a node doesn't also toggle it.
-  function handleSelect(node) {
-    if (moved) return;
+  // a drag so dragging past a node doesn't also toggle it. Enter and Space click too, with detail 0 and no
+  // pointer behind them, so an earlier drag must not swallow those.
+  function handleSelect(node, event) {
+    if (moved && event?.detail !== 0) return;
     onSelect?.(node);
+  }
+
+  const takesFocus = (n) => readOnly || (n.kind !== 'start' && (n.kind !== 'socket' || !!glyphView?.bySocket.get(n.id)));
+  const focusable = $derived(compact ? [] : nodes.filter(takesFocus));
+  let lastFocused = $state(null);
+  /** The node Tab lands on: the last one focused, else one next to the core. */
+  const tabStop = $derived.by(() => {
+    if (focusable.some((n) => n.id === lastFocused)) return lastFocused;
+    const near = boardGraph(boardKey)?.neighbors.get(boardGraph(boardKey).coreId) ?? [];
+    return (focusable.find((n) => near.includes(n.id)) ?? focusable[0])?.id ?? null;
+  });
+  const nodeOf = (el) => nodes.find((n) => n.id === el?.closest?.('[data-node]')?.dataset.node) ?? null;
+
+  function onKeydown(e) {
+    const from = nodeOf(e.target);
+    const to = from && nodeInDirection(e.key, from, focusable);
+    if (!to) return;
+    e.preventDefault();
+    [...viewportEl.querySelectorAll('[data-node]')].find((el) => el.dataset.node === to.id)?.focus({ preventScroll: true });
+  }
+
+  /** Focus from the keyboard brings the node into view; a pressed pointer is already on it. */
+  function onFocusin(e) {
+    const node = nodeOf(e.target);
+    if (!node) return;
+    lastFocused = node.id;
+    if (activePointers.size) return;
+    viewportEl.scrollTo?.(0, 0); // the browser scrolls a clipped box to a focused child; the pan does that here
+    const { width, height } = viewportEl.getBoundingClientRect();
+    const margin = Math.min(CELL_SIZE * 2, width / 4, height / 4);
+    const into = (pos, size) => (pos < margin ? margin - pos : pos > size - margin ? size - margin - pos : 0);
+    const dx = into(panX + cx(node.col) * zoom, width);
+    const dy = into(panY + cy(node.row) * zoom, height);
+    if (!dx && !dy) return;
+    touched = true;
+    panX += dx;
+    panY += dy;
   }
 
   // Fit on mount and again whenever the viewport is resized or first laid out, until the user
@@ -220,18 +262,20 @@
 </script>
 
 <div class="board-wrap">
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (pointer pan/zoom; a compact preview's keyboard path is its caller's own button) -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions, a11y_no_static_element_interactions (pointer pan/zoom; a compact preview's keyboard path is its caller's own button) -->
 <div
   class="viewport"
   class:compact
-  role="application"
-  aria-label={readOnly ? 'Recommended Transcendence tree - read only' : 'Transcendence board - draggable and zoomable'}
+  role="group"
+  aria-label={readOnly ? 'Recommended Transcendence tree, read only' : 'Transcendence board. Arrow keys move between nodes.'}
   bind:this={viewportEl}
   onpointerdown={onViewportPointerDown}
   onpointermove={onViewportPointerMove}
   onpointerup={onViewportPointerUp}
   onpointercancel={onViewportPointerUp}
   onwheel={onWheel}
+  onkeydown={onKeydown}
+  onfocusin={onFocusin}
   onclick={() => { if (!moved) onActivate?.(); }}
 >
   <div
@@ -262,6 +306,7 @@
         boosted={!!glyphView?.boosts.has(node.id)}
         inReach={!!reachIds?.has(node.id)}
         highlighted={!!highlightIds?.has(node.id) || (!!highlightStats?.size && node.stats.some((s) => highlightStats.has(s.stat)))}
+        tabindex={node.id === tabStop ? 0 : -1}
         onSelect={handleSelect}
         {onHover}
       />
@@ -270,7 +315,7 @@
   {#if !compact}
     <!-- Labels stay at the viewport's left edge at any pan or zoom, as in the game; only their height follows the board. -->
     {#each bands as b (b.tier)}
-      <span class="band-label" style="--tier: {b.color}; top: {panY + b.top * zoom}px;" aria-hidden="true">Tier {b.tier} <small>{b.name}</small></span>
+      <span class="band-label" style="--tier: {b.color}; top: {panY + b.top * zoom}px;" aria-hidden="true">Tier {b.tier} <small>{b.name.charAt(0) + b.name.slice(1).toLowerCase()}</small></span>
     {/each}
   {/if}
 </div>
@@ -284,7 +329,14 @@
 
 <style>
   .board-wrap { position: relative; min-width: 0; }
-  .tools { position: absolute; top: var(--sp-2); right: var(--sp-2); display: flex; gap: var(--sp-1); background: var(--surface-1); border-radius: var(--r-1); }
+  /* zoom in, zoom out and reset are one control */
+  .tools { position: absolute; top: var(--sp-2); right: var(--sp-2); display: flex; background: var(--surface-3); border-radius: var(--r-1); overflow: hidden; }
+  .tools :global(.btn) { border-radius: 0; background: transparent; min-width: 34px; }
+  .tools :global(.btn:hover) { background: var(--surface-4); }
+  .tools :global(.btn:focus-visible) { outline-offset: var(--focus-offset-inset); }
+  @media (pointer: coarse), (max-width: 700px) {
+    .tools :global(.btn) { min-width: var(--hit); }
+  }
   .viewport {
     position: relative;
     width: 100%;
@@ -292,7 +344,6 @@
     min-height: 20rem;
     overflow: hidden;
     background: var(--tc-board);
-    border: 1px solid var(--line-rule);
     border-radius: var(--r-2);
     touch-action: none;
     cursor: grab;
@@ -312,8 +363,8 @@
     position: absolute;
     left: -200vw;
     right: -200vw;
-    border-top: 1px solid color-mix(in srgb, var(--tier) 45%, transparent);
-    background: linear-gradient(to bottom, color-mix(in srgb, var(--tier) 22%, transparent), transparent 75%);
+    border-top: 1px solid color-mix(in srgb, var(--tier) 28%, transparent);
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--tier) 9%, transparent), transparent 75%);
     pointer-events: none;
   }
   .band-label {
@@ -321,16 +372,17 @@
     left: var(--sp-2);
     padding-top: var(--sp-1);
     color: var(--tier);
-    font-size: var(--fs-11);
+    font-size: var(--fs-12);
     font-weight: var(--fw-medium);
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
     white-space: nowrap;
     pointer-events: none;
   }
+  /* the tier's name stacks under its number, clear of the side sigils */
   .band-label small {
-    font-size: 0.7em;
-    opacity: 0.6;
+    display: block;
+    font-size: var(--fs-11);
+    font-weight: var(--fw-regular);
+    opacity: 0.75;
   }
   .edges {
     position: absolute;

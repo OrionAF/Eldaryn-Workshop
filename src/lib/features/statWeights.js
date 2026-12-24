@@ -92,10 +92,28 @@ export function statWeightsRequest(character, presetId, { goal = DEFAULT_GOAL, p
   };
 }
 
+/**
+ * What the goal's target takes from the character rather than from its own spec: a PVP goal's opponents, a
+ * Fortress goal's server. Or a Celestial goal's partner, when that is a saved opponent. Null for other targets, and for a target that no longer resolves.
+ */
+function fromCharacter({ goal, character = null }) {
+  const kind = goal?.target?.kind;
+  const savedPartner = kind === 'celestial' && goal.target.partner?.source === 'opponent';
+  if (kind !== 'pvp' && kind !== 'fortressBoss' && !savedPartner) return null;
+  try {
+    const target = resolveTarget(goal.target, { character });
+    if (savedPartner) return [target.partner.fighter, target.partner.level];
+    return kind === 'pvp' ? target.opponents.map((o) => [o.id, o.fighter]) : target.spec.server;
+  } catch {
+    return null;
+  }
+}
+
 /** Staleness fingerprint of a request: the Fighters, the goal and the settings, not the run. */
 export function statWeightsInputs(request) {
   const { base, probes, goal, partner, n, seed, realm } = request;
-  return metricKey('stat-weights/2', base, probes.map((p) => p.fighter.stats), goal, partner?.id ?? null, n, seed, realm);
+  const ally = partner ? [partner.characterId, partner.presetId, partner.fighter] : null;
+  return metricKey('stat-weights/3', base, probes.map((p) => p.fighter.stats), goal, ally, fromCharacter(request), n, seed, realm);
 }
 
 /**

@@ -115,3 +115,13 @@ it('the filter on a sheet with nothing entered says so instead of "All rows matc
   expect(o.target.textContent).not.toContain('All rows match.');
   o.done();
 });
+
+it('leaving a field as it was reports nothing: a report would round the stored number', () => {
+  const blur = (input) => { input.dispatchEvent(new Event('focus')); input.dispatchEvent(new Event('blur', { bubbles: true })); };
+  blur(t.q('#sheet-totalAttack'));
+  expect(changes).toEqual([]);
+  const o = setup(SheetTable, { keys: ['totalCritChance'], values: { totalCritChance: 6.23456 }, computed: null, onChange: (k, v) => changes.push([k, v]) });
+  blur(o.q('#sheet-totalCritChance'));
+  expect(changes).toEqual([]);
+  o.done();
+});

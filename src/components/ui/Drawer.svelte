@@ -35,6 +35,7 @@
 </script>
 
 {#if open}
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape closes it from any control inside) -->
   <aside class="drawer" bind:this={el} tabindex="-1" aria-labelledby="{id}-title" onkeydown={onKeyDown} out:leave={{ x: 32 }}>
     <header class="drawer-head">
       <div class="titles">
@@ -58,7 +59,7 @@
     max-width: 100vw;
     z-index: var(--z-drawer);
     background: var(--surface-2);
-    border-left: 1px solid var(--frame-character);
+    border-top-left-radius: var(--r-3);
     box-shadow: var(--elev-3);
     display: flex;
     flex-direction: column;
@@ -69,15 +70,17 @@
     display: flex;
     align-items: flex-start;
     gap: var(--sp-3);
-    padding: var(--sp-4);
-    background: var(--plate);
-    border-bottom: 1px solid var(--frame-character);
+    padding: var(--sp-5) var(--sp-5) var(--sp-3);
+    border-bottom: 1px solid var(--line-hairline);
   }
   .titles { flex: 1; min-width: 0; }
-  h2 { margin: 0; font-family: var(--font-display); font-size: var(--fs-20); line-height: var(--lh-tight); color: var(--text-ink); }
+  h2 { margin: 0; font-family: var(--font-display); font-size: var(--fs-22); line-height: var(--lh-tight); color: var(--text-ink); }
   .close {
+    display: grid;
+    place-items: center;
+    padding: 0;
     background: none;
-    border: 1px solid transparent;
+    border: 0;
     border-radius: var(--r-1);
     color: var(--text-soft);
     font-size: var(--fs-20);
@@ -86,10 +89,10 @@
     height: 32px;
     cursor: pointer;
   }
-  .close:hover { color: var(--text-ink); border-color: var(--line-control); }
-  .drawer-body { flex: 1; overflow-y: auto; padding: var(--sp-4); display: grid; gap: var(--sp-4); align-content: start; }
+  .close:hover { color: var(--text-ink); background: var(--surface-4); }
+  .drawer-body { flex: 1; overflow-y: auto; padding: var(--sp-4) var(--sp-5) var(--sp-5); display: grid; gap: var(--sp-4); align-content: start; }
   .drawer-foot {
-    padding: var(--sp-3) var(--sp-4);
+    padding: var(--sp-3) var(--sp-5);
     border-top: 1px solid var(--line-hairline);
     display: flex;
     gap: var(--sp-2);
@@ -99,7 +102,7 @@
     .drawer { width: var(--drawer-w-compact); }
   }
   @media (max-width: 700px) {
-    .drawer { top: 0; width: 100vw; }
+    .drawer { top: 0; width: 100vw; border-radius: 0; }
     .close { width: var(--hit); height: var(--hit); }
   }
 </style>

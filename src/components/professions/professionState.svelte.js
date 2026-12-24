@@ -19,6 +19,9 @@ export function createProfessionState() {
   let undo = $state.raw(null); // {who, before, day, crafted}: the step just saved, for that character only
   let opened = $state.raw(null); // {who, id}: the guide picked in this visit, for that character only
 
+  // another tab's data replaced this record: its Undo would write the old one over it
+  $effect(() => rosterStore.onExternalChange(() => { undo = null; }));
+
   const me = $derived(rosterStore.current?.crafting ?? setup.draft);
   const myPath = $derived(CRAFT_PATHS.find((p) => p.profession === me.profession && p.specialization === me.specialization) ?? null);
   const who = $derived(rosterStore.current?.id ?? null);
@@ -29,7 +32,7 @@ export function createProfessionState() {
   const start = $derived(mine ? { skill: me.skill, xp: clampSkillXp(me.skill, me.xp) } : { skill: 1, xp: 0 });
   const params = $derived($state.snapshot({
     profession: path.profession, specialization: path.specialization, ...start, target: setup.target, goal: setup.goal, market: setup.goal === 'days' && setup.market,
-    forge: me.forge, stash: me.stash, band: me.band, raid: me.raid, raidSteps: me.raidSteps, prices: setup.prices,
+    forge: me.forge, stash: me.stash, band: me.band, raid: me.raid, raidSteps: me.raidSteps, villageCamp: me.villageCamp, prices: setup.prices,
   }));
   const plan = $derived(planRoute(routeInput(params)));
   const route = $derived(plan.ok ? plan : (plan.partial ?? null));

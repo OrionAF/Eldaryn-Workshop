@@ -70,7 +70,7 @@
     grid-template-columns: 18px minmax(0, 1fr) auto;
     gap: var(--sp-2);
     padding: var(--sp-2) 0;
-    border-bottom: 1px solid var(--line-rule);
+    border-bottom: 1px solid var(--line-hairline);
     font-size: var(--fs-13);
     color: var(--text-soft);
   }

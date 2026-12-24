@@ -115,11 +115,11 @@ it('details mode: edit a stat value and quality; socket / unsocket into the sele
   change(q('Crit Chance'), '2.1');
   change(q('Quality'), '88');
   expect(rosterStore.current.enchantStones[0]).toMatchObject({ quality: 88, stats: [{ type: 'CRIT_CHANCE', value: 2.1 }] });
-  button('Socket in Set 1 Helmet').click();
+  button('Socket in Set 1 Head').click();
   flushSync();
   expect(rosterStore.current.equipment.set1.enchantSlots.HEAD).toBe(id);
-  expect(button('Unsocket from Helmet')).toBeTruthy();
-  button('Unsocket from Helmet').click();
+  expect(button('Unsocket from Head')).toBeTruthy();
+  button('Unsocket from Head').click();
   flushSync();
   expect(rosterStore.current.equipment.set1.enchantSlots.HEAD).toBeNull();
   unmount(app);
@@ -131,9 +131,35 @@ it('details mode for an Oblivion stone: grade select and base stats; socket targ
   expect(target.textContent).toContain('10.650 Attack');
   change(q('Oblivion grade'), '4');
   expect(rosterStore.current.oblivionEnchantStones[0].oblivionLevel).toBe(4);
-  button('Socket in Oblivion Helmet').click();
+  button('Socket in Oblivion Head').click();
   flushSync();
   expect(rosterStore.current.equipment.oblivion.enchantSlots.HEAD).toBe(id);
+  unmount(app);
+});
+
+it("opens the Rift Core's second place and picks its stone, which leaves its other socket", () => {
+  const a = rosterStore.addEnchantStone('oblivion', { type: 'OBLIVION', quality: 90, oblivionLevel: 2, stats: [] });
+  rosterStore.socketStone('oblivion', 'HEAD', a);
+  const app = render({ realm: 'oblivion', setKey: 'oblivion', setLabel: 'Oblivion' });
+  const set = () => rosterStore.current.equipment.oblivion;
+  expect(q('Stone in the second place')).toBeFalsy();
+  const box = () => target.querySelector('[data-testid="rift-place"] input[type="checkbox"]');
+  box().click();
+  flushSync();
+  expect(set().riftSocket).toEqual({ stone: null });
+  expect(q('Stone in the second place').options[1].textContent).toContain('now in Head');
+  change(q('Stone in the second place'), a);
+  expect(set().riftSocket).toEqual({ stone: a });
+  expect(set().enchantSlots.HEAD).toBeNull();
+  box().click();
+  flushSync();
+  expect(set()).not.toHaveProperty('riftSocket');
+  unmount(app);
+});
+
+it('a base set has no second Rift Core place', () => {
+  const app = render();
+  expect(target.querySelector('[data-testid="rift-place"]')).toBeNull();
   unmount(app);
 });
 

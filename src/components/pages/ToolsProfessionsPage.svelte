@@ -75,9 +75,9 @@
 </div>
 
 <style>
-  .professions, .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-5); }
-  .lede { margin: 0 0 var(--sp-4); max-width: 78ch; color: var(--text-soft); }
-  .method summary { cursor: pointer; font-family: var(--font-display); font-size: var(--fs-16); color: var(--brass-200); }
+  .professions, .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gutter); }
+  .lede { margin: 0; max-width: 75ch; font-size: var(--fs-13); color: var(--text-muted); }
+  .method summary { width: fit-content; cursor: pointer; font-weight: var(--fw-medium); color: var(--text-soft); }
   @media (pointer: coarse), (max-width: 700px) { .method summary { min-height: var(--hit); align-content: center; } }
   .method-body { max-width: 72ch; font-size: var(--fs-13); color: var(--text-soft); }
   .method-body b { color: var(--text-ink); }

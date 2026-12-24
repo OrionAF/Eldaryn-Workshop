@@ -74,3 +74,13 @@ it('keeps the old times while new ones are worked out, and tells when either fai
   await settle();
   expect(made.compared).toBeNull();
 });
+
+it('asks again when the village camp changes: it changes the income behind every time', async () => {
+  const { edit } = start();
+  await settle();
+  const before = of('professionTimes').length;
+  edit({ villageCamp: true });
+  await settle();
+  expect(of('professionTimes')).toHaveLength(before + 1);
+  expect(of('professionTimes').at(-1).request.setup.villageCamp).toBe(true);
+});

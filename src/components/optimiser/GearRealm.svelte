@@ -39,13 +39,12 @@
 {/if}
 
 <style>
-  .gear { display: flex; gap: var(--sp-2); margin: 0; color: var(--text-soft); font-size: var(--fs-12); }
+  .gear { display: flex; gap: var(--sp-2); margin: 0; color: var(--text-soft); font-size: var(--fs-13); }
   .gear b { color: var(--text-ink); }
   .gear.rift {
     padding: var(--sp-2) var(--sp-3);
-    background: var(--rarity-oblivion-bg);
-    border: 1px solid var(--frame-oblivion);
-    border-radius: var(--r-1);
+    background: var(--oblivion-tint);
+    border-radius: var(--r-2);
     color: var(--text-ink);
     font-size: var(--fs-13);
   }

@@ -24,18 +24,16 @@
   .prov {
     display: inline-flex;
     align-items: center;
-    height: 18px;
-    padding: 0 5px;
-    border-radius: var(--r-1);
-    font-size: var(--fs-11);
-    font-weight: var(--fw-heavy);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    padding: 0 var(--sp-2);
+    border-radius: var(--r-pill);
+    background: var(--surface-3);
+    font-size: var(--fs-12);
+    line-height: 20px;
     white-space: nowrap;
-    color: var(--text-soft);
+    color: var(--text-muted);
   }
-  .sheet { color: var(--brass-200); border: 1px solid var(--brass-500); }
-  .model { border: 1px dashed var(--line-control); }
-  .estimate { color: var(--status-estimate); border: 1px dotted var(--line-control); }
-  .stale { color: var(--status-warn); border: 1px solid var(--status-warn); }
+  .sheet { color: var(--accent-200); background: var(--accent-tint); }
+  .model { color: var(--text-soft); }
+  .estimate { color: var(--status-estimate); }
+  .stale { color: var(--status-warn); }
 </style>

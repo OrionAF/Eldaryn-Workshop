@@ -23,7 +23,6 @@
 
 {#if shown}
   <section class="strip" aria-label="Oblivion realm" data-testid="realm-strip">
-    <span class="mark" aria-hidden="true">◆</span>
     <p><b>You are in the Oblivion realm.</b> The Optimiser, Duel, Stat Sheet and Combat Power use your Oblivion gear, not your base gear.</p>
     <Button variant="secondary" size="small" onclick={leave}>Switch to base realm</Button>
   </section>
@@ -33,19 +32,17 @@
   .strip {
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: var(--sp-3);
-    padding: var(--sp-2) var(--sp-4);
-    background: var(--rarity-oblivion-bg);
-    border-bottom: 1px solid var(--frame-oblivion);
-    font-size: var(--fs-14);
-    color: var(--text-ink);
+    gap: var(--sp-4);
+    min-height: 44px;
+    padding: var(--sp-1) var(--sp-4) var(--sp-1) var(--sp-5);
+    background: color-mix(in srgb, var(--accent-500) 13%, var(--surface-1));
+    font-size: var(--fs-13);
+    color: var(--text-soft);
   }
-  .mark, b { color: var(--scope-oblivion); }
+  b { color: var(--accent-200); font-weight: var(--fw-medium); }
   p { margin: 0; min-width: 0; }
-  .strip :global(button) { flex: none; } /* the sentence wraps, the button keeps its label on one line */
+  .strip :global(button) { flex: none; margin-left: auto; } /* the sentence wraps, the button keeps its label on one line */
   @media (max-width: 700px) {
-    .strip { justify-content: space-between; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-13); }
-    .mark { display: none; }
+    .strip { padding: var(--sp-2) var(--sp-3); }
   }
 </style>

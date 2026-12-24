@@ -118,18 +118,18 @@
           <Stepper label="altar tier" value={tier} min={1} max={MAX_ALTAR_TIER} onchange={(n) => rosterStore.setSigilAltarTier(n)} />
           <span class="of">of <span class="num">{MAX_ALTAR_TIER}</span></span>
         </div>
-        <p class="hint">The tier multiplies every sigil's flat Attack and Health by 3 per tier above 1. Spell numbers do not depend on it.</p>
+        {#if tier < EVOLVE_TIER_CAP}
+          <div class="evolve"><Button variant="danger" size="small" onclick={() => (evolveOpen = true)}>Evolve altar</Button></div>
+        {/if}
       </div>
+      <p class="hint">The tier multiplies every sigil's flat Attack and Health by 3 per tier above 1. Spell numbers do not depend on it.</p>
       {#if tier > EVOLVE_TIER_CAP}
         <Banner variant="warn" lead="Tier {tier} cannot be reached by evolving.">
           The Altar only evolves to tier {EVOLVE_TIER_CAP}. Only use a higher tier if your game shows one. The app uses the tier you enter.
         </Banner>
       {/if}
       {#if tier < EVOLVE_TIER_CAP}
-        <div class="danger-zone">
-          <Button variant="danger" onclick={() => (evolveOpen = true)}>Evolve altar</Button>
-          <span class="hint">Destroys forged sigils. Ancients and free stances stay. Shows what is lost first.</span>
-        </div>
+        <p class="hint">Evolving destroys forged sigils. Ancients and free stances stay. Shows what is lost first.</p>
       {/if}
     </Panel>
 
@@ -213,38 +213,33 @@
 <style>
   .sub { color: var(--text-muted); font-size: var(--fs-12); }
   /* minmax(0, 1fr): no child's minimum (the filter tabs' 24rem) may widen the page past a phone screen */
-  .sigils { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
-  .hint { color: var(--text-muted); font-size: var(--fs-12); margin: 0; }
+  .sigils { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gutter); }
+  .hint { color: var(--text-muted); font-size: var(--fs-13); margin: 0; max-width: 75ch; }
   /* Altar and the per-preset summary side by side: both are short, neither needs the full width; one height,
      so the pair reads as a row of cards */
-  .top-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr)); gap: var(--sp-4); align-items: stretch; }
-  .altar-row { display: grid; gap: var(--sp-2); }
+  .top-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr)); gap: var(--gutter); align-items: stretch; }
+  .top-panels :global(.panel-body) { align-content: start; gap: var(--sp-2); }
+  .altar-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
+  .evolve { margin-left: auto; }
   .stepper-group { display: flex; align-items: center; gap: var(--sp-3); }
-  .of { font-size: var(--fs-12); color: var(--text-muted); }
-  .danger-zone { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--line-hairline); }
-  .collection-bar { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); margin-top: var(--sp-2); }
+  .of { font-size: var(--fs-13); color: var(--text-muted); }
+  .collection-bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); }
+  .collection-head { margin: 0; }
   .filter-tabs { flex: 1; min-width: min(24rem, 100%); }
-  .effects-toggle { display: flex; align-items: center; gap: var(--sp-2); padding-bottom: var(--sp-1); }
-  .rarity-section + .rarity-section { margin-top: var(--sp-5); }
-  .rarity-section:first-child { margin-top: var(--sp-3); }
-  .equipped { list-style: none; margin: 0 0 var(--sp-2); padding: 0; display: grid; gap: var(--sp-1); font-size: var(--fs-13); }
-  .equipped li { display: flex; gap: var(--sp-3); flex-wrap: wrap; }
+  .effects-toggle { display: flex; align-items: center; gap: var(--sp-2); }
+  .rarity-section + .rarity-section { margin-top: var(--gutter); }
+  .equipped { list-style: none; margin: 0; padding: 0; display: grid; font-size: var(--fs-14); }
+  .equipped li { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-2) 0; border-bottom: 1px solid var(--line-hairline); }
+  .equipped li:first-child { padding-top: 0; }
+  .equipped strong { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
   .equipped .names { color: var(--text-soft); }
-  .collection-head { margin: 0 0 var(--sp-2); align-self: center; }
-  .label, .rarity-head {
-    font-family: var(--font-ui);
-    font-weight: var(--fw-bold);
-    font-size: var(--fs-11);
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
-    color: var(--text-soft);
-  }
-  .rarity-head { margin: 0 0 var(--sp-2); }
-  .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
+  .label { font-size: var(--fs-13); color: var(--text-soft); }
+  .rarity-head { margin: 0 0 var(--sp-2); font-family: var(--font-ui); font-weight: var(--fw-medium); font-size: var(--fs-13); color: var(--text-soft); }
   .sigil-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--sp-3); }
   .destroyed { color: var(--text-soft); }
   .losing { margin: 0; padding-left: var(--sp-5); display: grid; gap: var(--sp-1); }
   @media (max-width: 700px) {
     .sigil-grid { grid-template-columns: 1fr; }
+    .equipped li { grid-template-columns: 6rem minmax(0, 1fr); }
   }
 </style>

@@ -11,10 +11,23 @@ import {
   genericSigils,
   utilitySigils,
   ancientSigils,
+  conditionLabel,
 } from './sigils.js';
 import { newCharacter, normaliseCharacter, migrateCharacterFromV1 } from './index.js';
 
 const W = { class: 'WARRIOR', spec: null };
+
+describe('conditionLabel', () => {
+  it('names the HP a self condition reads (3.0.9 L1187180-1187201)', () => {
+    for (const sp of ['GRAVEBORN_VIGOR', 'RAVENOUS_FRENZY', 'INFERNAL_BASTION']) {
+      expect(conditionLabel('MY_HP_BELOW_40', sp)).toBe('Minion HP at or below 40%');
+    }
+    expect(conditionLabel('MY_HP_BELOW_40', 'GRAVE_RENEWAL')).toBe('Minion HP (yours without a minion) at or below 40%');
+    expect(conditionLabel('MY_HP_BELOW_40', 'REJUVENATION')).toBe('My HP at or below 40%');
+    expect(conditionLabel('ENEMY_HP_BELOW_40', 'GRAVE_ROT')).toBe('Enemy HP at or below 40%');
+    expect(conditionLabel('ON_COOLDOWN', 'GRAVEBORN_VIGOR')).toBe('On cooldown');
+  });
+});
 
 describe('maxSigilSlots (getMaxSigilSlots L1067168-1067210; sigils.md §2)', () => {
   it('Warrior/Sentinel: 0 below 25, then 1 at 25, 2 at 28, 3 at 32', () => {
@@ -236,14 +249,23 @@ describe('class and spec eligibility (sigils.md §2)', () => {
     expect(out.presets[0].ancientSigilSpecies).toBe('FLAMEBORN');
   });
 
-  it('condition options follow the spell family; Druid forms with mixed families fall back', () => {
+  it('condition options follow the base spell type for every spec (3.0.9 L1529544)', () => {
     expect(sigilConditionOptions('CATACLYSM')).toEqual(['ON_COOLDOWN', 'ENEMY_HP_BELOW_80', 'ENEMY_HP_BELOW_60', 'ENEMY_HP_BELOW_40', 'ENEMY_HP_BELOW_20']);
     expect(sigilConditionOptions('REJUVENATION')[1]).toBe('MY_HP_BELOW_80');
     expect(sigilConditionOptions('BERSERK_STANCE')).toEqual(['ON_COOLDOWN']); // aura
     expect(sigilConditionOptions('BULWARK_OF_THORNS')).toEqual(['ON_COOLDOWN']); // stack
-    // Withering Brand: Bear form is a buff, Wolf form a debuff
-    expect(sigilConditionOptions('WITHERING_BRAND', 'MYSTIC_DRUID')).toEqual(['ON_COOLDOWN']);
-    // Arcane Barrage: Bear damage, Wolf debuff - both enemy-HP
-    expect(sigilConditionOptions('ARCANE_BARRAGE', 'MYSTIC_DRUID')[1]).toBe('ENEMY_HP_BELOW_80');
+    // Withering Brand: a debuff at its base, though a Druid's Bear form casts a buff
+    const enemy = ['ON_COOLDOWN', 'ENEMY_HP_BELOW_80', 'ENEMY_HP_BELOW_60', 'ENEMY_HP_BELOW_40', 'ENEMY_HP_BELOW_20'];
+    expect(sigilConditionOptions('WITHERING_BRAND')).toEqual(enemy);
+    expect(sigilConditionOptions('ARCANE_BARRAGE')).toEqual(enemy);
+  });
+
+  it("a Druid's stored Withering Brand condition survives a load", () => {
+    const c = newCharacter('M', 'MYSTIC');
+    c.level = 100;
+    c.talentSets[0].spec = 'MYSTIC_DRUID';
+    c.talentSets[1].spec = 'MYSTIC_DRUID';
+    c.sigils.owned.WITHERING_BRAND = { level: 1, condition: 'ENEMY_HP_BELOW_40' };
+    expect(normaliseCharacter(c).sigils.owned.WITHERING_BRAND.condition).toBe('ENEMY_HP_BELOW_40');
   });
 });

@@ -31,8 +31,6 @@ import { createSampler, compareSets, looksFor, sliceSet, isAbort } from '../sear
 
 /** Secondary types the pipeline sums (totals.js SECONDARY_ACC) that have no stats.json computedKey. */
 const EXTRA_KEYS = { FEAR_CHANCE: 'fearChance' };
-/** Gear PVP ratings are ignored by the client's equipment switch (the client totals), so they never move a total. */
-const INERT = new Set(['PVP_ATTACK', 'PVP_DEFENSE']);
 const CONDUIT_KEY = { FLAME: 'totalFlameConduit', EARTHEN: 'totalEarthenConduit', DARK: 'totalDarkConduit' };
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
@@ -40,10 +38,8 @@ const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 /** Display label of a ComputedStats key. */
 export const statKeyLabel = (key) => sheetKeyMeta(key)?.label ?? key;
 
-const totalKeyOf = (type) => EXTRA_KEYS[type] ?? statByEnum(type)?.computedKey ?? null;
-
-/** The ComputedStats key an item secondary feeds, or null when it feeds nothing. */
-export const secondaryKey = (type) => (INERT.has(type) ? null : totalKeyOf(type));
+/** The ComputedStats key an item secondary (or a gem's or seal's stat) feeds, or null when it feeds nothing. */
+export const secondaryKey = (type) => EXTRA_KEYS[type] ?? statByEnum(type)?.computedKey ?? null;
 
 function addItem(acc, item, sign) {
   if (!item) return;
@@ -56,8 +52,7 @@ function addItem(acc, item, sign) {
     const key = secondaryKey(s.type);
     if (key) bump(key, num(s.value));
   }
-  // a gem's or seal's PVP ratings do count (totals.js FORGE_ACC)
-  for (const s of forgePieceStats(item.upgrades, item)) bump(totalKeyOf(s.type), s.value);
+  for (const s of forgePieceStats(item.upgrades, item)) bump(secondaryKey(s.type), s.value);
   if (item.conduit && CONDUIT_KEY[item.conduit.type]) bump(CONDUIT_KEY[item.conduit.type], num(item.conduit.value));
 }
 
@@ -438,7 +433,7 @@ async function guardCheck(objective, tau, getSide, effort, alpha) {
  *   chunk` for the goal (tasks/dropCheck.js: the objective kernel on the job's pool); without it the objective
  *   samples inline. Goals run one at a time over every item; `onGoalDone(goal)` follows each (to free its pool).
  * @returns {Promise<{results: Array<Object>, aborted: boolean}>}  per item `{presetId, goals: [...], noGoals?, errors?}`
- *   (`noGoals` when no goal runs on the item);
+ *   (`noGoals` when no goal runs on the item; `unfinished` when a cancel left one of its goals without a result);
  *   a goal that cannot run (its target no longer resolves) is listed in `errors`, never thrown
  */
 export async function runSwapMetrics(items, o = {}, { signal, onProgress, sampleFor, onGoalDone } = {}) {
@@ -513,7 +508,10 @@ export async function runSwapMetrics(items, o = {}, { signal, onProgress, sample
     if (!isAbort(e)) throw e;
     aborted = true;
   }
-  for (const r of results) applyFamily(r);
+  results.forEach((r, i) => {
+    if (r.goals.length < goalsOf(items[i]).filter((g) => !g.error).length) r.unfinished = true;
+    applyFamily(r);
+  });
   return { results, aborted };
 }
 
@@ -607,6 +605,8 @@ export function guardText(g) {
  * }}
  */
 export function verdictFor(row, simResult = null) {
+  // goals that did run say nothing about the ones a cancel left out (a guard can turn an upgrade into a downgrade)
+  if (simResult?.unfinished) simResult = null;
   const measured = (simResult?.goals ?? []).filter((g) => g?.delta);
   const guards = (simResult?.goals ?? []).filter((g) => g?.role === 'guard' && g.guard);
   const signals = {};

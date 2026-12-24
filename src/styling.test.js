@@ -46,10 +46,10 @@ describe('legacy styling remnants', () => {
     expect(bad).toEqual([]);
   });
 
-  it('rarity cards are an edge and glow on s3, titles use the on-raised hue', () => {
+  it('rarity cards are lit by their own tier on s3, titles use the on-raised hue', () => {
     const card = css.match(/\.rarity-card\s*\{[^}]*\}/)[0];
     expect(card).toContain('var(--surface-3)');
-    expect(card).toContain('inset 4px 0 0 var(--r-edge');
+    expect(card).toMatch(/radial-gradient\([^;]*var\(--r-edge/);
     expect(card).not.toContain('--rarity-bg');
     expect(css.match(/\.rarity-title\s*\{[^}]*\}/)[0]).toContain('var(--r-up');
     for (const t of ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'ancient', 'divine', 'eternal', 'oblivion'])

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { motionOK, cssMs, glide, pageEnter, leave, settleChildren } from './motion.js';
+import { motionOK, cssMs, glide, pageEnter, leave, settleChildren, revealTop } from './motion.js';
 
 // jsdom has no Web Animations API, so motion is off unless a test switches it on.
 function enableMotion() {
@@ -170,5 +170,27 @@ describe('pageEnter', () => {
     pageEnter(node);
     expect(node.classList.contains('is-entering')).toBe(false);
     expect(node.querySelector('.panel').getAttribute('style')).toBeNull();
+  });
+});
+
+describe('revealTop', () => {
+  const at = (top) => {
+    const el = document.createElement('div');
+    el.scrollIntoView = vi.fn();
+    el.getBoundingClientRect = () => ({ top });
+    return el;
+  };
+  it('scrolls to a result that starts above or below the window', () => {
+    for (const top of [-900, innerHeight + 10]) {
+      const el = at(top);
+      revealTop(el);
+      expect(el.scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'auto' });
+    }
+  });
+  it('leaves the page alone when the result already shows, or is not there', () => {
+    const el = at(80);
+    revealTop(el);
+    expect(el.scrollIntoView).not.toHaveBeenCalled();
+    expect(() => revealTop(undefined)).not.toThrow();
   });
 });

@@ -39,6 +39,19 @@ describe('restoredJobSignature', () => {
   });
 });
 
+describe('dropSignature', () => {
+  it('moves with everything a verdict reads: build choices and opponents, not only gear and presets', () => {
+    const c = normaliseCharacter(fixtureCharacter('WARRIOR'));
+    const edit = (fn) => { const n = JSON.parse(JSON.stringify(c)); fn(n); return n; };
+    const sig = dropSignature(c);
+    expect(dropSignature(edit(() => {}))).toBe(sig);
+    expect(dropSignature(edit((n) => { n.relics = { ...n.relics, edited: 1 }; }))).not.toBe(sig);
+    expect(dropSignature(edit((n) => { n.opponents = [{ id: 'o' }]; }))).not.toBe(sig);
+    expect(dropSignature(edit((n) => { n.drop = { slot: 'HEAD' }; }))).not.toBe(sig);
+    expect(dropSignature(edit((n) => { n.dropCheck = { profiles: [] }; }))).not.toBe(sig);
+  });
+});
+
 describe('fortressDuelSignature', () => {
   const c = normaliseCharacter(fixtureCharacter('WARRIOR'));
   const find1 = (id) => (id === c.id ? c : null);

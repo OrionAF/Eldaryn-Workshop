@@ -1,9 +1,10 @@
 /**
- * Eldaryn Workshop base stylesheet. Design: docs/Reference/ui/design-system.md
- * ("Forge & Ember on Obsidian"); the token block below is tokens.css (beside
- * that file) verbatim except the font stacks, which add the size-adjusted
- * fallbacks declared here. Fonts are self-hosted (src/assets/fonts, OFL texts
- * alongside); the fallback metrics are approximate, not per-glyph measured.
+ * Eldaryn Workshop base stylesheet. Design: docs/Reference/ui/design-system.md ("Lamplight").
+ * One idea carries the look: the room has one light. It is a warm lamp in the base realm and turns violet
+ * in the Oblivion realm (:root[data-realm='oblivion'], set by App.svelte), and everything that is lit (the
+ * primary action, the current page, a selection, the glow at the top of the page) takes the --accent-*
+ * family. Everything else is quiet: tone separates surfaces, not outlines, and the game's art brings the colour.
+ * Fonts are self-hosted (src/assets/fonts, OFL texts alongside); fallback metrics are approximate.
  * Hex colours live only inside :root blocks (src/app.css.test.js enforces it).
  */
 
@@ -11,140 +12,118 @@
   src: url('./assets/fonts/grenze-latin-700-normal.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
 @font-face { font-family: 'Grenze'; font-style: normal; font-weight: 700; font-display: swap;
   src: url('./assets/fonts/grenze-latin-ext-700-normal.woff2') format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
-@font-face { font-family: 'Alegreya Sans'; font-style: normal; font-weight: 400; font-display: swap;
-  src: url('./assets/fonts/alegreya-sans-latin-400-normal.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
-@font-face { font-family: 'Alegreya Sans'; font-style: normal; font-weight: 400; font-display: swap;
-  src: url('./assets/fonts/alegreya-sans-latin-ext-400-normal.woff2') format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
-@font-face { font-family: 'Alegreya Sans'; font-style: normal; font-weight: 500; font-display: swap;
-  src: url('./assets/fonts/alegreya-sans-latin-500-normal.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
-@font-face { font-family: 'Alegreya Sans'; font-style: normal; font-weight: 500; font-display: swap;
-  src: url('./assets/fonts/alegreya-sans-latin-ext-500-normal.woff2') format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
-@font-face { font-family: 'Alegreya Sans'; font-style: normal; font-weight: 700; font-display: swap;
-  src: url('./assets/fonts/alegreya-sans-latin-700-normal.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
-@font-face { font-family: 'Alegreya Sans'; font-style: normal; font-weight: 700; font-display: swap;
-  src: url('./assets/fonts/alegreya-sans-latin-ext-700-normal.woff2') format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
-@font-face { font-family: 'Red Hat Mono'; font-style: normal; font-weight: 400; font-display: swap;
-  src: url('./assets/fonts/red-hat-mono-latin-400-normal.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
-@font-face { font-family: 'Red Hat Mono'; font-style: normal; font-weight: 400; font-display: swap;
-  src: url('./assets/fonts/red-hat-mono-latin-ext-400-normal.woff2') format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
-@font-face { font-family: 'Red Hat Mono'; font-style: normal; font-weight: 500; font-display: swap;
-  src: url('./assets/fonts/red-hat-mono-latin-500-normal.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
-@font-face { font-family: 'Red Hat Mono'; font-style: normal; font-weight: 500; font-display: swap;
-  src: url('./assets/fonts/red-hat-mono-latin-ext-500-normal.woff2') format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
-@font-face { font-family: 'Red Hat Mono'; font-style: normal; font-weight: 600; font-display: swap;
-  src: url('./assets/fonts/red-hat-mono-latin-600-normal.woff2') format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
-@font-face { font-family: 'Red Hat Mono'; font-style: normal; font-weight: 600; font-display: swap;
-  src: url('./assets/fonts/red-hat-mono-latin-ext-600-normal.woff2') format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: 'Geist'; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url('./assets/fonts/geist-variable.woff2') format('woff2'); }
 
 @font-face { font-family: 'Grenze Fallback'; src: local('Georgia'); size-adjust: 94%; ascent-override: 98%; descent-override: 26%; }
-@font-face { font-family: 'Alegreya Sans Fallback'; src: local('Segoe UI'), local('Arial'); size-adjust: 96%; ascent-override: 96%; descent-override: 26%; }
-@font-face { font-family: 'Red Hat Mono Fallback'; src: local('Consolas'), local('Courier New'); size-adjust: 100%; ascent-override: 95%; descent-override: 25%; }
+@font-face { font-family: 'Geist Fallback'; src: local('Segoe UI'), local('Arial'); size-adjust: 104%; ascent-override: 95%; descent-override: 25%; }
 
 :root {
   color-scheme: dark;
 
-  /* ── Surfaces: navy black-glass, darkest to lightest ─────────────────── */
-  --surface-0: #070a11;          /* page */
-  --surface-1: #0b0f18;          /* rail, top bar, bottom tab bar */
-  --surface-2: #0f141e;          /* panel */
-  --surface-3: #151b27;          /* raised: inputs, plate header, table head, tiles */
-  --surface-4: #1c2331;          /* hover, selected row, pressed segment */
-  --surface-scrim: rgba(3, 5, 9, 0.72);   /* behind modal / phone sheet */
-  --sheen: linear-gradient(180deg, rgba(150, 175, 220, 0.035), rgba(150, 175, 220, 0) 72px);
-  --glow-page: rgba(60, 90, 150, 0.10);   /* page-top radial wash behind .main (one gradient, no blend layer) */
-  --selection: rgba(214, 176, 106, 0.35); /* ::selection */
+  /* ── Surfaces: dusk slate, one hue, five tones ───────────────────────── */
+  --surface-0: #141720;          /* page */
+  --surface-1: #0f1118;          /* wells: inputs, segmented tracks, art boxes; also the rail and top bar */
+  --surface-2: #1e202b;          /* panel */
+  --surface-3: #282b38;          /* raised on a panel: cards, tiles, menus */
+  --surface-4: #333746;          /* secondary button, hover, selected row, pressed segment */
+  --surface-scrim: rgba(8, 9, 14, 0.72);   /* behind modal / phone sheet */
+  --selection: color-mix(in srgb, var(--accent-500) 35%, transparent); /* ::selection */
 
-  /* ── Lines ────────────────────────────────────────────────────────────── */
-  --line-hairline: #252d3c;      /* decorative dividers only (1.33:1, not a boundary) */
-  --line-rule: #323b4c;          /* secondary-panel edge, table row rules */
-  --line-control: #6f7889;       /* EVERY control boundary: 4.15:1 on s2, 3.54:1 on s4 (WCAG 1.4.11) */
-  --line-control-hover: #8e97a8; /* 6.27:1 on s2 */
-  --frame-edge: #03050a;         /* outer dark edge of a primary frame */
-  --frame-brass: var(--brass-500); /* border of every F2 primary frame (6.4:1 on s2) */
-  --frame-inner: inset 0 0 0 1px rgba(239, 213, 156, 0.10); /* F2 inner brass hairline */
+  /* ── Lines: tone separates surfaces, so a line is the exception ──────── */
+  --line-hairline: rgba(214, 220, 245, 0.075);  /* dividers between rows */
+  --line-rule: rgba(214, 220, 245, 0.10);       /* panel and card edge */
+  --line-control: #666a79;       /* input, checkbox and slider boundary: 3:1 on s2 (WCAG 1.4.11) */
+  --line-control-hover: #8d91a1; /* 5.2:1 on s2 */
 
-  /* ── Text: warm parchment on cool ground ─────────────────────────────── */
-  --text-ink: #eee7d9;           /* primary text and numbers   12.8:1 on s4 */
-  --text-soft: #cec5b4;          /* secondary text              9.2:1 on s4 */
-  --text-muted: #a69e91;         /* captions, CI brackets, N    5.9:1 on s4 (floor) */
-  --text-disabled: #7d786f;      /* disabled only (exempt)      4.2:1 on s2 */
+  /* ── Text ─────────────────────────────────────────────────────────────── */
+  --text-ink: #f0ece5;           /* primary text and numbers   10.0:1 on s4 */
+  --text-soft: #cbc7bf;          /* secondary text              7.0:1 on s4 */
+  --text-muted: #a8a8b2;         /* captions, ranges, counts    5.0:1 on s4 (floor) */
+  --text-disabled: #787a83;      /* disabled only (exempt)      3.8:1 on s2 */
 
-  /* ── Brass: structure (frames, titles, character scope) ──────────────── */
-  --brass-200: #efd59c;          /* plate titles               12.9:1 on s2 */
-  --brass-400: #d6b06a;          /* brass text, labels          9.0:1 on s2 */
-  --brass-500: #b8924f;          /* brass button border, rivet  6.4:1 on s2 */
-  --brass-700: #7d6234;          /* character frame rule        3.2:1 on s2 */
-  --brass-tint: rgba(214, 176, 106, 0.10);
+  /* ── The light. Base realm: lamp. The Oblivion block below re-binds these and nothing else. ── */
+  --accent-200: #f0dbb5;         /* lit text on a tint          12.0:1 on s2 */
+  --accent-300: #f9c87b;         /* hover of a filled action */
+  --accent-400: #e6bd7c;         /* links, lit icons, values    9.2:1 on s2 */
+  --accent-500: #eeb15b;         /* filled action, current marker */
+  --accent-600: #ce9042;         /* pressed fill */
+  --accent-700: #956b33;         /* quiet edge of something lit (3.4:1 on s2) */
+  --on-accent: #1c1203;          /* text on accent-500          9.7:1 */
+  --accent-tint: color-mix(in srgb, var(--accent-500) 13%, transparent);   /* current page, picked card */
+  --accent-edge: color-mix(in srgb, var(--accent-500) 45%, transparent);   /* its edge */
+  --glow-page: color-mix(in srgb, var(--accent-500) 13%, transparent);     /* the lamp at the top of the page */
+  --glow-panel: linear-gradient(180deg, color-mix(in srgb, var(--accent-500) 6%, transparent), transparent 120px); /* a primary panel stands nearest to it */
 
-  /* ── Ember: the one hot colour (primary action, active nav, running work, selection marker) */
-  --ember-300: #ffa465;          /* ember text, primary hover   9.4:1 on s2 */
-  --ember-500: #ff8a3d;          /* primary fill, active bar    7.9:1 on s2 */
-  --ember-600: #d9651f;          /* primary pressed fill (on-ember text 5.3:1) */
-  --ember-700: #a8420a;          /* primary border (3.0:1 on s2, non-text) */
-  --ember-tint: rgba(255, 138, 61, 0.10);
-  --on-ember: #1a0c02;           /* text on ember               8.2:1 */
-  --on-brass: #14100a;           /* text on brass-400           9.3:1 */
+  /* Older names for the same family; components use both. brass = lit text and lines, ember = lit fills. */
+  --brass-200: var(--accent-200);
+  --brass-400: var(--accent-400);
+  --brass-500: var(--accent-700);
+  --brass-700: var(--line-rule);
+  --brass-tint: var(--accent-tint);
+  --ember-300: var(--accent-300);
+  --ember-500: var(--accent-500);
+  --ember-600: var(--accent-600);
+  --ember-700: var(--accent-700);
+  --ember-tint: var(--accent-tint);
+  --on-ember: var(--on-accent);
+  --on-brass: var(--on-accent);
 
-  /* ── Focus: pale gold OUTLINE, never box-shadow, never the selection colour */
-  --focus-ring: #ffe6a0;         /* 15.0:1 on s2 */
+  /* ── Focus: pale gold OUTLINE, never box-shadow; the same in both realms */
+  --focus-ring: #ffe6a0;         /* 13.2:1 on s2 */
   --focus-width: 2px;
   --focus-offset: 2px;
   --focus-offset-inset: -3px;    /* for rows flush with a scroll container edge */
 
   /* ── Verdicts and status: always glyph + word, colour only adds ──────── */
-  --verdict-up: #6fd69c;         /* ▲ upgrade / significant gain  10.3:1 on s2 */
-  --verdict-down: #ff8170;       /* ▼ downgrade / loss / error     7.6:1 */
-  --verdict-side: #b8c0cd;       /* ◆ sidegrade, ≈ within noise   10.1:1 (neutral, not a hue) */
-  --verdict-up-tint: rgba(111, 214, 156, 0.10);
-  --verdict-down-tint: rgba(255, 129, 112, 0.10);
+  --verdict-up: #77dda5;         /* ▲ upgrade / significant gain   9.8:1 on s2 */
+  --verdict-down: #f98c80;       /* ▼ downgrade / loss / error     7.0:1 */
+  --verdict-side: #b7beca;       /* ◆ sidegrade, ≈ within noise    8.7:1 (neutral, not a hue) */
+  --verdict-up-tint: rgba(119, 221, 165, 0.12);
+  --verdict-down-tint: rgba(249, 140, 128, 0.12);
 
   /* ── Diverging keep-rate scale (Stat Priorities): kept vs dropped, a gray midpoint. Blue/red,
      not the verdict green/red, so the two poles stay apart under colour-vision deficiency
      (validated on s2). Cells and chips mix a pole into the midpoint; never text colours. */
   --div-kept: #3987e5;
   --div-dropped: #e66767;
-  --div-mid: #383835;
-  --status-warn: #f2c35b;        /* 11.2:1 */
-  --status-info: #8ec5ff;        /* 10.2:1 */
+  --div-mid: #41434d;
+  --status-warn: #edca71;        /* 10.3:1 */
+  --status-info: #92c7f5;        /* 9.0:1 */
   --status-estimate: var(--text-muted);  /* "estimate, no interval": never a verdict colour */
 
-  /* ── Scopes: badge text + border, and the 2px TOP RULE of a panel. The frame
-        itself is brass for every F2 panel; scope never recolours the frame. ── */
-  --scope-character: #d6b06a;    /* 9.0:1 */
-  --scope-preset: #86b6f2;       /* 8.8:1 */
-  --scope-mount: #d6a27a;        /* 8.2:1 */
-  --scope-oblivion: #bf93ff;     /* 7.8:1 realm, added as an inner rule */
+  /* ── Scopes: the dot and word of a scope badge. A panel's frame never takes the scope's hue. ── */
+  --scope-character: #e6bd7c;    /* 9.2:1 */
+  --scope-preset: #91bff0;       /* 8.4:1 */
+  --scope-mount: #e0aa86;        /* 7.9:1 */
+  --scope-oblivion: #c7aff5;     /* 8.4:1 realm */
   --scope-tool: var(--text-soft);
   --scope-global: var(--text-soft); /* app-wide settings: not tied to a character or preset */
-  --frame-character: #b8924f;    /* top rule */
-  --frame-preset: #5b8fd0;       /* top rule */
-  --frame-mount: #c08a5c;        /* top rule */
-  --frame-oblivion: #8a63c8;     /* realm frame ring (see .realm-oblivion) */
-  --frame-tool: #5b6579;         /* top rule */
-  --frame-global: var(--frame-tool); /* top rule */
+  --frame-oblivion: #795ea5;     /* edge of a panel about the other realm */
+  --oblivion-tint: rgba(189, 158, 245, 0.10);
 
-  /* ── Rarity: the game's own values (unchanged) ───────────────────────── */
+  /* ── Rarity: -fg, -border and -bg are the game's own values ──────────── */
   --rarity-common-fg: #9d9d9d;     --rarity-common-fg-strong: #9d9d9d;     --rarity-common-border: #5a5e67;     --rarity-common-bg: #1e2536;
-  --rarity-uncommon-fg: #1eff00;   --rarity-uncommon-fg-strong: #1eff00;   --rarity-uncommon-border: #168216;   --rarity-uncommon-bg: #103025;
-  --rarity-rare-fg: #0070dd;       --rarity-rare-fg-strong: #0885ff;       --rarity-rare-border: #093d75;       --rarity-rare-bg: #0d203d;
-  --rarity-epic-fg: #a335ee;       --rarity-epic-fg-strong: #b55cf1;       --rarity-epic-border: #5a268d;       --rarity-epic-bg: #1f1a3f;
-  --rarity-legendary-fg: #ff8000;  --rarity-legendary-fg-strong: #ff8000;  --rarity-legendary-border: #8d4e14;  --rarity-legendary-bg: #292225;
-  --rarity-mythic-fg: #ff4081;     --rarity-mythic-fg-strong: #ff4081;     --rarity-mythic-border: #822a54;     --rarity-mythic-bg: #291b33;
-  --rarity-ancient-fg: #00e5ff;    --rarity-ancient-fg-strong: #00e5ff;    --rarity-ancient-border: #078198;    --rarity-ancient-bg: #0d2d41;
+  --rarity-uncommon-fg: #1eff00;   --rarity-uncommon-fg-strong: #4fe03c;   --rarity-uncommon-border: #168216;   --rarity-uncommon-bg: #103025;
+  --rarity-rare-fg: #0070dd;       --rarity-rare-fg-strong: #4a9eea;       --rarity-rare-border: #093d75;       --rarity-rare-bg: #0d203d;
+  --rarity-epic-fg: #a335ee;       --rarity-epic-fg-strong: #bb6af3;       --rarity-epic-border: #5a268d;       --rarity-epic-bg: #1f1a3f;
+  --rarity-legendary-fg: #ff8000;  --rarity-legendary-fg-strong: #ff8f1f;  --rarity-legendary-border: #8d4e14;  --rarity-legendary-bg: #292225;
+  --rarity-mythic-fg: #ff4081;     --rarity-mythic-fg-strong: #ff5c93;     --rarity-mythic-border: #822a54;     --rarity-mythic-bg: #291b33;
+  --rarity-ancient-fg: #00e5ff;    --rarity-ancient-fg-strong: #37dcf2;    --rarity-ancient-border: #078198;    --rarity-ancient-bg: #0d2d41;
   --rarity-divine-fg: #ffd76b;     --rarity-divine-fg-strong: #ffd76b;     --rarity-divine-border: #8b7a4b;     --rarity-divine-bg: #292c31;
-  --rarity-eternal-fg: #8b5cff;    --rarity-eternal-fg-strong: #976cff;    --rarity-eternal-border: #433383;    --rarity-eternal-bg: #1c1e41;
-  --rarity-oblivion-fg: #c04cff;   --rarity-oblivion-fg-strong: #c251ff;   --rarity-oblivion-border: #582d83;   --rarity-oblivion-bg: #221c41;
-  /* New: lifted until >= 5.0:1 on --surface-4 (hover/selected rows and tiles). */
-  --rarity-common-fg-on-raised: #9d9d9d;
-  --rarity-uncommon-fg-on-raised: #1eff00;
-  --rarity-rare-fg-on-raised: #2694ff;
-  --rarity-epic-fg-on-raised: #bd6ef3;
-  --rarity-legendary-fg-on-raised: #ff8000;
-  --rarity-mythic-fg-on-raised: #ff4d8a;
-  --rarity-ancient-fg-on-raised: #00e5ff;
+  --rarity-eternal-fg: #8b5cff;    --rarity-eternal-fg-strong: #9d77ff;    --rarity-eternal-border: #433383;    --rarity-eternal-bg: #1c1e41;
+  --rarity-oblivion-fg: #c04cff;   --rarity-oblivion-fg-strong: #c75fff;   --rarity-oblivion-border: #582d83;   --rarity-oblivion-bg: #221c41;
+  /* Lifted until >= 5.0:1 on --surface-4 (hover/selected rows and tiles). */
+  --rarity-common-fg-on-raised: #b4b4ba;
+  --rarity-uncommon-fg-on-raised: #6fe35f;
+  --rarity-rare-fg-on-raised: #70afec;
+  --rarity-epic-fg-on-raised: #cc90f6;
+  --rarity-legendary-fg-on-raised: #ff9a3d;
+  --rarity-mythic-fg-on-raised: #ff81ac;
+  --rarity-ancient-fg-on-raised: #56e1f3;
   --rarity-divine-fg-on-raised: #ffd76b;
-  --rarity-eternal-fg-on-raised: #a079ff;
-  --rarity-oblivion-fg-on-raised: #c964ff;
+  --rarity-eternal-fg-on-raised: #b698ff;
+  --rarity-oblivion-fg-on-raised: #d68bff;
 
   /* Kept from app.css (game accents): stones and relic tiers. Stone hues are
      icon/edge colours only; text uses the -light value (>= 7:1 on --surface-4).
@@ -175,50 +154,47 @@
   --tc-removed-tint: rgba(185, 140, 255, 0.18);
 
   /* ── Type ─────────────────────────────────────────────────────────────── */
-  --font-display: 'Grenze', 'Grenze Fallback', 'Iowan Old Style', Georgia, serif;          /* titles >= 16px only */
-  --font-ui: 'Alegreya Sans', 'Alegreya Sans Fallback', 'Segoe UI', system-ui, sans-serif;        /* all prose and labels */
-  --font-data: 'Red Hat Mono', 'Red Hat Mono Fallback', ui-monospace, 'Cascadia Code', Consolas, monospace; /* numbers only */
+  --font-display: 'Grenze', 'Grenze Fallback', 'Iowan Old Style', Georgia, serif;   /* page and primary panel titles, names; >= 16px only */
+  --font-ui: 'Geist', 'Geist Fallback', 'Segoe UI', system-ui, sans-serif;          /* all prose, labels and controls */
+  --font-data: 'Geist', 'Geist Fallback', 'Segoe UI', system-ui, sans-serif;        /* numbers: the same face with tabular figures (.num) */
+  --font-code: ui-monospace, 'Cascadia Code', Consolas, monospace;                  /* pasted files and the debug log only */
 
-  --fs-11: 11px;   /* micro label: uppercase, 700, tracking .1em */
-  --fs-12: 12px;   /* caption, meta line, chip text */
-  --fs-13: 13px;   /* table data (mono), dense UI */
+  --fs-11: 11px;   /* tile overlays and axis ticks only */
+  --fs-12: 12px;   /* caption, label, chip */
+  --fs-13: 13px;   /* table data, dense UI */
   --fs-14: 14px;   /* body UI (default) */
-  --fs-16: 16px;   /* panel title (display) */
-  --fs-20: 20px;   /* section headline, secondary figure */
-  --fs-26: 26px;   /* page title (display) */
-  --fs-34: 34px;   /* hero figure (mono), one per view */
+  --fs-16: 16px;   /* panel title */
+  --fs-20: 20px;   /* secondary figure */
+  --fs-22: 22px;   /* primary panel, modal and drawer title (display) */
+  --fs-26: 26px;   /* section figure */
+  --fs-32: 32px;   /* page title (display) */
+  --fs-34: 34px;   /* hero figure, one per view */
 
   --fw-regular: 400;
   --fw-medium: 500;
-  --fw-bold: 700;
-  --fw-heavy: 700;  /* Alegreya Sans 800 is not loaded; kept as an alias so micro labels stay at 700 */
+  --fw-bold: 600;
+  --fw-heavy: 600;  /* alias, kept for older components */
 
   --lh-tight: 1.15;
-  --lh-body: 1.45;
-  --track-label: 0.1em;
-  --track-title: 0.01em;
+  --lh-body: 1.5;
+  --track-label: 0;       /* labels are sentence case and not tracked out */
+  --track-title: 0.005em;
 
   /* ── Space (4-pt) ─────────────────────────────────────────────────────── */
   --sp-1: 4px;  --sp-2: 8px;  --sp-3: 12px; --sp-4: 16px; --sp-5: 20px;
   --sp-6: 24px; --sp-8: 32px; --sp-10: 40px;
 
-  /* ── Radii: forged, not rounded ──────────────────────────────────────── */
-  --r-1: 2px;      /* panels, buttons, inputs (default) */
-  --r-2: 4px;      /* tiles, cards inside panels */
-  --r-3: 6px;      /* popovers, modals, drawers */
-  --r-pill: 999px; /* status pills only (Jobs, Saved), count badges */
-
-  /* ── Frames and ornament (levels) ────────────────────────────────────── */
-  --tick: 10px;      /* corner tick length on F2 frames */
-  --tick-w: 2px;
-  --plate: linear-gradient(180deg, #171e2b, #121823);
-  --frame-highlight: inset 0 1px 0 rgba(255, 236, 200, 0.05);
-  --rule-gold: linear-gradient(90deg, transparent, var(--brass-700) 18%, var(--brass-500) 50%, var(--brass-700) 82%, transparent);
+  /* ── Radii: the bigger the thing, the rounder ────────────────────────── */
+  --r-1: 8px;      /* controls: buttons, inputs, rows */
+  --r-2: 10px;     /* cards and tiles inside a panel */
+  --r-3: 14px;     /* panels, popovers, modals, drawers */
+  --r-pill: 999px; /* pills, badges, switches */
 
   /* ── Elevation ────────────────────────────────────────────────────────── */
-  --elev-2: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--frame-edge);  /* popover, tray, toast */
-  --elev-3: 0 18px 56px rgba(0, 0, 0, 0.65), 0 0 0 1px var(--frame-edge);  /* modal, drawer */
-  --glow-ember: 0 0 8px rgba(255, 138, 61, 0.35);  /* the current RunProgress segment only */
+  --elev-1: 0 1px 2px rgba(5, 6, 10, 0.35);                                              /* panel */
+  --elev-2: 0 12px 32px rgba(5, 6, 10, 0.5), 0 0 0 1px var(--line-rule);                 /* popover, tray, toast */
+  --elev-3: 0 24px 64px rgba(5, 6, 10, 0.6), 0 0 0 1px var(--line-rule);                 /* modal, drawer */
+  --glow-ember: 0 0 10px color-mix(in srgb, var(--accent-500) 45%, transparent);         /* the current RunProgress segment only */
 
   /* ── Motion ───────────────────────────────────────────────────────────── */
   --dur-press: 70ms;   /* going down under the pointer; the release takes --dur-1 */
@@ -232,7 +208,7 @@
   --ease-spring: linear(0, 0.086, 0.279, 0.502, 0.706, 0.868, 0.981, 1.048, 1.078, 1.083, 1.073, 1.055, 1.037, 1.021, 1.008, 1, 0.995, 0.993, 0.993, 0.994, 0.996, 0.997, 0.999, 1);
 
   /* ── Z-index ─────────────────────────────────────────────────────────── */
-  --z-sticky: 10;    /* context header, pinned baseline row */
+  --z-sticky: 10;    /* top bar, area strip, pinned baseline row */
   --z-rail: 20;
   --z-topbar: 30;
   --z-drawer: 40;
@@ -242,34 +218,44 @@
   --z-tooltip: 80;
 
   /* ── Layout ───────────────────────────────────────────────────────────── */
-  --topbar-h: 56px;
+  --topbar-h: 60px;
   --topbar-h-phone: 100px; /* two rows: character + jobs/alerts, then preset + realm */
   --sticky-top: var(--topbar-h); /* where page-level sticky rows pin: under whatever chrome stays on screen */
-  --rail-w: 240px;
+  --rail-w: 232px;
   --rail-w-icon: 64px;
   --inspector-w: 344px;
   --setup-w: 360px;
   --setup-w-compact: 320px;
-  --context-h: 64px;
   --tabbar-h: 56px;
-  --page-pad: 24px;
+  --page-pad: 32px;
   --page-pad-phone: 16px;
-  --gutter: 16px;
+  --gutter: 20px;
   --content-max: 1680px;
-  --rail-item-h: 36px;
+  --rail-item-h: 32px;
   --jobs-tray-w: 420px;
   --drawer-w: 420px;
   --drawer-w-compact: 380px;
   --modal-w: 560px;
   --modal-wide-w: 1100px;
-  --row-h: 32px;
-  --control-h: 32px;
+  --row-h: 36px;
+  --control-h: 36px;
   --hit: 44px;      /* touch target on coarse pointers / phone */
   /* A labelled field is label (one line) + gap + control, top-aligned, so every control in a row of
      fields sits at the same height. Something unlabelled in such a row (a Max button, a readout)
      takes .control-align to drop by the same amount. */
   --field-label-h: 16px;
-  --field-gap: 4px;
+  --field-gap: 6px;
+}
+
+/* The Oblivion realm: the same room under the other light (App.svelte sets data-realm on <html>). */
+:root[data-realm='oblivion'] {
+  --accent-200: #dfd4f8;         /* 11.5:1 on s2 */
+  --accent-300: #d0bafa;
+  --accent-400: #c7aff5;         /* 8.4:1 on s2 */
+  --accent-500: #bd9ef5;
+  --accent-600: #9f7ed6;
+  --accent-700: #795ea5;
+  --on-accent: #160a28;          /* 8.5:1 on accent-500 */
 }
 
 /* ── Motion (design-system §2.13) ────────────────────────────────────────────
@@ -311,7 +297,7 @@
   scroll-behavior: auto !important;
 }
 @media (pointer: fine) {
-  :root[data-density='compact'] { --row-h: 28px; --control-h: 28px; }
+  :root[data-density='compact'] { --row-h: 30px; --control-h: 30px; --rail-item-h: 28px; }
 }
 
 /* ── Base elements ─────────────────────────────────────────────────────── */
@@ -341,34 +327,31 @@ h1, h2, h3 {
   margin: 0;
   color: var(--text-ink);
 }
-h1 { font-size: var(--fs-26); }
-h2 { font-size: var(--fs-16); color: var(--brass-200); }
-h3 { font-family: var(--font-ui); font-size: var(--fs-14); font-weight: var(--fw-bold); }
+h1 { font-size: var(--fs-32); }
+h2, h3 { font-family: var(--font-ui); font-weight: var(--fw-bold); letter-spacing: 0; }
+h2 { font-size: var(--fs-16); }
+h3 { font-size: var(--fs-14); }
 
-/* Micro label: the one uppercase style. UI face, never mono, never display. */
+/* Micro label: the small label over a figure, a field or a column. Sentence case, quiet, never tracked out. */
 .micro-label, th {
   font-family: var(--font-ui);
-  font-size: var(--fs-11);
-  font-weight: var(--fw-bold);
+  font-size: var(--fs-12);
+  font-weight: var(--fw-medium);
   letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  color: var(--text-soft);
+  color: var(--text-muted);
 }
 
-/* Numbers: every figure in tabular mono. Prose stays in --font-ui. */
+/* Numbers: every figure has tabular figures, so columns line up. */
 .num, td.num, data, output, input[type='number'], .stat-value, .ci, .n {
   font-family: var(--font-data);
-  font-variant-numeric: tabular-nums slashed-zero;
-  font-feature-settings: 'tnum' 1, 'zero' 1;
+  font-variant-numeric: tabular-nums;
 }
 .ci, .n { color: var(--text-muted); font-size: var(--fs-12); }
-/* Numbers inside a sentence stay in the UI face (bold, lining, tabular) so the
-   line keeps its rhythm. Mono is for numbers in DATA positions: table cells,
-   CI brackets, stat values, hero figures, tile meta, stepper values. */
+/* A number inside a sentence is a little heavier, so it is found when the line is skimmed. */
 p .num, .note .num, .prose .num, .toast .num, .panel-note .num, .legend .num, .plan .num,
 .hint .num, .hint-line .num, .muted .num, .pick .meta .num, .sigil-cond .num, .banner .num, .warnline .num, .scope-line .num, .headline .num, .apply-bar .num,
-.btn .num, .tab .sub.num, .banner .num, .tooltip .num, .modal p .num {
-  font-family: var(--font-ui); font-variant-numeric: lining-nums tabular-nums; font-feature-settings: 'lnum' 1, 'tnum' 1; font-weight: var(--fw-bold);
+.btn .num, .tab .sub.num, .tooltip .num, .modal p .num {
+  font-weight: var(--fw-bold);
 }
 .unit { font-size: 0.82em; color: var(--text-soft); margin-left: 1px; }
 
@@ -378,8 +361,7 @@ a:hover { color: var(--brass-200); }
 button, input, select, textarea { font: inherit; color: inherit; }
 
 /* Focus: designed, visible, never clipped. Outline (not box-shadow) so
-   overflow and border-radius cannot hide it; pale gold so it never reads as
-   the ember selection marker. */
+   overflow and border-radius cannot hide it; pale gold in both realms. */
 :focus { outline: none; }
 :focus-visible {
   outline: var(--focus-width) solid var(--focus-ring);
@@ -396,7 +378,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   :focus-visible { outline: 2px solid Highlight; }
 }
 @media (prefers-contrast: more) {
-  :root { --line-control: #9aa3b4; --line-rule: #6f7889; --text-muted: #cec5b4; --focus-width: 3px; }
+  :root { --line-control: #9aa0b0; --line-rule: #6f7485; --line-hairline: #565b6c; --text-muted: #cfcfd6; --focus-width: 3px; }
 }
 
 ::selection { background: var(--selection); color: var(--text-ink); }
@@ -409,8 +391,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   max-width: min(260px, calc(100vw - var(--sp-4)));
   padding: 6px var(--sp-2);
   background: var(--surface-4);
-  border: 1px solid var(--line-control);
-  border-radius: var(--r-2);
+  border-radius: var(--r-1);
   box-shadow: var(--elev-2);
   font-size: var(--fs-12);
   color: var(--text-ink);
@@ -433,11 +414,10 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 
 /* Base for any bare <button>; the five variants live in ui/Button.svelte. */
-button { font-size: var(--fs-12); border-radius: var(--r-1); padding: 0.4rem 0.75rem; cursor: pointer; border: 1px solid transparent; background: none; }
-button:hover { border-color: var(--brass-400); }
+button { font-size: var(--fs-13); border-radius: var(--r-1); padding: 0.4rem 0.75rem; cursor: pointer; border: 1px solid transparent; background: none; }
 button:disabled { color: var(--text-disabled); cursor: not-allowed; }
 /* Grade letters (format.js gradeLetter): the stone roll grade and the Pet Core score. */
-.roll-grade { font-weight: 700; font-size: var(--fs-12); }
+.roll-grade { font-weight: var(--fw-bold); font-size: var(--fs-12); }
 .grade-S { color: var(--brass-200); }
 .grade-A { color: var(--brass-400); }
 .grade-B { color: var(--text-ink); }
@@ -471,30 +451,30 @@ button:disabled { color: var(--text-disabled); cursor: not-allowed; }
 /* Unknown/absent rarity: neutral treatment. */
 .rarity-unknown { --rarity-fg: var(--text-muted); --rarity-fg-strong: var(--text-soft); --rarity-border: var(--line-rule); --rarity-bg: transparent; --r-fg: var(--text-soft); --r-up: var(--text-soft); --r-edge: var(--line-control); }
 
-/* Small rarity pill: neutral ground, rarity only in the text and a hairline of the same hue. */
+/* Small rarity pill: the tier's own hue in the text over a faint wash of it. */
 .rarity-badge {
-  font-size: var(--fs-11);
-  font-weight: var(--fw-bold);
-  letter-spacing: var(--track-label);
-  text-transform: uppercase;
-  padding: 2px 7px;
+  font-size: var(--fs-12);
+  font-weight: var(--fw-medium);
+  padding: 1px var(--sp-2);
   border-radius: var(--r-pill);
   color: var(--r-up, var(--text-muted));
-  border: 1px solid var(--line-control);
+  background: color-mix(in srgb, var(--r-edge, var(--line-control)) 14%, transparent);
 }
 
-/* Card shell carrying a rarity (design-system 4.23): s3 ground, control border, 4px rarity edge and
-   an 8% inset glow. Rarity is an edge, never a fill. */
+/* Card shell carrying a rarity (design-system 4.23): raised ground, lit from the top by its own tier.
+   The tier's colour is light falling on the card, never an outline or a fill. */
 .rarity-card {
-  border: 1px solid var(--line-control);
-  background: var(--surface-3);
+  border: 1px solid transparent;
+  background:
+    radial-gradient(120% 90px at 50% 0, color-mix(in srgb, var(--r-edge, transparent) 17%, transparent), transparent) no-repeat,
+    var(--surface-3);
   border-radius: var(--r-2);
-  box-shadow: inset 4px 0 0 var(--r-edge, var(--line-rule)), inset 0 0 18px color-mix(in srgb, var(--r-edge, transparent) 8%, transparent);
+  box-shadow: inset 0 2px 0 -1px color-mix(in srgb, var(--r-edge, var(--line-rule)) 70%, transparent);
 }
 
 /* Card title: -fg-on-raised is the rule for rarity text on s3. */
 .rarity-title {
-  font-family: var(--font-display);
+  font-family: var(--font-ui);
   font-weight: var(--fw-bold);
   font-size: var(--fs-14);
   text-align: center;
@@ -504,15 +484,16 @@ button:disabled { color: var(--text-disabled); cursor: not-allowed; }
 input,
 select {
   font-family: inherit;
-  font-size: var(--fs-13);
+  font-size: var(--fs-14);
   border-radius: var(--r-1);
-  background: var(--surface-3);
+  background: var(--surface-1);
   color: var(--text-ink);
   border: 1px solid var(--line-control);
   padding: 6px 10px;
   max-width: 100%;
   min-width: 0;
 }
+input::placeholder, textarea::placeholder { color: var(--text-muted); }
 
 /* Mobile (same 700px contract as App.svelte/Sidebar.svelte): fields must be
    >=16px or iOS Safari zooms the whole page in on focus and never zooms back
@@ -525,7 +506,7 @@ select {
   }
 }
 
-/* Legacy numeric selectors (pre-redesign class names), tabular mono like .num. */
+/* Legacy numeric selectors (pre-redesign class names), tabular like .num. */
 input[type='text'],
 .deltas,
 .bonus-value,

@@ -19,7 +19,7 @@ import { applyCombatCeiling, ceilingFor } from '../core/caps.js';
 import { PARALYZE_DURATION_MS } from '../core/rolls.js';
 import { lane } from '../rng.js';
 import {
-  isMinionAlive, summonMinion, advanceMinionRespawn, openingSummonWindowMs, openingSwingTimerStart, minionSummonMeta,
+  isMinionAlive, minionHpPercent, summonMinion, advanceMinionRespawn, openingSummonWindowMs, openingSwingTimerStart, minionSummonMeta,
   minionSwing, mitigateMinionHit, minionCurrentLifesteal, currentSoulLink, rollMinionReap, takeMinionDamage, killMinion, minionDeathMeta,
   REAP_STUN_SOURCE,
 } from '../core/minions.js';
@@ -557,8 +557,9 @@ export function simulateCelestial(o) {
     const thornsPct = (mn.dominion?.thornsPercent ?? 0) + (mn.bastion?.thornsPercent ?? 0);
     if (kind !== 'judgment' && thornsPct > 0 && r.dealt > 0 && bossHp > 0) {
       const before = bossHp;
+      // not the owner's damage, so Soul Link heals nothing from it: [assumed] from the client's dungeon, duel and
+      // Crusade loops, which all leave it out (3.0.9 L1182809); no Celestial log has a minion_thorns row
       bossHp = Math.max(0, bossHp - Math.round((r.dealt * thornsPct) / 100));
-      t.dealt += before - bossHp;
       emit({ type: 'minion_thorns', damage: before - bossHp, playerIndex: t.i, addId: -1 });
     }
     return true;
@@ -666,7 +667,7 @@ export function simulateCelestial(o) {
     maxHp: 0, dtMs: CELESTIAL_TICK_MS, timestamp: 0, attack: 0, healReductionPercent: 0, hp: 0, enemyHp: 0,
     enemyMaxHp: bossStats.hp, offensiveConditions: false, selfConditionsMet: false, spellDamage: 0,
     targetSpellResist: bossStats.spellResist, spellCritChance: 0, critDamage: 1.5, spellVamp: 0, silencedMs: 0,
-    healingMult: 1, healBaseMaxHp: 0, minionAlive: false,
+    healingMult: 1, healBaseMaxHp: 0, minionAlive: false, minionHpPct: undefined,
   };
 
   const bossDead = () => {
@@ -838,6 +839,7 @@ export function simulateCelestial(o) {
         // the spell pass heals at full value (its rows show a spell vamp heal uncut, server log 2026-12-01);
         // the Burden's healing cut is applied once, to the HP gained, below
         spellInput.minionAlive = isMinionAlive(m.minion);
+        spellInput.minionHpPct = minionHpPercent(m.minion); // [assumed] of its undrained max HP, the one its rows log
         // a summoner's heals are a share of the sheet max HP, undrained (the demon's Bastion heal at one add:
         // 2% of 153,617, server log 2026-12-01); no log yet shows which base another class's heals use
         spellInput.healBaseMaxHp = m.minion ? m.sheetHp : 0;

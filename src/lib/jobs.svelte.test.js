@@ -276,3 +276,25 @@ describe('restored jobs are checked for staleness', () => {
     expect(isStale(j)).toBe(false);
   });
 });
+
+describe('job ids across sessions', () => {
+  it('a restored job keeps its record id, so dismissing it removes that record, and new jobs never reuse it', async () => {
+    const rows = new Map([['job-3', { id: 'job-3', tool: 'drop', title: 'Old', request: { mode: 'optimize' }, checkpoint: { next: 1 }, at: 1 }]]);
+    const checkpointDb = { put: async (r) => void rows.set(r.id, r), remove: async (id) => void rows.delete(id), all: async () => [...rows.values()] };
+    __resetJobs({ run: undefined, checkpointDb, persist: true });
+    await restoreInterrupted();
+    const fresh = startJob({ tool: 'duel', title: 'New', request: { mode: 'optimize' } });
+    expect(fresh).not.toBe('job-3');
+    await settled(fresh, 'finished');
+    expect(rows.has('job-3')).toBe(true); // settling the new job left the old checkpoint alone
+    expect(job('job-3').restoredFrom).toBe('job-3');
+    dismissJob('job-3');
+    expect(rows.size).toBe(0);
+  });
+
+  it('a reload does not restart the ids', () => {
+    const first = startJob({ tool: 'duel', title: 'A', request: { mode: 'optimize' } });
+    __resetJobs({ run: undefined });
+    expect(startJob({ tool: 'duel', title: 'B', request: { mode: 'optimize' } })).not.toBe(first);
+  });
+});

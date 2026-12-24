@@ -2,8 +2,8 @@
   /**
    * PresetCompare.svelte - B1 (ia.md §5.7): one column per preset, one row per property. Stat rows show
    * the effective value (the entered sheet when it applies, else the model) and the "Stats come from" row
-   * says which. Stats and the gear row are those of the realm the character is in, as on the Stat Sheet; a sheet the build has moved on from reads Stale. Clicking a loadout cell makes its preset active and opens Loadout. Clicking a column's name makes that
-   * preset active (G2). Move left / right, Duplicate and Delete are per column, and say why they are disabled.
+   * says which. Stats and the gear row are those of the realm the character is in, as on the Stat Sheet; a sheet the build has moved on from reads Stale. Clicking a loadout cell makes its preset active and opens Loadout. A column's name renames in place, and
+   * its "Set active" button makes the preset active (G2). Move left / right, Duplicate and Delete are per column, and say why they are disabled.
    */
   import { rosterStore } from '../../lib/rosterStore.svelte.js';
   import { activeRealmOf } from '../../lib/model/oblivion.js';
@@ -57,19 +57,20 @@
       // Every headline stat is higher-is-better; a tie (or a lone value) marks nobody.
       const marks = nums.length > 1 && Math.min(...nums) < top;
       out.push({
-        id: key, label: LABEL[key], mono: true,
+        id: key, group: 'Stats', label: LABEL[key], mono: true,
         cells: raw.map((v) => statText(key, v)),
         best: raw.map((v) => marks && v === top),
       });
     }
     out.push(
-      { id: 'gear', edit: true, label: 'Gear set', cells: presets.map((p) => (realm === 'oblivion' ? `Oblivion · ${filledSlots(character, 'oblivion')} items` : `${SET_LABELS[p.equipmentSet]} · ${filledSlots(character, `set${p.equipmentSet}`)} items`)) },
-      { id: 'talents', edit: true, label: 'Talent set', cells: presets.map((p) => talentSetLabel(character, p.talentSet)) },
-      { id: 'pet', edit: true, label: 'Pet', cells: presets.map((p) => petLabel(character, p.petId) ?? 'None') },
-      { id: 'mount', edit: true, label: 'Mount', cells: presets.map((p) => mountLabel(character, p.mountId) ?? 'None') },
-      { id: 'relics', edit: true, label: 'Relics', cells: presets.map((p) => `${p.relicIds.length} of ${relicCap}`) },
+      { id: 'gear', group: 'Build', edit: true, label: 'Gear set', cells: presets.map((p) => (realm === 'oblivion' ? `Oblivion · ${filledSlots(character, 'oblivion')} items` : `${SET_LABELS[p.equipmentSet]} · ${filledSlots(character, `set${p.equipmentSet}`)} items`)) },
+      { id: 'talents', group: 'Build', edit: true, label: 'Talent set', cells: presets.map((p) => talentSetLabel(character, p.talentSet)) },
+      { id: 'pet', group: 'Build', edit: true, label: 'Pet', cells: presets.map((p) => petLabel(character, p.petId) ?? 'None') },
+      { id: 'mount', group: 'Build', edit: true, label: 'Mount', cells: presets.map((p) => mountLabel(character, p.mountId) ?? 'None') },
+      { id: 'relics', group: 'Build', edit: true, label: 'Relics', cells: presets.map((p) => `${p.relicIds.length} of ${relicCap}`) },
       {
         id: 'sigils',
+        group: 'Build',
         edit: true,
         label: 'Sigils',
         cells: presets.map((p) => {
@@ -77,8 +78,8 @@
           return `${n} equipped (${p.sigilSpecies.length + (p.ancientSigilSpecies ? 1 : 0)} of ${sigilSlotCap(character.level, character.class)} slots)`;
         }),
       },
-      { id: 'board', edit: true, label: 'Transcendence board', cells: presets.map(boardOf) },
-      { id: 'checks', label: 'Issues', cells: presets.map((p) => String(checkPreset(character, p).length)), checks: true },
+      { id: 'board', group: 'Build', edit: true, label: 'Transcendence board', cells: presets.map(boardOf) },
+      { id: 'checks', group: 'Build', label: 'Issues', cells: presets.map((p) => String(checkPreset(character, p).length)), checks: true },
     );
     return diffOnly ? out.filter((r) => new Set(r.cells).size > 1) : out;
   });
@@ -121,10 +122,7 @@
           {#each presets as p, i (p.id)}
             {@const active = p.id === character.activePresetId}
             <th scope="col" class:active data-preset-id={p.id}>
-              <button type="button" class="colname" aria-pressed={active} onclick={() => rosterStore.setActivePreset(p.id)}>
-                {p.name}
-              </button>
-              {#if active}<span class="active-tag">Active</span>{/if}
+              <!-- the name is shown once: the field is the column's heading and renames in place -->
               <input
                 class="rename"
                 type="text"
@@ -133,9 +131,12 @@
                 onblur={(e) => rename(p, e)}
                 onkeydown={(e) => e.key === 'Enter' && e.target.blur()}
               />
+              <button type="button" class="colname" aria-pressed={active} aria-label={`${active ? 'Active' : 'Set active'}: ${p.name}`} onclick={() => rosterStore.setActivePreset(p.id)}>
+                {#if active}<span aria-hidden="true">●</span> Active{:else}Set active{/if}
+              </button>
               <div class="actions">
                 <Button
-                  variant="ghost"
+                  variant="quiet"
                   size="small"
                   aria-label={`Move ${p.name} left`}
                   disabled={i === 0}
@@ -143,7 +144,7 @@
                   onclick={() => rosterStore.movePreset(p.id, -1)}>←</Button
                 >
                 <Button
-                  variant="ghost"
+                  variant="quiet"
                   size="small"
                   aria-label={`Move ${p.name} right`}
                   disabled={i === presets.length - 1}
@@ -151,21 +152,24 @@
                   onclick={() => rosterStore.movePreset(p.id, 1)}>→</Button
                 >
                 <Button
-                  variant="ghost"
+                  variant="quiet"
                   size="small"
                   disabled={atMax}
                   reason={atMax ? `At most ${MAX_PRESETS} presets` : ''}
                   onclick={() => rosterStore.duplicatePreset(p.id)}>Duplicate</Button
                 >
-                <ConfirmButton
-                  variant="danger"
-                  size="small"
-                  label="Delete"
-                  confirmLabel="Confirm delete"
-                  prompt={`Delete ${p.name}?`}
-                  disabled={atMin}
-                  onConfirm={() => deletePresetWithUndo(p)}
-                />
+                <span class="del">
+                  <ConfirmButton
+                    variant="danger"
+                    size="small"
+                    label="Delete"
+                    confirmLabel="Confirm delete"
+                    prompt={`Delete ${p.name}?`}
+                    disabled={atMin}
+                    reason={atMin ? `A character keeps at least ${MIN_PRESETS} presets` : ''}
+                    onConfirm={() => deletePresetWithUndo(p)}
+                  />
+                </span>
               </div>
             </th>
           {/each}
@@ -176,18 +180,24 @@
           <th scope="row" class="lbl sticky">Stats come from</th>
           {#each presets as p (p.id)}
             {@const s = stats[p.id]}
-            <td data-testid="source-chip">
+            <td data-testid="source-chip" class:active={p.id === character.activePresetId}>
               {#if s.source === 'sheet'}<ProvenanceTag kind="sheet" />{/if}
               {#if s.sheetStatus === 'stale'}<ProvenanceTag kind="stale" />{/if}
               {#if s.source !== 'sheet'}<ProvenanceTag kind="model" />{/if}
             </td>
           {/each}
         </tr>
-        {#each rows as r (r.id)}
+        {#each rows as r, n (r.id)}
+          {#if r.group !== rows[n - 1]?.group}
+            <tr class="group">
+              <th scope="colgroup" class="sticky">{r.group}</th>
+              <td colspan={presets.length}></td>
+            </tr>
+          {/if}
           <tr data-row={r.id}>
             <th scope="row" class="lbl sticky">{r.label}</th>
             {#each r.cells as c, i (presets[i].id)}
-              <td class:num={r.mono} class:diff={new Set(r.cells).size > 1} class:best={r.best?.[i]}>
+              <td class:num={r.mono} class:diff={new Set(r.cells).size > 1} class:best={r.best?.[i]} class:active={presets[i].id === character.activePresetId}>
                 {#if r.edit}
                   <button type="button" class="cell-link" aria-label={`Edit ${r.label} of ${presets[i].name}`} onclick={() => edit(presets[i])}>{c}</button>
                 {:else}{c}{/if}{#if r.best?.[i]}<span class="visually-hidden"> (highest)</span>{/if}
@@ -207,78 +217,112 @@
 </Panel>
 
 <style>
-  .realm { margin: 0 0 var(--sp-2); color: var(--text-soft); font-size: var(--fs-13); }
+  .realm { margin: 0; color: var(--text-soft); font-size: var(--fs-13); }
   .realm b, .realm span { color: var(--scope-oblivion); }
   .scroll { overflow-x: auto; max-width: 100%; }
-  .scroll-hint { display: none; margin: 0 0 var(--sp-2); font-size: var(--fs-12); color: var(--text-muted); }
+  .scroll-hint { display: none; margin: 0; font-size: var(--fs-12); color: var(--text-muted); }
   /* The property column stays put while the preset columns scroll under it. */
   th.sticky { position: sticky; left: 0; z-index: 1; background: var(--surface-2); }
-  thead th.sticky { background: var(--surface-3); }
-  /* Columns sized to what they hold (a preset column is a column of values, not a third of the screen), so
-     values being compared sit close together; more presets widen the table and the wrapper scrolls. */
-  table.compare { width: max-content; max-width: none; border-collapse: collapse; font-size: var(--fs-13); min-width: 520px; }
+  /* The table fills the panel; past what fits, each preset keeps a readable column and the wrapper scrolls. */
+  table.compare {
+    table-layout: fixed;
+    width: max(100%, calc(12rem + var(--cols, 2) * 15.5rem));
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: var(--fs-14);
+  }
   thead th {
     text-align: left;
     vertical-align: top;
     padding: var(--sp-3);
-    background: var(--surface-3);
     border-bottom: 1px solid var(--line-rule);
-    width: 19rem;
-    min-width: 150px;
+    font-weight: inherit;
   }
-  thead th.sticky { width: 13rem; }
-  thead th.active { box-shadow: inset 0 3px 0 var(--brass-400); background: var(--surface-4); }
-  .colname {
-    background: none;
-    border: 0;
-    padding: 0;
-    cursor: pointer;
+  thead th.sticky { width: 12rem; }
+  thead th.active {
+    background: linear-gradient(180deg, var(--accent-tint), color-mix(in srgb, var(--accent-500) 6%, transparent)), var(--surface-2);
+    border-radius: var(--r-2) var(--r-2) 0 0;
+    box-shadow: inset 0 2px 0 var(--accent-500);
+  }
+  .rename {
+    display: block;
+    width: 100%;
+    margin: 0 0 var(--sp-2) calc(-1 * var(--sp-2));
+    padding: 0 var(--sp-2);
+    background: color-mix(in srgb, var(--text-ink) 5%, transparent); /* a faint field: the name can be edited */
+    border-color: transparent;
     font-family: var(--font-ui);
-    font-size: var(--fs-14);
+    font-size: var(--fs-16);
     font-weight: var(--fw-bold);
     color: var(--text-ink);
+    text-overflow: ellipsis;
   }
-  .colname:hover { text-decoration: underline; }
-  .active-tag {
-    margin-left: var(--sp-2);
-    font-size: var(--fs-11);
-    font-weight: var(--fw-heavy);
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
-    color: var(--verdict-up);
+  .rename:hover, .rename:focus { background: var(--surface-1); border-color: var(--line-control); }
+  .colname {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-1);
+    min-height: 26px;
+    padding: 0 var(--sp-2);
+    border: 0;
+    border-radius: var(--r-pill);
+    background: var(--surface-3);
+    cursor: pointer;
+    font-family: var(--font-ui);
+    font-size: var(--fs-12);
+    font-weight: var(--fw-medium);
+    color: var(--text-soft);
   }
-  .rename { display: block; width: 100%; margin-top: var(--sp-2); }
-  .actions { display: flex; gap: var(--sp-2); margin-top: var(--sp-2); flex-wrap: wrap; }
+  .colname:hover { background: var(--surface-4); color: var(--text-ink); }
+  .colname[aria-pressed='true'] { background: var(--accent-tint); color: var(--accent-200); }
+  .actions { display: flex; align-items: center; gap: 2px; margin: var(--sp-2) 0 0 calc(-1 * var(--sp-2)); flex-wrap: wrap; }
+  .actions :global(.btn:not(.is-confirming)) { color: var(--text-muted); }
+  .actions :global(.btn:not(.is-confirming):hover) { color: var(--text-ink); }
+  .actions :global(.btn[aria-disabled='true']), .actions :global(.btn:disabled) { color: var(--text-disabled); background: transparent; }
+  .actions :global(.btn-sm) { padding-inline: var(--sp-2); }
+  /* Delete sits apart, at the far end, and only takes its red under the pointer. */
+  .del { margin-left: auto; }
+  .del :global(.btn-danger:not(.is-confirming)) { background: transparent; }
+  .del :global(.btn-danger:not(.is-confirming):hover:not(:disabled)) { background: var(--verdict-down-tint); color: var(--verdict-down); }
   td, tbody th {
     padding: var(--sp-2) var(--sp-3);
+    height: var(--row-h);
     border-bottom: 1px solid var(--line-hairline);
-    color: var(--text-ink);
+    color: var(--text-soft);
     font-weight: inherit;
     text-align: left;
     vertical-align: middle;
+    overflow-wrap: anywhere;
   }
+  td.active { background: color-mix(in srgb, var(--accent-500) 6%, transparent); color: var(--text-ink); }
   /* row headers name a property; not the global th micro label */
-  tbody th.lbl { font-family: var(--font-ui); font-size: var(--fs-13); font-weight: var(--fw-regular); letter-spacing: normal; text-transform: none; color: var(--text-soft); white-space: nowrap; }
-  td.num { font-family: var(--font-data); font-variant-numeric: tabular-nums; text-align: right; }
-  td.best { font-weight: var(--fw-bold); color: var(--verdict-up); }
+  tbody th.lbl { font-family: var(--font-ui); font-size: var(--fs-13); font-weight: var(--fw-regular); color: var(--text-muted); }
+  tr.group th, tr.group td { padding-top: var(--sp-5); height: auto; border-bottom-color: var(--line-rule); }
+  tr.group th { font-family: var(--font-ui); font-size: var(--fs-13); font-weight: var(--fw-bold); color: var(--text-ink); text-transform: none; letter-spacing: 0; text-align: left; }
+  tr.group td { background: transparent; }
+  td.num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
+  td.best { font-weight: var(--fw-bold); color: var(--text-ink); }
+  td.best::after { content: '▲'; margin-left: var(--sp-2); font-size: var(--fs-11); color: var(--verdict-up); }
   .cell-link {
     background: none; border: 0; padding: 0; cursor: pointer; text-align: left;
     font: inherit; color: inherit;
   }
-  .cell-link:hover { text-decoration: underline; color: var(--brass-200); }
-  .hint { color: var(--text-muted); font-size: var(--fs-12); }
+  .cell-link:hover { text-decoration: underline; color: var(--accent-200); }
+  .hint { color: var(--text-muted); font-size: var(--fs-13); }
   @media (max-width: 700px) {
     .scroll-hint { display: block; }
     /* The label column and two presets fit a 375px screen, so the values being compared are on screen
        without scrolling; a third preset scrolls in. */
-    table.compare { table-layout: fixed; min-width: 0; width: max(100%, calc(6.5rem + var(--cols, 2) * 6.5rem)); }
-    thead th { width: auto; min-width: 0; padding: var(--sp-2); }
+    table.compare { width: max(100%, calc(6.5rem + var(--cols, 2) * 7rem)); }
+    thead th { padding: var(--sp-2); }
     thead th.sticky { width: 6.5rem; }
-    td, tbody th { padding: var(--sp-2); overflow-wrap: anywhere; }
-    tbody th.lbl { white-space: normal; overflow-wrap: break-word; }
-    .rename { padding-left: var(--sp-2); padding-right: var(--sp-2); min-height: var(--hit); }
+    td, tbody th { padding: var(--sp-2); }
+    .rename { margin-left: 0; min-height: var(--hit); }
     .colname, .cell-link { min-height: var(--hit); }
-    .actions { gap: var(--sp-1); }
+    .rename { font-size: var(--fs-14); padding: 0 var(--sp-1); }
+    tbody th.lbl { font-size: var(--fs-12); overflow-wrap: break-word; }
+    .actions { gap: var(--sp-1); margin-left: 0; }
+    .del { margin-left: 0; }
   }
   .visually-hidden { position: absolute; top: 0; left: 0; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>

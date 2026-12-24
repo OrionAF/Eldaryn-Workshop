@@ -1,8 +1,29 @@
 <script module>
-  // job -> the run it was saved as (null when it was not saved). Module state so a result that finished
-  // while the page was closed is saved once, when the page is next open on that character.
+  import { rosterStore } from '../../lib/rosterStore.svelte.js';
+  import { setToolFinishHook } from '../../lib/jobs.svelte.js';
+
+  // job -> the run it was saved as (null when it was not saved); runMore and Apply look runs up here.
   const recorded = new Map();
   const jobKey = (j) => `${j.id}@${j.queuedAt}`;
+
+  /** Save a finished run once, to the character it was run for, whatever page or character is open. */
+  setToolFinishHook('optimiser', (j) => {
+    if (recorded.has(jobKey(j))) return;
+    const r = j.result;
+    const meta = j.request?.meta;
+    const owner = rosterStore.roster.characters.find((c) => c.id === meta?.characterId); // none: it was deleted
+    if (!owner || r?.schema !== 'optimiser-result/2' || r.status !== 'done') {
+      recorded.set(jobKey(j), null);
+      return;
+    }
+    const prevId = recorded.get(meta.fromJob) ?? null; // fromJob is a jobKey
+    const prev = prevId ? owner.runs.find((x) => x.id === prevId) : null;
+    const fields = prev
+      ? { id: prev.id, at: prev.at, name: prev.name, notes: prev.notes, pinned: prev.pinned, applied: prev.applied }
+      : {};
+    const saved = rosterStore.addRun(r, { presetName: meta.presetName, ...fields }, j.request.character, owner.id);
+    recorded.set(jobKey(j), saved?.id ?? null);
+  });
 </script>
 
 <script>
@@ -14,7 +35,7 @@
    * statistics and the result contract: docs/Reference/simulation.md.
    */
   import { untrack } from 'svelte';
-  import { rosterStore } from '../../lib/rosterStore.svelte.js';
+  import { revealTop } from '../../lib/motion.js';
   import { go } from '../../lib/router.svelte.js';
   import { formatHash } from '../../lib/routes.js';
   import { prefs } from '../../lib/prefs.svelte.js';
@@ -210,7 +231,10 @@
   // the search's steps: live from the progress report, else the shown result's final list (none for Push or an old run)
   const stepRows = $derived(searchStepRows(live ? live.progress?.searchSteps : result?.search?.steps));
 
+  let output = $state(); // the results column
+
   function start(request, meta, { title, context }) {
+    revealTop(output);
     const sig = () => signatureOf(rosterStore.current, meta.presetId);
     return startJob({
       tool: 'optimiser',
@@ -263,29 +287,6 @@
       { title: `Re-measure rank ${row.rank}`, context: `${result.target.label} · ${fmtCount(row.runMore.targetN)} fights` },
     );
   }
-
-  // Save each finished run once, to the character it was run on.
-  $effect(() => {
-    const cid = rosterStore.current?.id;
-    for (const j of jobsStore.list) {
-      if (j.tool !== 'optimiser' || j.status !== 'finished' || recorded.has(jobKey(j))) continue;
-      if (j.request?.meta?.characterId !== cid) continue;
-      const r = j.result;
-      if (r?.schema !== 'optimiser-result/2' || r.status !== 'done') {
-        recorded.set(jobKey(j), null);
-        continue;
-      }
-      untrack(() => {
-        const prevId = recorded.get(j.request.meta.fromJob) ?? null; // fromJob is a jobKey
-        const prev = prevId ? rosterStore.current.runs.find((x) => x.id === prevId) : null;
-        const fields = prev
-          ? { id: prev.id, at: prev.at, name: prev.name, notes: prev.notes, pinned: prev.pinned, applied: prev.applied }
-          : {};
-        const saved = rosterStore.addRun(r, { presetName: j.request.meta.presetName, ...fields }, j.request.character);
-        recorded.set(jobKey(j), saved?.id ?? null);
-      });
-    }
-  });
 
   // ---- apply -------------------------------------------------------------------------------------
 
@@ -379,6 +380,25 @@
   {/if}
 {/snippet}
 
+{#snippet runRecord()}
+  {#if segments.length}
+    <div data-testid="optimiser-progress"><RunProgress {segments} /></div>
+    {#if live}<RunPulse job={live} count={live.progress?.counts?.fights ?? null} />{/if}
+    <details class="phases" data-testid="phase-help">
+      <summary>What the steps mean</summary>
+      <dl>
+        {#each phasesFor(segments.map((s) => s.id)) as ph (ph.id)}
+          <dt>{ph.label}</dt>
+          <dd>{ph.text}</dd>
+        {/each}
+      </dl>
+    </details>
+  {/if}
+  {#if stepRows.length}
+    <div data-testid="search-steps"><StepList id="optimiser-search-steps" title="Search steps" steps={stepRows} /></div>
+  {/if}
+{/snippet}
+
 <div class="page-tabs">
   <Tabs items={tabs} bind:value={tabId} label="Optimiser sections" idPrefix="opt" onchange={onTab} />
 </div>
@@ -395,19 +415,19 @@
           <Button variant="ghost" size="small" disabled={setupIsDefault} reason={setupIsDefault ? 'Already the defaults.' : ''} onclick={resetSetup}>Reset setup</Button>
         {/snippet}
         <section class="step">
-          <h3><span class="n">I</span> Build to improve</h3>
+          <h3>Build to improve</h3>
           <Select label="Preset" options={presetOptions} value={preset.id} onchange={(v) => (setup.presetId = v)} />
           <GearRealm {character} {preset} {realm} targetKind={setup.target.kind} both={setup.space.realm && !realmBlock} />
         </section>
 
         <section class="step">
-          <h3><span class="n">II</span> Fight</h3>
+          <h3>Fight</h3>
           <TargetPicker bind:target={setup.target} bind:objective={setup.objective} {character} oblivionUnlocked={character.oblivion?.unlocked ?? false} playerLevel={character.level} {opponents} characters={others} onNavigate={go} />
         </section>
 
         <section class="step">
-          <h3><span class="n">III</span> Maximise</h3>
-            <Select label="Objective" options={objectiveOptions} value={setup.objective.kind} onchange={(v) => (setup.objective = { kind: v })} />
+          <h3>Maximise</h3>
+          <Select label="Objective" options={objectiveOptions} value={setup.objective.kind} onchange={(v) => (setup.objective = { kind: v })} />
           {#if setup.objective.kind === 'survival'}
             <NumberField
               label="Survive for (s)"
@@ -444,18 +464,22 @@
           {/if}
         </section>
 
-        <section class="step">
-          <h3><span class="n">IV</span> Allowed to change</h3>
+        <section class="step allowed">
+          <h3>Allowed to change</h3>
           <SpaceGroups bind:space={setup.space} bind:relicBudget={setup.relicBudget} bind:boardIchorBudget={setup.boardIchorBudget} bind:forgeLimit={setup.forgeLimit} ichorEarned={character.transcendence?.ichorEarned ?? null} {relicCap} {realmBlock} />
           <PowerGuard bind:floor={setup.powerFloor} {currentPower} />
         </section>
 
         <section class="step">
-          <h3><span class="n">V</span> Effort</h3>
+          <h3>Effort</h3>
           <SegmentedControl label="Effort" stack options={effortOptions} value={setup.effort} onchange={(v) => (setup.effort = v)} />
-          <Select label="Time limit" options={timeLimitOptions} value={setup.timeLimit ?? 0} onchange={(v) => (setup.timeLimit = Number(v) || null)}
-            hint={setup.timeLimit ? 'The search stops early enough to leave time for checking the best builds, which always finishes, so the run may end a little after the limit.' : ''} />
-          <NumberField label="Seed" min={1} value={setup.seed} onchange={(v) => (setup.seed = Math.max(1, Math.round(v)))} />
+          <div class="pair">
+            <Select label="Time limit" options={timeLimitOptions} value={setup.timeLimit ?? 0} onchange={(v) => (setup.timeLimit = Number(v) || null)} />
+            <NumberField label="Seed" min={1} value={setup.seed} onchange={(v) => (setup.seed = Math.max(1, Math.round(v)))} />
+          </div>
+          {#if setup.timeLimit}
+            <p class="hint">The search stops early enough to leave time for checking the best builds, which always finishes, so the run may end a little after the limit.</p>
+          {/if}
           <p class="hint" data-testid="effort-plan">
             Spots differences of <span class="num">{plan.zone}</span> or more. Each build starts with <span class="num">{fmtCount(plan.n0)}</span> fights and gets up to <span class="num">{fmtCount(plan.maxN)}</span> if the result is still unclear. After that it is called too close to call.
           </p>
@@ -467,11 +491,11 @@
             <p class="hint">
               The search resolves differences of <span class="num">{plan.zone}</span>. It compares each build with the best so far on the same fights, starting at <span class="num">{fmtCount(plan.n0)}</span> fights per comparison and adding more until the result is clear or <span class="num">{fmtCount(plan.maxN)}</span> fights per build is reached.
             </p>
+            <!-- measured cost: docs/Reference/simulation.md §Cost -->
+            <p class="hint" data-testid="effort-cost">
+              {setup.timeLimit ? 'With a time limit the search may stop before it finishes, and a longer limit may find a better build.' : 'Runs have no time limit.'} Without one, Quick takes {MEASURED_COST.small.time} when it may change {MEASURED_COST.small.space}, and {MEASURED_COST.full.time} when it may change {MEASURED_COST.full.space}. Standard and Thorough take longer; PVP takes several times longer.
+            </p>
           </details>
-          <!-- measured cost: docs/Reference/simulation.md §Cost -->
-          <p class="hint" data-testid="effort-cost">
-            {setup.timeLimit ? 'With a time limit the search may stop before it finishes, and a longer limit may find a better build.' : 'Runs have no time limit.'} Without one, Quick takes {MEASURED_COST.small.time} when it may change {MEASURED_COST.small.space}, and {MEASURED_COST.full.time} when it may change {MEASURED_COST.full.space}. Standard and Thorough take longer; PVP takes several times longer.
-          </p>
           <p class="hint" data-testid="plan-summary">
             Tries changing <span class="num">{enabledCount(realmBlock ? { ...setup.space, realm: false } : setup.space)}</span> of <span class="num">{toggleTotal}</span> parts of your build{targetLabel ? ` against ${targetLabel}` : ''}. The same seed gives the same result.
           </p>
@@ -502,7 +526,7 @@
       </Panel>
     </div>
 
-    <div class="stack" data-testid="optimiser-output">
+    <div class="stack output" data-testid="optimiser-output" bind:this={output}>
       {#if showSaved}
         <Panel title={savedRun.name} level="primary" scope="tool">
           {#snippet meta()}
@@ -545,27 +569,12 @@
         <Panel title={result ? `${result.request ? (resultPreset?.name ?? shown.request.meta.presetName) : ''} vs ${result.target.label}` : 'Running'} level="primary" scope="tool" {stale}>
           {#snippet meta()}
             {#if result}
-              <span class="meta">{#if result.request.realm === 'oblivion'}Oblivion gear · {/if}{result.objective.label} · seed <span class="num">{result.request.seed}</span> · {fmtDuration(result.stats?.ms)}</span>
+              <span class="meta">{#if result.request.realm === 'oblivion'}Oblivion gear{' · '}{/if}{result.objective.label} · seed <span class="num">{result.request.seed}</span> · {fmtDuration(result.stats?.ms)}</span>
               <Button variant="ghost" size="small" disabled={!!live || !!runAgainReason} reason={runAgainReason} onclick={runAgain}>Run again</Button>
             {/if}
           {/snippet}
 
-          {#if segments.length}
-            <div data-testid="optimiser-progress"><RunProgress {segments} /></div>
-            {#if live}<RunPulse job={live} count={live.progress?.counts?.fights ?? null} />{/if}
-            <details class="phases" data-testid="phase-help">
-              <summary>What the steps mean</summary>
-              <dl>
-                {#each phasesFor(segments.map((s) => s.id)) as ph (ph.id)}
-                  <dt>{ph.label}</dt>
-                  <dd>{ph.text}</dd>
-                {/each}
-              </dl>
-            </details>
-          {/if}
-          {#if stepRows.length}
-            <div data-testid="search-steps"><StepList id="optimiser-search-steps" title="Search steps" steps={stepRows} /></div>
-          {/if}
+          {#if live || !view}{@render runRecord()}{/if}
           {#if live}
             <p class="hint num" data-testid="progress-line">{progressLine(live.progress)}</p>
             {#if bestLine(live.progress)}
@@ -619,10 +628,6 @@
               </ul>
             {/if}
           {/if}
-          {#each result?.warnings ?? [] as w (w.code + w.message)}
-            <Banner variant={w.severity === 'warn' ? 'warn' : 'info'}>{w.message}</Banner>
-          {/each}
-
           {#if view}
             <div class="headline" role="status">
               <h3>{result.headline.text}</h3>
@@ -652,6 +657,11 @@
               </p>
             {/if}
           {/if}
+          {#each result?.warnings ?? [] as w (w.code + w.message)}
+            <Banner variant={w.severity === 'warn' ? 'warn' : 'info'}>{w.message}</Banner>
+          {/each}
+
+          {#if !live && view}{@render runRecord()}{/if}
         </Panel>
 
         {#if result && result.status !== 'failed'}
@@ -682,27 +692,38 @@
 
 <style>
   .page-tabs { margin-bottom: var(--sp-4); }
-  .phases { margin-top: var(--sp-2); font-size: var(--fs-12); color: var(--text-muted); }
+  .phases { font-size: var(--fs-13); color: var(--text-muted); max-width: 75ch; }
   .phases summary { cursor: pointer; color: var(--brass-400); }
+  .phases[open] > p { margin-top: var(--sp-2); }
+  @media (pointer: coarse), (max-width: 700px) { .phases summary { min-height: var(--hit); align-content: center; } }
   .phases dl { margin: var(--sp-2) 0 0; display: grid; gap: 4px; }
-  .phases dt { color: var(--text-ink); font-weight: var(--fw-bold); }
+  .phases dt { color: var(--text-ink); font-weight: var(--fw-medium); }
   .phases dd { margin: 0 0 var(--sp-1); color: var(--text-soft); }
   .panes { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
   .panes > * { min-width: 0; }
   @media (max-width: 1100px) { .panes { grid-template-columns: minmax(0, 1fr); } }
-  /* Stacked above the results, the setup flows its steps into two balanced columns: half the height, and no
-     field stretched across the page. A step never splits between columns. */
+  /* Stacked above the results, the setup takes two columns: the long "Allowed to change" step on the right, the
+     rest on the left, so no field is stretched across the page. */
   @media (min-width: 701px) and (max-width: 1100px) {
-    [data-testid='optimiser-setup'] :global(.panel-body) { display: block; columns: 2; column-gap: var(--sp-8); }
-    [data-testid='optimiser-setup'] :global(.panel-body > *) { break-inside: avoid; margin-bottom: var(--sp-3); }
-    [data-testid='optimiser-setup'] :global(.panel-body > :last-child) { margin-bottom: 0; }
+    [data-testid='optimiser-setup'] :global(.panel-body) { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(4, max-content) 1fr; column-gap: var(--sp-8); align-items: start; }
+    [data-testid='optimiser-setup'] :global(.panel-body > *) { grid-column: 1; }
+    [data-testid='optimiser-setup'] :global(.panel-body > .allowed) { grid-column: 2; grid-row: 1 / span 5; border-bottom: 0; }
   }
-  .stack { display: grid; gap: var(--sp-4); min-width: 0; }
+  .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); min-width: 0; }
+  .output { scroll-margin-top: calc(var(--sticky-top) + var(--sp-4)); }
+  /* Beside the results the long setup pins under the top bar and scrolls its own fields, so a run and its
+     results stay on screen whatever part of the setup is open. */
+  @media (min-width: 1101px) and (min-height: 521px) {
+    [data-testid='optimiser-setup'] { position: sticky; top: calc(var(--sticky-top) + var(--sp-4)); }
+    [data-testid='optimiser-setup'] :global(.panel) { display: flex; flex-direction: column; max-height: calc(100vh - var(--sticky-top) - var(--sp-8)); }
+    [data-testid='optimiser-setup'] :global(.panel-body) { min-height: 0; overflow-y: auto; }
+  }
   /* Segmented Effort control and fields fill the panel and wrap instead of overflowing it. */
   .step :global(.seg) { width: 100%; max-width: 100%; box-sizing: border-box; }
   .step :global(.seg:not(.stack)) { display: flex; flex-wrap: wrap; }
   .step :global(.seg:not(.stack) button) { flex: 1 1 auto; justify-content: center; white-space: normal; min-width: 0; }
-  .step { min-width: 0; display: grid; gap: var(--sp-3); padding-bottom: var(--sp-3); border-bottom: 1px solid var(--line-hairline); }
+  .step { min-width: 0; display: grid; gap: var(--sp-2); align-content: start; padding-bottom: var(--sp-4); border-bottom: 1px solid var(--line-hairline); }
+  .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 7rem); gap: var(--sp-3); align-items: end; }
   /* Seed, Survive for, Tries: as wide as a number, not the column */
   .step > :global(.field:has(.input.num)) { width: min(10rem, 100%); }
   /* The setup is long; its Optimise button stays in reach at the bottom of the window while you scroll it.
@@ -713,28 +734,26 @@
     z-index: var(--z-sticky);
     background: var(--surface-2);
   }
+  /* a control reached by keyboard or a jump scrolls clear of the pinned button, not under it */
+  [data-testid='optimiser-setup'] :global(.panel-body :is(input, select, button, summary, a)) { scroll-margin-bottom: calc(var(--control-h) + var(--sp-10)); }
+  [data-testid='optimiser-setup'] :global(.panel-foot) { border-radius: 0 0 var(--r-3) var(--r-3); }
   @media (max-width: 700px), (max-height: 520px) {
     [data-testid='optimiser-setup'] :global(.panel-foot) { position: static; }
   }
   .step:last-of-type { border-bottom: 0; }
-  .step h3 { margin: 0; display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-14); color: var(--text-ink); }
-  .n {
-    display: inline-grid; place-items: center; min-width: calc(var(--sp-1) * 5.5); height: calc(var(--sp-1) * 5.5); padding: 0 var(--sp-1);
-    border: 1px solid var(--brass-500); border-radius: var(--r-1); color: var(--brass-200);
-    font-family: var(--font-data); font-size: var(--fs-11);
-  }
-  .hint { margin: 0; color: var(--text-muted); font-size: var(--fs-12); overflow-wrap: anywhere; }
+  .step h3 { margin: 0; font-size: var(--fs-14); font-weight: var(--fw-bold); color: var(--text-ink); }
+  .hint { margin: 0; max-width: 75ch; color: var(--text-muted); font-size: var(--fs-13); overflow-wrap: anywhere; }
   .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
   .meta { color: var(--text-soft); font-size: var(--fs-12); }
-  .headline h3 { margin: 0; font-family: var(--font-display); font-size: var(--fs-20); }
+  .headline h3 { margin: 0; font-size: var(--fs-20); font-weight: var(--fw-bold); line-height: 1.3; color: var(--text-ink); text-wrap: balance; }
   .headline p { margin: var(--sp-1) 0 0; color: var(--text-soft); font-size: var(--fs-13); }
-  .headline .realms { color: var(--text-ink); font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; }
+  .headline .realms { color: var(--text-ink); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
   .violations { margin: 0; padding-left: var(--sp-5); color: var(--text-soft); font-size: var(--fs-13); }
   .rung-steps { margin: 0; padding-left: var(--sp-5); display: grid; gap: 2px; color: var(--text-muted); font-size: var(--fs-12); max-height: calc(var(--sp-5) * 8); overflow-y: auto; }
   .rung-steps .current { color: var(--text-ink); }
-  .best-line { margin: 0; display: grid; gap: 2px; color: var(--text-ink); font-size: var(--fs-13); font-weight: var(--fw-bold); }
+  .best-line { margin: 0; display: grid; gap: 2px; color: var(--text-ink); font-size: var(--fs-14); font-weight: var(--fw-bold); }
   .best-line .hint { font-weight: var(--fw-regular); }
   .stop-early { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
   .stop-early .hint { margin: 0; }
-  .read { margin: 0; padding-left: var(--sp-5); display: grid; gap: var(--sp-2); color: var(--text-soft); font-size: var(--fs-13); }
+  .read { margin: 0; padding-left: var(--sp-5); max-width: 75ch; display: grid; gap: var(--sp-2); color: var(--text-soft); font-size: var(--fs-13); }
 </style>

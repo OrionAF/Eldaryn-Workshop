@@ -64,6 +64,7 @@
 import { FORGE_RARITIES } from '../game/forge.js';
 import { normaliseDebugSummary } from './debugLog.js';
 import { glyphTier } from './glyphs.js';
+import { socketedStoneIds } from './equipment.js';
 import { transcendenceBoard } from '../game/transcendence.js';
 import { cleanBoardGlyphs } from './transcendence.js';
 
@@ -139,6 +140,9 @@ function normaliseContrast(c) {
   };
 }
 
+/** Slot names shown before the app took the game's own (3.0.9 L976796); search/applied.js finds a listed stone's slot by its name. */
+const OLD_SLOT_NAMES = new Map([['Helmet', 'Head'], ['Shoulderplates', 'Shoulders'], ['Chestplate', 'Chest']]);
+
 function normaliseChange(c) {
   if (!isObj(c)) return null;
   return {
@@ -150,9 +154,10 @@ function normaliseChange(c) {
     keptBecause: KEPT_BECAUSE.includes(c.keptBecause) ? c.keptBecause : null,
     ...(c.free === true ? { free: true } : {}),
     ...(typeof c.moved === 'string' && c.moved ? { moved: c.moved } : {}),
+    ...(typeof c.net === 'string' && c.net ? { net: c.net } : {}),
     ...(Array.isArray(c.toLines) && c.toLines.length && c.toLines.every((l) => typeof l === 'string') ? { toLines: [...c.toLines] } : {}),
     ...(Array.isArray(c.toStones) && c.toStones.length && c.toStones.every((s) => isObj(s) && typeof s.slot === 'string' && typeof s.head === 'string')
-      ? { toStones: c.toStones.map((s) => ({ slot: s.slot, head: s.head, lines: (Array.isArray(s.lines) ? s.lines : []).filter((l) => typeof l === 'string') })) } : {}),
+      ? { toStones: c.toStones.map((s) => ({ slot: OLD_SLOT_NAMES.get(s.slot) ?? s.slot, head: s.head, lines: (Array.isArray(s.lines) ? s.lines : []).filter((l) => typeof l === 'string') })) } : {}),
     ...(typeof c.costNote === 'string' && c.costNote ? { costNote: c.costNote } : {}),
     ...(isObj(c.medalCost) && ['bronze', 'silver', 'gold'].includes(c.medalCost.tier) && Number.isSafeInteger(c.medalCost.amount) && c.medalCost.amount >= 0
       ? { medalCost: { tier: c.medalCost.tier, amount: c.medalCost.amount, estimated: true } } : {}),
@@ -384,7 +389,8 @@ export function stonesUsedOf(character, result) {
   const setKey = (cand.realm ?? req.realm) === 'oblivion' ? 'oblivion' : `set${cand.equipmentSet === 2 ? 2 : 1}`;
   const slots = cand.stoneAssignment?.setKey === setKey ? cand.stoneAssignment.slots : character?.equipment?.[setKey]?.enchantSlots;
   if (!isObj(slots)) return null;
-  return normaliseStonesUsed({ pool: setKey === 'oblivion' ? 'oblivion' : 'base', ids: Object.values(slots).filter(Boolean) });
+  const riftSocket = character?.equipment?.[setKey]?.riftSocket; // no search moves it, so it is the character's own
+  return normaliseStonesUsed({ pool: setKey === 'oblivion' ? 'oblivion' : 'base', ids: [...socketedStoneIds({ enchantSlots: slots, riftSocket })] });
 }
 
 /** A run saved before `stonesUsed`: readable only when its best row carries its own sockets (no character needed). */

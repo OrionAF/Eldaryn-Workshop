@@ -117,6 +117,14 @@ export function expireMinionDeathWard(m, pool) {
   return pool - left;
 }
 
+// port of tickMinionUndying 3.0.9 L1194243-1194280: Undying Servant's two timers
+function tickMinionUndying(m, dtMs) {
+  const u = m.mythicUndying;
+  if (!u) return;
+  u.invulnMs = Math.max(0, u.invulnMs - dtMs);
+  u.cooldownLeftMs = Math.max(0, u.cooldownLeftMs - dtMs);
+}
+
 // port of summonMinion (module 3968 closure slot 3)
 export function summonMinion(m) {
   m.hp = m.maxHp;
@@ -125,16 +133,18 @@ export function summonMinion(m) {
   m.respawnMs = 0;
 }
 
-// port of advanceMinionRespawn: counts down; summons at <= 0. Returns true when it summoned.
+// port of advanceMinionRespawn 3.0.9 L1195499-1195534: counts down (Undying's timers too); summons at <= 0.
+// Returns true when it summoned.
 export function advanceMinionRespawn(m, dtMs) {
   if (!m || m.alive || !(m.respawnMs > 0)) return false;
+  tickMinionUndying(m, dtMs);
   m.respawnMs -= dtMs;
   if (m.respawnMs > 0) return false;
   summonMinion(m);
   return true;
 }
 
-// port of elapseMinionRespawn: counts down, floored at 0, never summons.
+// port of elapseMinionRespawn: counts down, floored at 0, never summons. Undying's timers stand still here.
 export function elapseMinionRespawn(m, dtMs) {
   if (!m || m.alive || !(m.respawnMs > 0)) return;
   m.respawnMs = Math.max(0, m.respawnMs - dtMs);
@@ -150,6 +160,9 @@ export function resummonIfDead(m) {
 }
 
 export const isMinionAlive = (m) => m != null && m.alive;
+
+/** A living minion's HP in percent, else undefined: the spell pass's `minionHpPct` (conditionHpPercent, spells.js). */
+export const minionHpPercent = (m) => (isMinionAlive(m) && m.maxHp > 0 ? (m.hp / m.maxHp) * 100 : undefined);
 
 // port of minionSummonMeta
 export function minionSummonMeta(m, summonReadyMs) {
@@ -209,11 +222,7 @@ export function currentSoulLink(m) {
 // At most one swing per call, as in the client.
 export function minionSwing(m, dtMs, rng) {
   if (!m.alive) return null;
-  const undying = m.mythicUndying; // 3.0.2 Undying Servant: both timers run while the minion lives
-  if (undying) {
-    undying.invulnMs = Math.max(0, undying.invulnMs - dtMs);
-    undying.cooldownLeftMs = Math.max(0, undying.cooldownLeftMs - dtMs);
-  }
+  tickMinionUndying(m, dtMs);
   if (!(m.attackSpeed > 0)) return null;
   if ((m.reapCooldownMs ?? 0) > 0) m.reapCooldownMs = Math.max(0, m.reapCooldownMs - dtMs);
   m.timer += dtMs;

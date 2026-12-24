@@ -37,8 +37,35 @@ let state = $state({
   from: 'import',
 });
 
-/** The last "Update <name>": the character as it was, for the one-step undo. */
+/** The last "Update <name>": the character as it was (and as the update left it), for the one-step undo. */
 let lastUpdate = $state(null);
+/** What Undo would also discard, while it waits for a yes; null otherwise. */
+let undoLoss = $state(null);
+
+const characterById = (id) => rosterStore.roster.characters.find((c) => c.id === id) ?? null;
+
+function forgetUpdate() {
+  lastUpdate = null;
+  undoLoss = null;
+}
+
+// another tab's data is in place: the snapshot belongs to the roster it replaced
+rosterStore.onExternalChange(forgetUpdate);
+
+/** What changed on the character since the update, in words. */
+function changesSince(after, now) {
+  const added = (key) => {
+    const had = new Set((after[key] ?? []).map((x) => x.id));
+    return (now[key] ?? []).filter((x) => !had.has(x.id)).length;
+  };
+  const parts = [];
+  for (const [key, one] of [['opponents', 'saved opponent'], ['runs', 'optimiser run'], ['presets', 'preset']]) {
+    const n = added(key);
+    if (n) parts.push(`${n} ${one}${n === 1 ? '' : 's'}`);
+  }
+  parts.push(parts.length ? 'every other change' : 'every change');
+  return parts.join(', ');
+}
 
 let handoff = null;
 
@@ -80,6 +107,10 @@ export const importFlow = {
   /** {name, at} of the update that can still be undone, or null. */
   get undo() {
     return lastUpdate ? { name: lastUpdate.name, at: lastUpdate.at } : null;
+  },
+  /** While Undo waits for a yes: {name, loss}, else null. */
+  get undoConfirm() {
+    return lastUpdate && undoLoss ? { name: lastUpdate.name, loss: undoLoss } : null;
   },
 };
 
@@ -180,15 +211,25 @@ export function takeHandoff(kind) {
 export function confirmImport() {
   const plan = state.plan;
   if (!plan) return false;
+  const seq = rosterStore.externalSeq;
+  // the store refused the write and reloaded: it has said so, so no success message and no undo
+  const refused = () => {
+    if (rosterStore.externalSeq === seq) return false;
+    closeImport();
+    return true;
+  };
   try {
     if (plan.kind === 'profile') {
       if (state.mode === 'update' && plan.match) {
         const res = rosterStore.updateCharacterFromProfile(plan.match.id, plan.character);
         if (!res) throw new ImportError('That character no longer exists, so nothing was updated.');
-        lastUpdate = { id: plan.match.id, name: plan.match.name, before: res.before, at: new Date().toISOString() };
+        if (refused()) return true;
+        undoLoss = null;
+        lastUpdate = { id: plan.match.id, name: plan.match.name, before: res.before, after: JSON.stringify(characterById(plan.match.id)), at: new Date().toISOString() };
         notify(`Updated ${plan.match.name} from the game profile. Undo is in Settings, Data.`, { kind: 'success' });
       } else {
         const res = rosterStore.importFromJson(state.text);
+        if (refused()) return true;
         notify(`Created ${res.name} from a game profile`, { kind: 'success' });
       }
       // the profile's pending drops wait for Drop Check's Loot bag (dropBatch.js reads a whole profile)
@@ -203,6 +244,7 @@ export function confirmImport() {
     if (plan.kind === 'opponent') {
       const res = rosterStore.saveRankingsOpponent(plan.opponent);
       if (!res) throw new ImportError('Select a character first: an opponent is saved with a character.');
+      if (refused()) return true;
       const replaced = res.replaced ? `, replacing ${res.replaced.name}` : '';
       notify(`${res.updated ? 'Updated' : 'Saved'} opponent ${plan.opponent.name} from Rankings${replaced}`, { kind: 'success' });
       const cid = rosterStore.current?.id;
@@ -215,6 +257,8 @@ export function confirmImport() {
     if (plan.kind === 'roster') {
       if (rosterStore.roster.characters.length > 0 && state.backupFirst) rosterStore.exportDownload();
       rosterStore.importFromJson(state.text);
+      if (refused()) return true;
+      forgetUpdate(); // the old snapshot must not overwrite the restored character
       notify(`Restored ${plan.incoming.length} character${plan.incoming.length === 1 ? '' : 's'} from the backup`, { kind: 'success' });
       closeImport();
       return true;
@@ -232,12 +276,27 @@ export function confirmImport() {
   }
 }
 
-/** Undo the last "Update <name>" (one step). */
-export function undoLastUpdate() {
+/** Leave the update in place (the confirm was dismissed). */
+export function cancelUndoConfirm() {
+  undoLoss = null;
+}
+
+/**
+ * Undo the last "Update <name>" (one step). When the character changed after the update, nothing happens
+ * yet: `importFlow.undoConfirm` says what would be lost, and `{confirmed: true}` goes ahead.
+ */
+export function undoLastUpdate({ confirmed = false } = {}) {
   if (!lastUpdate) return false;
-  const ok = rosterStore.restoreCharacter(lastUpdate.before);
+  const now = characterById(lastUpdate.id);
+  if (!confirmed && now && JSON.stringify(now) !== lastUpdate.after) {
+    undoLoss = changesSince(JSON.parse(lastUpdate.after), now);
+    return false;
+  }
   const name = lastUpdate.name;
-  lastUpdate = null;
+  const ok = rosterStore.restoreCharacter(lastUpdate.before);
+  // a refused write (another tab saved) has already cleared the snapshot and said why
+  if (!lastUpdate) return false;
+  forgetUpdate();
   notify(ok ? `Undid the update of ${name}` : `${name} no longer exists, so the update could not be undone`, { kind: ok ? 'success' : 'warn' });
   return ok;
 }
@@ -245,7 +304,7 @@ export function undoLastUpdate() {
 /** Tests: forget everything. */
 export function resetImportFlow() {
   closeImport();
-  lastUpdate = null;
+  forgetUpdate();
   handoff = null;
   state.from = 'import';
   state.focusPending = false;

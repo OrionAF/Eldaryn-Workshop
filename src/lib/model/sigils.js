@@ -31,12 +31,22 @@ export const DEFAULT_CONDITION = 'ON_COOLDOWN';
 export const ENEMY_CONDITIONS = ['ENEMY_HP_BELOW_80', 'ENEMY_HP_BELOW_60', 'ENEMY_HP_BELOW_40', 'ENEMY_HP_BELOW_20'];
 export const SELF_CONDITIONS = ['MY_HP_BELOW_80', 'MY_HP_BELOW_60', 'MY_HP_BELOW_40', 'MY_HP_BELOW_20'];
 
-/** Display text for an activation condition id (Game/sigils.md §7): "My HP at or below 40%", "On cooldown". */
-export function conditionLabel(id) {
+/** Whose HP a MY_HP condition of this sigil reads (the client's spellConditionHpSubject, 3.0.9 L1187180). */
+function selfHpSubject(species) {
+  const spell = sigilBySpecies(species)?.spell;
+  if (spell?.healsMinion) return 'Minion HP (yours without a minion)';
+  return spell?.minionEmpower || spell?.minionFrenzy || spell?.minionBastion ? 'Minion HP' : 'My HP';
+}
+
+/**
+ * Display text for an activation condition id (Game/sigils.md §7): "My HP at or below 40%", "On cooldown".
+ * With the sigil's species, a sigil that acts on the minion says "Minion HP".
+ */
+export function conditionLabel(id, species = null) {
   if (!id || id === DEFAULT_CONDITION) return 'On cooldown';
   const m = /^(ENEMY|MY)_HP_BELOW_(\d+)$/.exec(id);
   if (!m) return id;
-  return `${m[1] === 'ENEMY' ? 'Enemy' : 'My'} HP at or below ${m[2]}%`;
+  return `${m[1] === 'ENEMY' ? 'Enemy HP' : selfHpSubject(species)} at or below ${m[2]}%`;
 }
 const KNOWN_CONDITIONS = new Set([...ENEMY_CONDITIONS, ...SELF_CONDITIONS]);
 
@@ -138,21 +148,7 @@ export function ownableSigils(playerClass) {
 
 // --- Activation conditions (sigils.md §7) ---
 
-// A spell's condition family from its shape. Druid variant spells carry no spellType (see
-// engine/sources/sigilScale spellTypeOf), so the shape decides; `fallback` is the base sigil type.
-function spellFamily(spell, fallback) {
-  if (!spell) return 'none';
-  const t = spell.spellType ?? null;
-  if (t) return familyOfType(t);
-  if (spell.bonusStat !== undefined) return 'none';
-  if (spell.initialAttackPercent !== undefined || spell.debuff !== undefined) return 'enemy';
-  if (spell.attackPercent !== undefined || spell.baseDamage !== undefined) return fallback === 'SUMMON' ? 'none' : 'enemy';
-  if (spell.healPercentPerTick !== undefined) return 'self';
-  if (spell.shieldHpPercent !== undefined) return 'none';
-  if (spell.effects !== undefined) return fallback === 'TRANSFORM' ? 'none' : 'self';
-  return familyOfType(fallback);
-}
-
+// getAvailableConditions 3.0.9 L988216
 function familyOfType(type) {
   if (type === 'DAMAGE' || type === 'DEBUFF') return 'enemy';
   if (type === 'BUFF' || type === 'HEAL' || type === 'DEFENSE') return 'self';
@@ -160,22 +156,15 @@ function familyOfType(type) {
 }
 
 /**
- * Condition ids selectable for a species on a spec (ON_COOLDOWN first). A Druid's variant spells are
- * checked in both forms and only the options valid in every form are offered.
+ * Condition ids selectable for a species (ON_COOLDOWN first). The game's picker reads the base sigil's spell type
+ * for every spec (3.0.9 L1526034, L1529544), so a Druid's Withering Brand takes the enemy-HP ones even where its Bear
+ * form casts a buff.
  * @param {string} species
- * @param {string|null} spec  e.g. 'MYSTIC_DRUID'
  */
-export function sigilConditionOptions(species, spec = null) {
+export function sigilConditionOptions(species) {
   const def = sigilBySpecies(species);
   if (!def) return [DEFAULT_CONDITION];
-  const dv = spec === 'MYSTIC_DRUID' ? def.druidVariant : null;
-  let families;
-  if (dv?.formSpell) families = Object.values(dv.formSpell).map((s) => spellFamily(s, def.spellType));
-  else if (dv?.spell) families = [spellFamily(dv.spell, def.spellType)];
-  else families = [familyOfType(def.spellType)];
-  const distinct = new Set(families);
-  if (distinct.size !== 1) return [DEFAULT_CONDITION];
-  const [family] = distinct;
+  const family = familyOfType(def.spellType);
   if (family === 'enemy') return [DEFAULT_CONDITION, ...ENEMY_CONDITIONS];
   if (family === 'self') return [DEFAULT_CONDITION, ...SELF_CONDITIONS];
   return [DEFAULT_CONDITION];
@@ -314,14 +303,11 @@ export function reconcileSigils(character) {
   reconcileConditions(character);
 }
 
-// A stored condition must be selectable on at least one of the character's specs (it is one value for
-// every preset); otherwise it is dropped and the sigil fires ON_COOLDOWN.
+// A stored condition must be selectable for its sigil; otherwise it is dropped and the sigil fires ON_COOLDOWN.
 function reconcileConditions(character) {
-  const specs = (character.talentSets ?? []).map((s) => s?.spec ?? null);
-  const checkSpecs = specs.some(Boolean) ? specs.filter(Boolean) : [null];
   for (const [sp, own] of Object.entries(character.sigils?.owned ?? {})) {
     if (own.condition === undefined) continue;
-    if (own.condition === DEFAULT_CONDITION || !checkSpecs.some((spec) => sigilConditionOptions(sp, spec).includes(own.condition))) {
+    if (own.condition === DEFAULT_CONDITION || !sigilConditionOptions(sp).includes(own.condition)) {
       delete own.condition;
     }
   }

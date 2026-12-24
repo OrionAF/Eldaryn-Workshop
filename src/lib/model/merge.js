@@ -131,10 +131,11 @@ export function describeProfileUpdate(existing, incoming) {
   if (existing.class !== incoming.class) lines.push(`class ${existing.class ?? 'none'} to ${incoming.class}`);
   if (existing.level !== incoming.level) lines.push(`level ${existing.level} to ${incoming.level}`);
   for (const [key, label] of SETS) {
-    // a slot is its item plus what stays on the slot: the Godstone and the permanent Forge pieces
+    // a slot is its item plus what stays on the slot: the Godstone, the permanent Forge pieces and the
+    // Rift Core's second stone place
     const a = existing.equipment?.[key];
     const b = incoming.equipment?.[key];
-    const at = (equip, slot) => [equip?.items?.[slot] ?? null, equip?.godstones?.[slot] ?? null, equip?.forge?.[slot] ?? null];
+    const at = (equip, slot) => [equip?.items?.[slot] ?? null, equip?.godstones?.[slot] ?? null, equip?.forge?.[slot] ?? null, slot === 'RIFT_CORE' ? equip?.riftSocket ?? null : null];
     const slots = new Set([...Object.keys(a?.items ?? {}), ...Object.keys(b?.items ?? {})]);
     let changed = 0;
     for (const slot of slots) if (!same(at(a, slot), at(b, slot))) changed++;

@@ -154,7 +154,11 @@ export function planImport(text, roster, { now, character: into } = {}) {
     const raw = gameProfileToCharacter(parsed, { ...(now ? { now } : {}), report });
     const character = normaliseCharacter(raw, { report });
     report.push(...normalisationNotes(parsed, character));
-    const match = roster.characters.find((c) => sameName(c.name, character.name)) ?? null;
+    // the character imported from this player first (it may be "(imported)" or renamed), then the exact name
+    const match =
+      roster.characters.find((c) => c.importedName && sameName(c.importedName, character.name)) ??
+      roster.characters.find((c) => sameName(c.name, character.name)) ??
+      null;
     const sheetPreset = character.presets.find((p) => p.sheet) ?? null;
     const pending = (Array.isArray(parsed.pendingItems) ? parsed.pendingItems.length : 0) + (Array.isArray(parsed.oblivionPendingItems) ? parsed.oblivionPendingItems.length : 0);
     return {

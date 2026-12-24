@@ -1,12 +1,12 @@
 <script>
   /**
-   * Panel.svelte - the framed container (design-system §2.11, §4.3).
+   * Panel.svelte - the container (design-system §2.11, §4.3).
    *
-   * `level` 'primary' is F2 (brass frame, plate header, corner ticks), 'secondary' is F1. A view
-   * has at most two primary panels (the screenshot lint counts `.panel.primary`). `scope` draws the
-   * 2 px top rule in the scope hue and renders the ONE scope badge as text; `scope="oblivion"` also
-   * adds the realm ring. A panel whose scope is the page's own (the context header already carries
-   * that badge) keeps the rule and drops the badge, so a badge on a panel always marks an exception.
+   * `level` 'primary' is lit from the top in the accent and takes the display face; 'secondary' is
+   * plain. A view has at most two primary panels (the screenshot lint counts `.panel.primary`).
+   * `scope` renders the ONE scope badge (a dot in the scope's hue and its name); `scope="oblivion"`
+   * also tints the panel in that realm's light. A panel whose scope is the page's own (the context
+   * header already carries that badge) drops the badge, so a badge on a panel always marks an exception.
    * Loading keeps the header and skeletons the body; error puts a Banner on top.
    */
   import { getContext } from 'svelte';
@@ -47,7 +47,6 @@
   class:primary={level === 'primary'}
   class:realm-oblivion={scope === 'oblivion'}
   class:is-stale={stale}
-  style={scope ? `--frame-c: var(--frame-${scope})` : undefined}
   aria-labelledby="{id}-title"
   aria-busy={loading ? 'true' : undefined}
 >
@@ -75,86 +74,69 @@
     min-width: 0;
     background: var(--surface-2);
     border: 1px solid var(--line-rule);
-    border-top: 2px solid var(--frame-c, var(--line-rule));
-    border-radius: var(--r-1);
+    border-radius: var(--r-3);
+    box-shadow: var(--elev-1);
   }
   .panel-head {
     display: flex;
     align-items: center;
-    gap: var(--sp-3);
+    gap: var(--sp-2) var(--sp-3);
     flex-wrap: wrap;
-    min-height: var(--hit);
-    padding: var(--sp-2) var(--sp-4);
-    border-bottom: 1px solid var(--line-hairline);
+    min-height: calc(var(--control-h) + var(--sp-3));
+    padding: var(--sp-3) var(--sp-5) 0;
   }
   .spacer { flex: 1; }
   h2 {
     margin: 0;
-    font-family: var(--font-ui);
-    font-size: var(--fs-14);
-    font-weight: var(--fw-bold);
+    font-size: var(--fs-16);
+    line-height: 1.3;
     color: var(--text-ink);
   }
-  h2.display { font-family: var(--font-display); font-size: var(--fs-20); line-height: var(--lh-tight); }
-  .panel-body { padding: var(--sp-4); display: grid; gap: var(--sp-3); }
-  .panel-body.flush { padding: 0; gap: 0; }
+  h2.display { font-family: var(--font-display); font-size: var(--fs-22); line-height: var(--lh-tight); }
+  .panel-body { padding: var(--sp-3) var(--sp-5) var(--sp-5); display: grid; gap: var(--sp-4); }
+  /* rows run to the panel's edge; the last one keeps clear of the rounded corners */
+  .panel-body.flush { padding: var(--sp-2) 0; gap: 0; }
   .panel-foot {
-    padding: var(--sp-3) var(--sp-4);
+    padding: var(--sp-3) var(--sp-5);
     border-top: 1px solid var(--line-hairline);
     display: flex;
     gap: var(--sp-2);
     align-items: center;
     flex-wrap: wrap;
   }
+  .err { padding: 0; }
+  .flush .err { padding: 0 var(--sp-5) var(--sp-3); }
+
+  /* The scope badge: a dot in the scope's hue and its name. */
   .scope-badge {
     display: inline-flex;
     align-items: center;
-    height: 18px;
-    padding: 0 6px;
-    border: 1px solid var(--scope-c);
-    border-radius: var(--r-1);
-    color: var(--scope-c);
-    font-size: var(--fs-11);
-    font-weight: var(--fw-bold);
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
-  }
-  .stale-tag {
-    display: inline-flex;
-    align-items: center;
-    height: 18px;
-    padding: 0 5px;
-    border: 1px dotted var(--line-control);
-    border-radius: var(--r-1);
+    gap: 6px;
     color: var(--text-muted);
-    font-size: var(--fs-11);
-    font-weight: var(--fw-bold);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: var(--fs-12);
+  }
+  .scope-badge::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--scope-c); }
+  .stale-tag {
+    padding: 0 var(--sp-2);
+    border-radius: var(--r-pill);
+    background: var(--surface-3);
+    color: var(--status-warn);
+    font-size: var(--fs-12);
+    font-weight: var(--fw-medium);
+    line-height: 20px;
   }
 
-  /* F2 primary: brass frame, plate header, four corner ticks drawn as gradients. */
-  .panel.primary {
-    --t: linear-gradient(var(--brass-400), var(--brass-400));
-    border-color: var(--frame-brass);
-    border-top-color: var(--frame-c, var(--frame-brass));
-    background: var(--sheen), var(--surface-2);
-    box-shadow: var(--frame-highlight), var(--frame-inner), 0 0 0 1px var(--frame-edge);
-  }
-  .panel.primary > .panel-head { background: var(--plate); border-bottom: 2px solid var(--frame-brass); }
-  .panel.primary::before {
-    content: '';
-    position: absolute;
-    inset: -2px -1px -1px -1px;
-    pointer-events: none;
-    background:
-      var(--t) 0 0 / var(--tick) var(--tick-w) no-repeat, var(--t) 0 0 / var(--tick-w) var(--tick) no-repeat,
-      var(--t) 100% 0 / var(--tick) var(--tick-w) no-repeat, var(--t) 100% 0 / var(--tick-w) var(--tick) no-repeat,
-      var(--t) 0 100% / var(--tick) var(--tick-w) no-repeat, var(--t) 0 100% / var(--tick-w) var(--tick) no-repeat,
-      var(--t) 100% 100% / var(--tick) var(--tick-w) no-repeat, var(--t) 100% 100% / var(--tick-w) var(--tick) no-repeat;
-  }
+  /* A primary panel stands nearest the light: its top edge is lit and the light falls a little way in. */
+  .panel.primary { background: var(--glow-panel), var(--surface-2); border-top-color: var(--accent-edge); }
+  /* A panel about the Oblivion realm takes that realm's light, whichever realm the app is in. */
   .panel.realm-oblivion {
-    box-shadow: var(--frame-highlight), var(--frame-inner), 0 0 0 1px var(--frame-edge),
-      inset 0 0 0 2px color-mix(in srgb, var(--frame-oblivion) 55%, transparent);
+    background: linear-gradient(180deg, var(--oblivion-tint), transparent 160px), var(--surface-2);
+    border-color: color-mix(in srgb, var(--frame-oblivion) 45%, transparent);
+  }
+  @media (max-width: 700px) {
+    .panel-head { padding-inline: var(--sp-4); }
+    .panel-body { padding: var(--sp-3) var(--sp-4) var(--sp-4); }
+    .panel-body.flush { padding-inline: 0; }
+    .panel-foot { padding-inline: var(--sp-4); }
   }
 </style>

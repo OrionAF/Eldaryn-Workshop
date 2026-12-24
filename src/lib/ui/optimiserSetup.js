@@ -201,8 +201,18 @@ export function setupFromRun(run, character, defaultEffort = 'standard', charact
  * make a run stale (realmMismatch says when a run used the other realm's gear).
  */
 export function searchCharacter(character) {
+  // nor are the profession plans, the Drop Check candidate and goals, or the name
+  const { crafting: _c, drop: _d, dropCheck: _g, ...c } = fullSearchCharacter(character);
+  return { ...c, name: '' };
+}
+
+/** searchCharacter as it was while it still carried those: runs saved then are keyed on this. */
+function fullSearchCharacter(character) {
   const { ownedSince: _, ...c } = { ...JSON.parse(JSON.stringify(character)), runs: [] };
   if (c.oblivion?.activeRealm) c.oblivion.activeRealm = 'base';
+  // fields newer than those runs: no key of theirs carries them
+  delete c.importedName;
+  if (c.crafting && !c.crafting.villageCamp) delete c.crafting.villageCamp;
   return c;
 }
 
@@ -221,7 +231,8 @@ export const realmMismatch = (run, character) =>
  * `characterKey`); once any search input has changed the stored candidates may no longer mean what they
  * did. A run without a key cannot be checked and counts as stale.
  */
-export const runIsStale = (run, character) => !run?.characterKey || !character || run.characterKey !== metricKey('character', searchCharacter(character));
+export const runIsStale = (run, character) => !run?.characterKey || !character
+  || (run.characterKey !== metricKey('character', searchCharacter(character)) && run.characterKey !== metricKey('character', fullSearchCharacter(character)));
 
 /**
  * Why a saved run cannot be applied right now, or '' when it can: its preset is gone, the character moved on

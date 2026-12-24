@@ -23,6 +23,7 @@
   import CIForest from './CIForest.svelte';
   import VerdictChip from './VerdictChip.svelte';
   import ScopeChip from './ScopeChip.svelte';
+  import FromTo from './FromTo.svelte';
   import { changeSummary, bundleText, dimensionLabel, changeEffect, targetStanding, powerText, KEPT_BECAUSE_TEXT } from '../../lib/ui/optimiserView.js';
   import {
     fmtEstimate, fmtContrast, fmtContrastCi, fmtSigned, verdictText, nNeededText, verdictTone, fmtCount,
@@ -41,6 +42,8 @@
     basePower = null,
     applied = {},
     footer,
+    best = false, // the best build: the lit row
+    index = 0, // place in the list, for the staggered entrance
   } = $props();
   const id = $props.id();
 
@@ -63,7 +66,7 @@
   const targetOf = (c) => (c.scope === 'preset' ? `${presetName} only` : dimensionLabel(c.dimension));
 </script>
 
-<div class="rank" class:expanded>
+<div class="rank" class:expanded class:best style="--i: {Math.min(index, 5)}">
   <div class="line">
     <button
       type="button"
@@ -120,7 +123,7 @@
           {@const dep = e.dep}
           {@const ap = applied[c.id]}
           <div class="abl">
-            <span class="chg" class:done={ap?.done} data-testid="change" data-done={ap?.done ? 'true' : undefined}>{#if ap?.done}<span class="visually-hidden">Done:{" "}</span>{/if}{#if c.toStones}{c.label}:{#each c.toStones as s, si (si)}{@const sd = !ap?.done && ap?.stones?.[si]}<span class="stone-line" class:done={sd} data-done={sd ? 'true' : undefined}>{#if sd}<span class="visually-hidden">Done:{" "}</span>{/if}<b>{s.slot}</b>: {s.head}</span>{#each s.lines as line, li (li)}<span class="stone-line" class:done={sd}>{line}</span>{/each}{/each}{:else if c.toLines}{c.label}:{#each c.toLines as line, li (li)}<span class="stone-line">{line}</span>{/each}{:else if c.moved}{c.label}: {c.moved}{:else}{c.label}: {c.from} <span class="to-line"><span class="arrow">→</span> <b>{c.to}</b></span>{/if}</span>
+            <span class="chg" class:done={ap?.done} data-testid="change" data-done={ap?.done ? 'true' : undefined}>{#if ap?.done}<span class="visually-hidden">Done:{" "}</span>{/if}{#if c.toStones}{c.label}:{#each c.toStones as s, si (si)}{@const sd = !ap?.done && ap?.stones?.[si]}<span class="stone-line" class:done={sd} data-done={sd ? 'true' : undefined}>{#if sd}<span class="visually-hidden">Done:{" "}</span>{/if}<b>{s.slot}</b>: {s.head}</span>{#each s.lines as line, li (li)}<span class="stone-line" class:done={sd}>{line}</span>{/each}{/each}{:else if c.toLines}{c.label}:{#each c.toLines as line, li (li)}<span class="stone-line">{line}</span>{/each}{:else if c.moved}{c.label}: {c.moved}{:else}<FromTo {c} />{/if}</span>
             <CIForest
               {domain}
               est={eff?.delta ?? null}
@@ -178,26 +181,21 @@
   /* a stone change lists its stones one per line, with no "from" */
   .stone-line { display: block; }
   /* a change the character already has (search/applied.js): struck through, and said so to a screen reader */
-  .abl .chg.done, .abl .chg .stone-line.done { text-decoration: line-through; color: var(--text-muted); }
+  .abl .chg.done, .abl .chg .stone-line.done { text-decoration: line-through; color: var(--text-muted); --change-ink: var(--text-muted); }
   .abl .chg.done b, .abl .chg .stone-line.done b { color: var(--text-muted); }
-  /* the suggested replacement starts its own line, under what it replaces */
-  .to-line { display: block; }
   /* Results arrive in rank order (§2.13): the first rows step in, the rest come with the last step. */
-  .rank { border-bottom: 1px solid var(--line-hairline); animation: rise-in var(--dur-2) var(--ease-out) backwards; animation-delay: calc(5 * var(--stagger)); }
-  .rank:nth-child(1) { animation-delay: 0ms; }
-  .rank:nth-child(2) { animation-delay: var(--stagger); }
-  .rank:nth-child(3) { animation-delay: calc(2 * var(--stagger)); }
-  .rank:nth-child(4) { animation-delay: calc(3 * var(--stagger)); }
-  .rank:nth-child(5) { animation-delay: calc(4 * var(--stagger)); }
+  .rank { border-bottom: 1px solid var(--line-hairline); animation: rise-in var(--dur-2) var(--ease-out) backwards; animation-delay: calc(var(--i) * var(--stagger)); }
   .body { animation: rise-in var(--dur-2) var(--ease-out); }
   .line, .abl {
     display: grid;
-    grid-template-columns: minmax(calc(var(--sp-10) * 3.25), 1.9fr) minmax(calc(var(--sp-10) * 3.75), 1.3fr) calc(var(--sp-10) * 2.4) calc(var(--sp-10) * 3.75);
+    /* the same tracks as OptimiserResults' .head, so the axis stands over the bars */
+    grid-template-columns: minmax(calc(var(--sp-10) * 3.25), 1.9fr) minmax(calc(var(--sp-10) * 3.75), 1.3fr) calc(var(--sp-10) * 5) calc(var(--sp-10) * 3.75);
     column-gap: calc(var(--sp-1) * 2.5);
     align-items: center;
-    padding: 0 var(--sp-4);
+    padding: var(--sp-2) var(--sp-3);
     min-height: calc(var(--sp-1) * 13);
   }
+  .line { border-radius: var(--r-2); }
   .toggle {
     display: flex;
     align-items: center;
@@ -212,44 +210,43 @@
     cursor: pointer;
     font: inherit;
   }
-  .line:hover { background: var(--surface-3); }
-  .expanded .line { background: var(--surface-4); box-shadow: inset var(--sp-1) 0 0 var(--ember-500); }
+  .line:hover, .expanded .line { background: var(--surface-3); }
+  /* the best build is the lit row, with its gain the largest figure */
+  .best .line { background: var(--accent-tint); }
   .mark {
     flex: none;
     width: var(--sp-6);
     height: var(--sp-6);
     display: grid;
     place-items: center;
-    transform: rotate(45deg);
-    border: 1px solid var(--line-control);
-    border-radius: 2px;
-    margin-left: var(--sp-1);
+    border-radius: 50%;
+    background: var(--surface-4);
     font-family: var(--font-data);
     font-size: var(--fs-12);
     color: var(--text-ink);
   }
-  .mark > span { transform: rotate(-45deg); }
+  .best .mark { background: var(--accent-500); color: var(--on-accent); font-weight: var(--fw-bold); }
   .mark.base {
-    transform: none;
     width: auto;
     height: var(--sp-5);
-    padding: 0 calc(var(--sp-1) * 0.75);
-    margin-left: -2px;
-    border-color: var(--brass-500);
-    color: var(--brass-200);
+    padding: 0 var(--sp-2);
+    border-radius: var(--r-pill);
+    color: var(--text-soft);
     font-family: var(--font-ui);
     font-size: var(--fs-11);
-    font-weight: var(--fw-heavy);
+    font-weight: var(--fw-medium);
   }
-  .mark.base > span { transform: none; }
   .value { display: grid; min-width: 0; line-height: 1.2; }
   .v { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
   .value .why { font-size: var(--fs-12); color: var(--text-soft); }
-  .value .v { font-size: var(--fs-16); font-weight: var(--fw-medium); color: var(--text-ink); }
+  .value .v { font-size: var(--fs-14); font-weight: var(--fw-medium); color: var(--text-ink); }
+  .best .value .v { font-size: var(--fs-16); }
   .meta { font-size: var(--fs-12); color: var(--text-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pw { font-family: var(--font-data); font-variant-numeric: tabular-nums; font-size: var(--fs-12); color: var(--text-soft); }
   .delta { display: grid; justify-items: end; line-height: 1.2; }
   .delta .v { font-size: var(--fs-14); font-weight: var(--fw-medium); color: var(--text-ink); }
+  .line .delta .v { font-size: var(--fs-16); }
+  .best .line .delta .v { font-size: var(--fs-26); font-weight: var(--fw-bold); line-height: var(--lh-tight); }
   .delta .v.up { color: var(--verdict-up); }
   .delta .v.down { color: var(--verdict-down); }
   .ci { font-size: var(--fs-12); color: var(--text-soft); font-family: var(--font-data); font-variant-numeric: tabular-nums; text-align: right; }
@@ -257,16 +254,15 @@
   .n { font-size: var(--fs-12); color: var(--text-soft); }
   .link-btn {
     background: none; border: 0; padding: 0 calc(var(--sp-1) * 0.5); min-height: var(--sp-6); cursor: pointer;
-    color: var(--brass-400); font-size: var(--fs-12); font-weight: var(--fw-bold);
+    color: var(--accent-400); font-size: var(--fs-12); font-weight: var(--fw-medium);
     text-decoration: underline; text-underline-offset: calc(var(--sp-1) * 0.75);
   }
   .link-btn:hover { color: var(--brass-200); }
-  .body { background: var(--surface-1); box-shadow: inset var(--sp-1) 0 0 var(--ember-700); border-top: 1px solid var(--line-rule); }
-  .cap { margin: 0; padding: var(--sp-2) var(--sp-4) calc(var(--sp-1) * 1.5) var(--sp-8); font-size: var(--fs-11); letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); }
-  .abl { min-height: 0; padding-block: var(--sp-2); row-gap: var(--sp-1); border-bottom: 1px solid var(--line-hairline); }
+  .body { background: var(--surface-1); }
+  .cap { margin: 0; padding: var(--sp-2) var(--sp-4) calc(var(--sp-1) * 1.5) var(--sp-8); font-size: var(--fs-12); color: var(--text-muted); }
+  .abl { min-height: 0; row-gap: var(--sp-1); border-bottom: 1px solid var(--line-hairline); }
   .abl .chg { padding-left: var(--sp-8); font-size: var(--fs-14); color: var(--text-soft); min-width: 0; }
-  .abl .chg b { color: var(--text-ink); }
-  .arrow { color: var(--text-muted); }
+  .abl .chg b { color: var(--text-ink); font-weight: var(--fw-medium); }
   .why {
     grid-column: 1 / -1;
     padding-left: var(--sp-8);
@@ -278,12 +274,19 @@
     gap: var(--sp-1) var(--sp-2);
   }
   .remainder .chg { font-style: italic; }
-  @media (max-width: 700px) {
-    .line, .abl { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'main delta' 'forest forest' 'vd vd'; padding: var(--sp-3); row-gap: calc(var(--sp-1) * 1.5); }
-    .line > .toggle, .abl > .chg { grid-area: main; padding-left: 0; }
-    .line > :nth-child(2), .abl > :nth-child(2) { grid-area: forest; }
+  /* The table around the rows is the container. Too narrow for four columns, the range bar takes a line of its own. */
+  @container (max-width: 1000px) {
+    .line, .abl { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'main delta' 'main vd' 'forest forest'; row-gap: var(--sp-1); }
+    .line > .toggle, .abl > .chg { grid-area: main; padding-left: 0; align-self: center; }
+    .line > :global(:nth-child(2)), .abl > :global(:nth-child(2)) { grid-area: forest; }
     .line > .delta, .abl > .delta { grid-area: delta; }
-    .line > .verdict, .abl > .verdict { grid-area: vd; }
+    .line > .verdict, .abl > .verdict { grid-area: vd; justify-items: end; }
     .why, .cap { padding-left: var(--sp-3); }
+  }
+  @container (max-width: 520px) {
+    .line, .abl { grid-template-areas: 'main main' 'delta vd' 'forest forest'; }
+    .line > .delta, .abl > .delta { justify-items: start; }
+    .delta .ci { text-align: left; }
+    .line > .verdict, .abl > .verdict { align-self: start; }
   }
 </style>

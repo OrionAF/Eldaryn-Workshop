@@ -86,6 +86,21 @@ it('Item + re-tune writes the re-tune first, then the item', async () => {
   expect(rosterStore.applyCandidate).toHaveBeenCalledWith(rosterStore.current.activePresetId, { a: 1 });
 });
 
+it('the confirm step names an idle Ancient node the re-tune gives back', async () => {
+  result = (r) => {
+    const d = done(r);
+    return { ...d, with: { ...d.with, freed: [{ scope: 'character', changeIds: [], owner: { boardId: 'b', freesNodes: [{ id: 'sig_13,-25', at: '(13, -25)' }] } }] } };
+  };
+  open();
+  click(btn('Deep check'));
+  await settle();
+  click(btn('Item only…'));
+  expect(t.target.textContent).not.toContain('idle Ancient node');
+  click(btn('Cancel'));
+  click(btn('Item + re-tune…'));
+  expect(t.target.textContent).toContain('Also frees idle Ancient node (13, -25)');
+});
+
 it('a refused re-tune writes nothing', async () => {
   open();
   click(btn('Deep check'));

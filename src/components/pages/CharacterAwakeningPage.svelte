@@ -69,7 +69,7 @@
 
 <Panel title="Path and level" scope="character">
   {#snippet meta()}<span class="sub">one path, shared by all presets · bonuses follow the specialization of {preset.name}</span>{/snippet}
-  <!-- the controls on the left, what they give on the right (stacked on narrow screens) -->
+  <!-- the choice and its level on the left, what they give on the right (stacked on narrow screens) -->
   <div class="awk-layout">
     <div class="controls">
       <div class="path-selector" role="group" aria-label="Awakening path">
@@ -102,20 +102,20 @@
           <!-- the cap sits beside the field, not inside it: a unit drawn in the input overlapped the value -->
           <span class="control-align of num" data-testid="points-cap">/ {cap} levels</span>
           <div class="control-align"><Button variant="ghost" disabled={awakening.level >= cap} onclick={() => rosterStore.setAwakeningLevel(cap)}>Max</Button></div>
-          <span class="grow"></span>
-          <div class="control-align">
-            <ConfirmButton
-              variant="danger"
-              label="Reset path and points"
-              confirmLabel="Confirm reset"
-              prompt="Reset your path choice and all invested points?"
-              onConfirm={() => rosterStore.resetAwakening()}
-            />
-          </div>
         </div>
 
         <p class="hint" data-testid="awakening-level"><span class="num">{upgrades}</span> upgrades spent. Choosing a path grants level 1; each upgrade adds one level.</p>
         <p class="hint source" data-testid="override-source">{sourceText}: {info.highlights.join(', ')}</p>
+        <div class="reset">
+          <ConfirmButton
+            variant="danger"
+            size="small"
+            label="Reset path and points"
+            confirmLabel="Confirm reset"
+            prompt="Reset your path choice and all invested points?"
+            onConfirm={() => rosterStore.resetAwakening()}
+          />
+        </div>
       {/if}
     </div>
 
@@ -125,7 +125,7 @@
         <thead>
           <tr>
             <th scope="col">Stat</th>
-            <th scope="col" class="r">{AWAKENING_PATHS[awakening.path].name}</th>
+            <th scope="col" class="r picked">{AWAKENING_PATHS[awakening.path].name}</th>
             <th scope="col" class="r">Per level</th>
             <th scope="col" class="r">{AWAKENING_PATHS[other].name} at the same level</th>
           </tr>
@@ -134,9 +134,9 @@
           {#each keys as key (key)}
             <tr>
               <th scope="row">{LABELS[key] ?? key}</th>
-              <td class="r num">+{totals[key] ?? 0}</td>
+              <td class="r num picked" class:dim={!totals[key]}>+{totals[key] ?? 0}</td>
               <td class="r num dim">+{info.bundle[key] ?? 0}</td>
-              <td class="r num dim">+{otherTotals[key] ?? 0}</td>
+              <td class="r num" class:dim={!otherTotals[key]}>+{otherTotals[key] ?? 0}</td>
             </tr>
           {/each}
         </tbody>
@@ -178,36 +178,48 @@
 <style>
   .lead { margin: 0 0 var(--sp-3); font-size: var(--fs-13); color: var(--text-soft); }
   .sub { color: var(--text-muted); font-size: var(--fs-12); }
-  .hint { font-size: var(--fs-12); color: var(--text-muted); margin: 0 0 var(--sp-3); }
-  .awk-layout { display: grid; grid-template-columns: minmax(0, 36rem) minmax(0, 40rem); gap: var(--sp-4) var(--sp-8); align-items: start; }
-  @media (max-width: 1100px) { .awk-layout { grid-template-columns: minmax(0, 1fr); } }
-  .controls { min-width: 0; }
-  .path-selector { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); margin-bottom: var(--sp-4); }
-  @media (max-width: 700px) { .path-selector { grid-template-columns: 1fr; } }
+  .hint { font-size: var(--fs-13); color: var(--text-muted); margin: 0 0 var(--sp-2); max-width: 75ch; }
+  .awk-layout { display: grid; grid-template-columns: minmax(0, 23rem) minmax(0, 1fr); gap: var(--sp-4) var(--sp-8); align-items: start; }
+  @media (max-width: 900px) { .awk-layout { grid-template-columns: minmax(0, 1fr); } }
+  .controls { display: grid; gap: var(--sp-4); min-width: 0; }
+  .controls .hint { margin: 0; }
+  .path-selector { display: grid; gap: var(--sp-2); }
+  /* two big choices: the picked one is lit and its marker filled, the other stays slate */
   .path-card {
     display: grid;
-    gap: var(--sp-1);
-    padding: var(--sp-3);
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: var(--sp-1) var(--sp-3);
+    align-items: center;
+    padding: var(--sp-4);
     text-align: left;
-    border: 1px solid var(--line-control);
-    border-radius: var(--r-1);
+    border: 1px solid transparent;
+    border-radius: var(--r-2);
     background: var(--surface-3);
     color: var(--text-soft);
   }
-  .path-name { font-weight: var(--fw-bold); letter-spacing: var(--track-label); text-transform: uppercase; font-size: var(--fs-12); }
+  .path-card::before { content: ''; grid-row: span 2; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--line-control); }
+  .path-card:hover { background: var(--surface-4); }
+  .path-name { font-size: var(--fs-16); font-weight: var(--fw-bold); color: var(--text-soft); }
   .path-desc { font-size: var(--fs-13); color: var(--text-muted); }
-  .path-card.active { background: var(--brass-tint); border-color: var(--brass-400); color: var(--brass-200); }
-  .note { color: var(--text-muted); }
-  .points-row { gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3); }
+  .path-card.active { background: linear-gradient(var(--accent-tint), var(--accent-tint)), var(--surface-3); border-color: var(--accent-500); }
+  .path-card.active::before { border-color: var(--accent-500); background: var(--accent-500); box-shadow: 0 0 10px var(--accent-edge); }
+  .path-card.active .path-name { color: var(--accent-200); }
+  .path-card.active .path-desc { color: var(--text-soft); }
+  .note { color: var(--text-muted); margin: 0; }
+  .points-row { gap: var(--sp-2) var(--sp-3); }
   .points-field { width: 8rem; }
   .of { display: flex; align-items: center; min-height: var(--control-h); font-size: var(--fs-13); color: var(--text-soft); white-space: nowrap; }
-  .grow { flex: 1; }
-  .bonus-table { border-collapse: collapse; width: 100%; font-size: var(--fs-13); }
-  .bonus-table th, .bonus-table td { padding: var(--sp-2); border-bottom: 1px solid var(--line-hairline); text-align: left; font-weight: normal; }
+  .reset { display: flex; justify-content: flex-start; padding-top: var(--sp-3); border-top: 1px solid var(--line-hairline); }
+  .bonus-table { border-collapse: collapse; width: 100%; font-size: var(--fs-14); }
+  .bonus-table th, .bonus-table td { padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--line-hairline); text-align: left; font-weight: var(--fw-regular); }
   /* row headers are stat names, not the global th micro label */
-  .bonus-table tbody th { font-family: var(--font-ui); font-size: var(--fs-13); letter-spacing: normal; text-transform: none; color: var(--text-soft); }
-  .bonus-table thead th { color: var(--text-muted); font-size: var(--fs-12); font-weight: var(--fw-bold); }
+  .bonus-table tbody th { font-family: var(--font-ui); font-size: var(--fs-14); color: var(--text-soft); }
+  .bonus-table thead th { color: var(--text-muted); font-size: var(--fs-12); font-weight: var(--fw-medium); vertical-align: bottom; }
   .r { text-align: right !important; }
-  .dim { color: var(--text-muted); }
+  .bonus-table .picked { background: var(--accent-tint); }
+  .bonus-table thead .picked { color: var(--accent-200); }
+  .bonus-table td.picked { font-weight: var(--fw-bold); }
+  .bonus-table .dim { color: var(--text-muted); font-weight: var(--fw-regular); }
+  @media (max-width: 700px) { .bonus-table th, .bonus-table td { padding-inline: var(--sp-2); } }
   .sr-only { position: absolute; top: 0; left: 0; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 </style>

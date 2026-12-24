@@ -349,6 +349,28 @@ describe('processSpellsTick: minion buffs (L1091340-1091437, L1091854-1091895)',
   });
 });
 
+describe('minion HP conditions (3.0.9 L1186420-1186495)', () => {
+  const grave = { spellType: 'HEAL', healPercentPerTick: 5, tickIntervalMs: 1000, durationMs: 6000, cooldownMs: 12000, healsMinion: true };
+  const minionBuffs = [{ minionEmpower: { maxHpPercent: 25, regenPercentPerTick: 3, tickIntervalMs: 1000 } }, { minionFrenzy: { attackPercent: 25 } },
+    { minionBastion: { regenPercentPerTick: 2, tickIntervalMs: 1000 } }].map((over) => ({ spellType: 'BUFF', effects: [], durationMs: 8000, cooldownMs: 16000, ...over }));
+  const casts = (spell, over) => processSpellsTick(ready([cfg('S', spell, 'MY_HP_BELOW_40')]), { ...base, ...over }, none()).events.length > 0;
+  it('a minion spell reads the living minion, not its owner', () => {
+    for (const spell of [grave, ...minionBuffs]) {
+      expect(casts(spell, { minionAlive: true, minionHpPct: 10 })).toBe(true);
+      expect(casts(spell, { hp: 100, minionAlive: true, minionHpPct: 100 })).toBe(false);
+    }
+  });
+  it('without a minion the owner counts again', () => {
+    expect(casts(grave, { hp: 100 })).toBe(true);
+    expect(casts(grave, {})).toBe(false);
+  });
+  it('any other spell keeps its owner HP', () => {
+    const heal = { ...grave, healsMinion: undefined };
+    expect(casts(heal, { minionAlive: true, minionHpPct: 10 })).toBe(false);
+    expect(casts(heal, { hp: 100, minionAlive: true, minionHpPct: 100 })).toBe(true);
+  });
+});
+
 describe('transforms (L1089965-1090072, L1092346-1092611)', () => {
   const flame = { spellType: 'TRANSFORM', durationMs: 60000, effects: [{ stat: 'ATTACK_PERCENT', value: 80 }, { stat: 'HP_PERCENT', value: 50 }, { stat: 'PENETRATION', value: 12 }] };
   it('resolveTransformEffects soft-caps Miss / Block / Penetration against the sheet', () => {

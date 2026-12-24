@@ -13,6 +13,7 @@
    * kills only scale the credit, so the result follows those fields without a new run.
    */
   import { untrack } from 'svelte';
+  import { revealTop } from '../../lib/motion.js';
   import { rosterStore } from '../../lib/rosterStore.svelte.js';
   import { prefs } from '../../lib/prefs.svelte.js';
   import { importFlow, takeHandoff } from '../../lib/importFlow.svelte.js';
@@ -79,33 +80,57 @@
   const character = $derived(rosterStore.current);
   const readOnly = (id) => [{ value: id, label: id }];
 
+  /** What the page shows for a character: its kept setup, its latest run and its latest All opponents run. */
+  function loadFor(c) {
+    const kept = getDuelSetup(c.id);
+    const own = jobsStore.list.filter((j) => j.tool === 'duel' && j.request?.meta?.characterId === c.id);
+    // With no kept setup, a boss run shown on arrival (after a reload) brings its boss into the setup.
+    const lastBoss = kept ? null : own.at(-1)?.request.meta.boss ?? null;
+    // The latest All opponents run: {id, myName, skipped: [{id, name, reason}]}, found again from its jobs.
+    const m = own.filter((j) => j.request.meta.roster).at(-1)?.request.meta;
+    return {
+      presetPick: kept?.presetPick ?? null,
+      opponentPick: kept?.opponentPick ?? (lastBoss ? BOSS : null),
+      boss: kept?.boss ?? lastBoss ?? defaultBossSpec(c),
+      seat: kept?.seat ?? 'both',
+      effort: kept?.effort ?? prefs.defaultEffort,
+      jobId: own.at(-1)?.id ?? null,
+      rosterState: m ? { characterId: m.characterId, id: m.roster, myName: m.myName, skipped: m.rosterSkipped ?? [] } : null,
+    };
+  }
+
   let tabId = $state('duel'); // follows the route's tab segment (effect below)
-  const kept = untrack(() => getDuelSetup(character.id));
-  let presetPick = $state(kept?.presetPick ?? null);
-  // With no kept setup, a boss run shown on arrival (after a reload) brings its boss into the setup.
-  const lastBoss = untrack(() => {
-    const m = kept ? null : jobsStore.list.filter((j) => j.tool === 'duel').at(-1)?.request?.meta;
-    return m?.boss && m.characterId === character.id ? m.boss : null;
-  });
-  let opponentPick = $state(kept?.opponentPick ?? (lastBoss ? BOSS : null));
-  let boss = $state(kept?.boss ?? lastBoss ?? untrack(() => defaultBossSpec(character)));
-  let seat = $state(kept?.seat ?? 'both');
-  let effort = $state(kept?.effort ?? untrack(() => prefs.defaultEffort));
+  let loadedId = untrack(() => character.id);
+  const init = untrack(() => loadFor(character));
+  let presetPick = $state(init.presetPick);
+  let opponentPick = $state(init.opponentPick);
+  let boss = $state(init.boss);
+  let seat = $state(init.seat);
+  let effort = $state(init.effort);
   let logHandoff = $state(null); // {text, n}: a fight log from the import dialog, for the Verify tab
   let handoffCount = 0;
   // The setup is kept for the session, so leaving the page and coming back finds it as it was.
+  // `loadedId`, not the current character: the values on screen are still the old one's until the effect below.
   $effect(() => {
-    setDuelSetup(character.id, { presetPick, opponentPick, seat, effort, boss: $state.snapshot(boss) });
+    setDuelSetup(loadedId, { presetPick, opponentPick, seat, effort, boss: $state.snapshot(boss) });
   });
-  let jobId = $state(jobsStore.list.filter((j) => j.tool === 'duel').at(-1)?.id ?? null);
-  // The latest All opponents run: {id, myName, skipped: [{id, name, reason}]}, found again from its jobs.
-  const lastRoster = untrack(() => jobsStore.list.filter((j) => j.tool === 'duel' && j.request?.meta?.roster && j.request.meta.characterId === character.id).at(-1)?.request.meta);
-  let rosterState = $state(lastRoster ? { characterId: lastRoster.characterId, id: lastRoster.roster, myName: lastRoster.myName, skipped: lastRoster.rosterSkipped ?? [] } : null);
+  let jobId = $state(init.jobId);
+  let rosterState = $state(init.rosterState);
   // A roster result belongs to the character it was run for; another character never shows it.
   const roster = $derived(rosterState && rosterState.characterId === character.id ? rosterState : null);
   let rosterSeq = 0;
   let reroll = $state(null); // {jobId, trace, traceResult}
   let rerolling = $state(false);
+  // Another character was picked while the page is open: show its own setup and results.
+  $effect.pre(() => {
+    if (character.id === loadedId) return;
+    loadedId = character.id;
+    untrack(() => {
+      const next = loadFor(character);
+      ({ presetPick, opponentPick, boss, seat, effort, jobId, rosterState } = next);
+      reroll = null;
+    });
+  });
 
   const preset = $derived(character.presets.find((p) => p.id === presetPick) ?? character.presets.find((p) => p.id === character.activePresetId) ?? character.presets[0]);
   // the boss needs no saved opponent, so it is also what the page offers while there is none
@@ -184,7 +209,10 @@
     );
   }
 
+  let output = $state(); // the results column
+
   function run() {
+    revealTop(output);
     if (bossMode) return runBoss();
     if (allMode) return runAll();
     if (blockers.length || !opponent) return;
@@ -374,7 +402,13 @@
   </div>
 {/snippet}
 
-<div class="page-tabs">
+{#snippet progress()}
+  {#if segments.length}
+    <div data-testid="duel-progress"><RunProgress {segments} /></div>
+  {/if}
+{/snippet}
+
+<div class="page-tabs" hidden={TABS.length < 2}>
   <Tabs items={TABS} bind:value={tabId} label="Duel sections" idPrefix="duel" hideSingle onchange={onTab} />
 </div>
 
@@ -386,6 +420,8 @@
   <div role="tabpanel" id="duel-panel-duel" class="panes">
     <div data-testid="duel-setup">
       <Panel title="Setup" level="primary" scope="tool">
+        <div class="group">
+        <h3>Fighters</h3>
         <Select label="My preset" options={presetOptions} value={preset.id} onchange={(v) => (presetPick = v)} />
         <GearRealm {character} {preset} {realm} verb="Fights with" />
         <Select
@@ -406,7 +442,11 @@
               <Button variant="ghost" size="small" onclick={() => go('#/tools/opponents')}>Open Opponents</Button>
             </p>
           {/if}
-        {:else}
+        {/if}
+        </div>
+        <div class="group">
+        <h3>Run options</h3>
+        {#if !bossMode}
           <div class="field">
             <span class="lbl">Seat</span>
             <SegmentedControl label="Seat" options={seatOptions} bind:value={seat} />
@@ -424,6 +464,7 @@
           {:else}
             <span class="hint">Fights per seat. More effort spots smaller differences and takes longer. Seed <span class="num">{SEED}</span>: the same seed gives the same result.</span>
           {/if}
+        </div>
         </div>
         {#each blockers as b (b.text)}
           <Banner variant="warn">
@@ -454,7 +495,7 @@
       </Panel>
     </div>
 
-    <div class="stack" data-testid="duel-output">
+    <div class="stack output" data-testid="duel-output" bind:this={output}>
       {#if allMode}
         <Panel title={roster ? `${roster.myName} vs all opponents` : 'All opponents'} level="primary" scope="tool">
           {#if roster}
@@ -470,10 +511,10 @@
         </Panel>
       {:else if job}
         <Panel title={meta ? `${meta.myName} vs ${meta.theirName}` : 'Result'} level="primary" scope="tool" stale={stale}>
-          {#if segments.length}
-            <div data-testid="duel-progress"><RunProgress {segments} /></div>
+          {#if job.status !== 'finished'}
+            {@render progress()}
+            <RunPulse {job} count={job.progress?.done ?? null} />
           {/if}
-          <RunPulse {job} count={job.progress?.done ?? null} />
           {#if job.status === 'failed'}
             <Banner variant="error" lead="The duel could not finish.">{job.error}</Banner>
           {/if}
@@ -567,6 +608,9 @@
           {:else if busy}
             <p class="note">Running…</p>
           {/if}
+          {#if job.status === 'finished'}
+            <div class="done-runs">{@render progress()}</div>
+          {/if}
         </Panel>
 
         {#if columns.length && meta && !otherGear}
@@ -610,38 +654,57 @@
 
 <style>
   .page-tabs { margin-bottom: var(--sp-4); }
-  .panes { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+  .panes { display: grid; grid-template-columns: minmax(0, var(--setup-w-compact)) minmax(0, 1fr); gap: var(--gutter); align-items: start; }
   .panes > * { min-width: 0; }
+  /* The setup stays in reach beside a long result: it pins under the top bar, its fields scroll if the
+     window is short and the Run button never leaves it. */
+  @media (min-width: 1101px) {
+    [data-testid='duel-setup'] { position: sticky; top: calc(var(--sticky-top) + var(--sp-4)); }
+    [data-testid='duel-setup'] :global(.panel) { display: flex; flex-direction: column; max-height: calc(100vh - var(--sticky-top) - var(--sp-8)); }
+    [data-testid='duel-setup'] :global(.panel-body) { min-height: 0; overflow-y: auto; }
+  }
+  @media (min-width: 1280px) { .panes { grid-template-columns: minmax(0, var(--setup-w)) minmax(0, 1fr); } }
   @media (max-width: 1100px) { .panes { grid-template-columns: minmax(0, 1fr); } }
-  /* stacked above the result, the setup uses the width: two columns instead of page-wide fields */
+  /* stacked above the result, the setup uses the width: fighters beside the run options */
   @media (min-width: 701px) and (max-width: 1100px) {
     [data-testid='duel-setup'] :global(.panel-body) { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--sp-8); align-items: start; }
     [data-testid='duel-setup'] :global(.panel-body > .banner) { grid-column: 1 / -1; }
+    [data-testid='duel-setup'] .group + .group { border-top: 0; padding-top: 0; }
   }
-  .stack { display: grid; gap: var(--sp-4); min-width: 0; }
-  .field { display: grid; gap: var(--sp-1); min-width: 0; }
+  /* on a phone the Run button rides above the tab bar while the setup is on screen */
+  @media (max-width: 700px) {
+    [data-testid='duel-setup'] :global(.panel-foot) { position: sticky; bottom: var(--tabbar-h); z-index: var(--z-sticky); background: var(--surface-2); border-radius: 0 0 var(--r-3) var(--r-3); }
+  }
+  .group { display: grid; gap: var(--sp-3); align-content: start; min-width: 0; }
+  .group + .group { padding-top: var(--sp-4); border-top: 1px solid var(--line-hairline); }
+  .group h3 { margin: 0; font-size: var(--fs-14); }
+  .stack { display: grid; gap: var(--gutter); min-width: 0; }
+  .output { scroll-margin-top: calc(var(--sticky-top) + var(--sp-4)); }
+  .field { display: grid; gap: var(--field-gap); min-width: 0; }
   /* The segmented Seat and Effort controls fill the panel and wrap their segments instead of overflowing it. */
   .field :global(.seg) { width: 100%; max-width: 100%; box-sizing: border-box; }
   .field :global(.seg:not(.stack)) { display: flex; flex-wrap: wrap; }
   .field :global(.seg:not(.stack) button) { flex: 1 1 auto; justify-content: center; white-space: normal; min-width: 0; }
-  .lbl { font-size: var(--fs-12); font-weight: var(--fw-bold); color: var(--text-soft); }
-  .hint, .note { color: var(--text-muted); font-size: var(--fs-12); margin: 0; overflow-wrap: anywhere; }
+  .lbl { font-size: var(--fs-12); font-weight: var(--fw-medium); color: var(--text-muted); }
+  .hint { color: var(--text-muted); font-size: var(--fs-12); margin: 0; overflow-wrap: anywhere; }
+  .note { color: var(--text-muted); font-size: var(--fs-13); max-width: 75ch; margin: 0; overflow-wrap: anywhere; }
   .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
-  .headline h3 { margin: 0; font-family: var(--font-display); font-size: var(--fs-20); }
-  .headline p { margin: var(--sp-1) 0 0; color: var(--text-soft); font-size: var(--fs-13); }
-  .facts { display: flex; flex-wrap: wrap; gap: var(--sp-5); margin: 0; }
-  .facts div { display: grid; gap: var(--sp-1); }
-  .facts dt { color: var(--text-muted); font-size: var(--fs-11); text-transform: uppercase; letter-spacing: var(--track-label); }
+  .headline h3 { margin: 0; font-size: var(--fs-16); }
+  .headline p { margin: var(--sp-1) 0 0; color: var(--text-soft); font-size: var(--fs-13); max-width: 75ch; }
+  .facts { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-6); margin: 0; font-size: var(--fs-13); }
+  .facts div { display: flex; gap: var(--sp-2); align-items: baseline; }
+  .facts dt { color: var(--text-muted); }
   .facts dd { margin: 0; font-family: var(--font-data); font-variant-numeric: tabular-nums; color: var(--text-ink); }
   .more { display: flex; gap: var(--sp-2); }
-  .basis { font-size: var(--fs-12); color: var(--text-muted); }
+  .basis { font-size: var(--fs-13); color: var(--text-muted); max-width: 75ch; }
   .basis summary { cursor: pointer; color: var(--text-soft); }
   .basis p { margin: var(--sp-2) 0 0; }
+  .done-runs { padding-top: var(--sp-4); border-top: 1px solid var(--line-hairline); }
   .hint.warn { color: var(--status-warn); }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: var(--sp-3); }
-  .tile { display: grid; align-content: start; gap: var(--sp-1); padding: var(--sp-3); background: var(--surface-3); border: 1px solid var(--line-rule); border-radius: var(--r-2); min-width: 0; }
-  .tile .big { font-size: var(--fs-20); font-weight: var(--fw-bold); color: var(--text-ink); overflow-wrap: anywhere; }
-  .tile .sub { color: var(--text-soft); font-size: var(--fs-12); overflow-wrap: anywhere; }
-  .tile .all { display: grid; gap: var(--sp-1); margin-top: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--line-rule); }
-  .tile .total { font-size: var(--fs-16); font-weight: var(--fw-bold); color: var(--text-ink); overflow-wrap: anywhere; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: var(--sp-3); }
+  .tile { display: grid; align-content: start; gap: var(--sp-1); padding: var(--sp-4); background: var(--surface-3); border-radius: var(--r-2); min-width: 0; }
+  .tile .big { font-size: var(--fs-32); line-height: var(--lh-tight); font-weight: var(--fw-bold); color: var(--text-ink); overflow-wrap: anywhere; }
+  .tile .sub { color: var(--text-soft); font-size: var(--fs-13); overflow-wrap: anywhere; }
+  .tile .all { display: grid; gap: var(--sp-1); margin-top: var(--sp-2); padding-top: var(--sp-3); border-top: 1px solid var(--line-hairline); }
+  .tile .total { font-size: var(--fs-20); font-weight: var(--fw-bold); color: var(--text-ink); overflow-wrap: anywhere; }
 </style>

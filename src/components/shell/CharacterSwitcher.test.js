@@ -140,10 +140,10 @@ it('shows the Oblivion Level in the Oblivion realm and the base level otherwise'
   document.body.appendChild(target);
   const app = mount(CharacterSwitcher, { target });
   flushSync();
-  expect(target.querySelector('button.current').textContent).toContain('· Lv 100');
+  expect(target.querySelector('button.current').textContent).toContain('Level 100 Mystic');
   rosterStore.setActiveRealm('oblivion');
   flushSync();
-  expect(target.querySelector('button.current').textContent).toContain('Oblivion Lv 2');
+  expect(target.querySelector('button.current').textContent).toContain('Oblivion level 2 Mystic');
   unmount(app);
   target.remove();
 });

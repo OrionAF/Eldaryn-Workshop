@@ -6,10 +6,17 @@ import { notify } from './notify.svelte.js';
 import { MAX_PRESETS } from './model/presets.js';
 import { MAX_OPPONENTS } from './model/opponents.js';
 
+/** Run a delete; false too when the store refused the write and reloaded (another tab saved first), which it says itself. */
+export function deleted(run) {
+  const seq = rosterStore.externalSeq;
+  const done = run();
+  return rosterStore.externalSeq === seq ? done : false;
+}
+
 /** @returns {boolean} whether the preset was deleted (false below the two-preset minimum). */
 export function deletePresetWithUndo(preset) {
   const { id, name } = preset;
-  if (!rosterStore.deletePreset(id)) return false;
+  if (!deleted(() => rosterStore.deletePreset(id))) return false;
   notify(`Deleted ${name}`, { action: { label: 'Undo', run: () => undoPreset(id, name) } });
   return true;
 }
@@ -38,7 +45,7 @@ function undoPreset(id, name) {
  */
 export function deleteOpponentWithUndo(opponent, onRestored = () => {}) {
   const { id, name } = opponent;
-  if (!rosterStore.removeOpponent(id)) return false;
+  if (!deleted(() => rosterStore.removeOpponent(id))) return false;
   notify(`Deleted ${name}`, { action: { label: 'Undo', run: () => undoOpponent(id, name, onRestored) } });
   return true;
 }
@@ -49,7 +56,7 @@ export function deleteOpponentWithUndo(opponent, onRestored = () => {}) {
  * @returns {number} how many were removed
  */
 export function deleteAllOpponentsWithUndo(onRestored = () => {}) {
-  const n = rosterStore.removeAllOpponents();
+  const n = deleted(() => rosterStore.removeAllOpponents());
   if (!n) return 0;
   const what = (k) => `${k} opponent${k === 1 ? '' : 's'}`;
   notify(`Removed ${what(n)}`, {

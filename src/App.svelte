@@ -21,6 +21,7 @@
   import EmptyState from './components/ui/EmptyState.svelte';
   import Button from './components/ui/Button.svelte';
   import { rosterStore } from './lib/rosterStore.svelte.js';
+  import { activeRealmOf } from './lib/model/oblivion.js';
   import { router, go } from './lib/router.svelte.js';
   import { pageEnter } from './lib/motion.js';
   import { statusMessage, dismissStale } from './lib/notify.svelte.js';
@@ -44,6 +45,11 @@
     get scope() {
       return route.kind === 'settings' ? 'global' : (page?.scope ?? null);
     },
+  });
+
+  // The realm sets the light: app.css re-binds the accent family under :root[data-realm='oblivion'].
+  $effect(() => {
+    document.documentElement.dataset.realm = !empty && activeRealmOf(character) === 'oblivion' ? 'oblivion' : 'base';
   });
 
   // Old screens still call setStatus(msg) / onNavigate(id); both are app services now.
@@ -70,6 +76,16 @@
       else if (route.kind === 'welcome') go(DEFAULT_PAGE_ID, { replace: true });
     }
     wasEmpty = empty;
+  });
+
+  // the realm strip's height, 0 while it is hidden: the rail below it is that much shorter
+  let stripBox = $state(null);
+  let stripH = $state(0);
+  $effect(() => {
+    if (!stripBox || typeof ResizeObserver !== 'function') return undefined;
+    const watch = new ResizeObserver(() => { stripH = stripBox?.clientHeight ?? 0; });
+    watch.observe(stripBox);
+    return () => watch.disconnect();
   });
 </script>
 
@@ -100,8 +116,8 @@
     <TopBar>
       {#snippet jobs()}<JobsPill />{/snippet}
     </TopBar>
-    <RealmStrip />
-    <div class="body">
+    <div bind:this={stripBox}><RealmStrip /></div>
+    <div class="body" style="--strip-h: {stripH}px">
       <Rail {route} {character} />
       <div class="content">
         <ContextHeader {route} {character} />
@@ -142,7 +158,6 @@
     z-index: var(--z-toast);
     padding: var(--sp-2) var(--sp-4);
     background: var(--surface-4);
-    border: 1px solid var(--line-control);
     border-radius: var(--r-1);
     color: var(--text-ink);
     text-decoration: none;
@@ -152,8 +167,8 @@
   .bare { max-width: var(--content-max); margin: 0 auto; padding: var(--page-pad); display: grid; gap: var(--sp-4); }
   .back { justify-self: start; color: var(--text-soft); }
   .bare-head { display: grid; gap: var(--sp-1); margin-bottom: var(--sp-4); }
-  .bare-head h1 { margin: 0; font-family: var(--font-display); font-size: var(--fs-26); color: var(--brass-200); }
-  .bare-head p { margin: 0; font-size: var(--fs-13); color: var(--text-muted); }
+  .bare-head h1 { margin: 0; }
+  .bare-head p { margin: 0; font-size: var(--fs-14); color: var(--text-muted); }
   .app {
     display: flex;
     flex-direction: column;
@@ -163,17 +178,21 @@
     display: grid;
     grid-template-columns: var(--rail-w) minmax(0, 1fr);
     flex: 1;
+    background: var(--surface-1);
   }
+  /* The page is a sheet set into the dark chrome, with the lamp hanging just above its top edge. */
   .content {
     min-width: 0;
+    border-top-left-radius: var(--r-3);
+    background: radial-gradient(1000px 420px at 420px -120px, var(--glow-page), transparent) no-repeat, var(--surface-0);
   }
   .page {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--sp-4);
+    gap: var(--gutter);
     max-width: var(--content-max);
     margin: 0 auto;
-    padding: var(--page-pad);
+    padding: var(--sp-6) var(--page-pad) var(--sp-10);
   }
   main {
     min-width: 0;
@@ -206,8 +225,9 @@
     .body {
       grid-template-columns: minmax(0, 1fr);
     }
+    .content { border-radius: 0; }
     .page {
-      padding: var(--page-pad-phone) var(--page-pad-phone) calc(56px + var(--sp-6) + env(safe-area-inset-bottom, 0px));
+      padding: var(--page-pad-phone) var(--page-pad-phone) calc(var(--tabbar-h) + var(--sp-6) + env(safe-area-inset-bottom, 0px));
     }
   }
 </style>

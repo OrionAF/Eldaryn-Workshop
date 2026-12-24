@@ -23,13 +23,14 @@
 </ScrollRegion>
 
 <style>
-  table { border-collapse: collapse; min-width: min(100%, 36rem); font-size: var(--fs-13); }
+  table { width: 100%; border-collapse: collapse; font-size: var(--fs-14); }
   th, td { padding: var(--sp-2) var(--sp-4) var(--sp-2) 0; border-bottom: 1px solid var(--line-hairline); text-align: left; white-space: nowrap; }
-  tbody th { font-size: var(--fs-14); font-weight: var(--fw-regular); letter-spacing: 0; text-transform: none; color: var(--text-ink); }
+  tbody th { font-size: var(--fs-14); font-weight: var(--fw-regular); color: var(--text-ink); }
   .r { text-align: right; }
+  th:first-child { width: 34%; }
+  th:last-child, td:last-child { padding-right: 0; }
   .soft { font-size: var(--fs-13); color: var(--text-muted); }
   @media (max-width: 700px) {
-    table { min-width: 100%; }
     .wide { display: none; }
     th, td { padding-right: var(--sp-2); }
     th { white-space: normal; vertical-align: bottom; }

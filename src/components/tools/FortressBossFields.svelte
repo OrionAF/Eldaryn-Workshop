@@ -67,5 +67,5 @@
   /* a number field on its own line is as wide as a number, not the column */
   .fortress > :global(.field:has(.input.num)) { width: min(10rem, 100%); }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
-  .hint { margin: 0; color: var(--text-muted); font-size: var(--fs-12); }
+  .hint { margin: 0; color: var(--text-muted); font-size: var(--fs-13); }
 </style>

@@ -78,14 +78,14 @@
 </Panel>
 
 <style>
-  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-5); margin-bottom: var(--sp-4); }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3) var(--sp-5); }
   .search { flex: 0 1 16rem; }
   .search input { width: 100%; min-height: var(--control-h); }
-  .count { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-3); margin: 0 0 var(--sp-2); font-size: var(--fs-13); color: var(--text-muted); font-variant-numeric: lining-nums tabular-nums; }
-  table { width: 100%; border-collapse: collapse; font-size: var(--fs-13); }
+  .count { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-3); margin: 0 0 calc(-1 * var(--sp-2)); font-size: var(--fs-13); color: var(--text-muted); font-variant-numeric: lining-nums tabular-nums; }
+  table { width: 100%; border-collapse: collapse; font-size: var(--fs-14); }
   th, td { padding: var(--sp-2) var(--sp-4) var(--sp-2) 0; border-bottom: 1px solid var(--line-hairline); text-align: left; vertical-align: baseline; }
   thead th, .r { white-space: nowrap; }
-  tbody th { min-width: 11rem; font-size: var(--fs-14); font-weight: var(--fw-medium); letter-spacing: 0; text-transform: none; color: var(--text-ink); }
+  tbody th { min-width: 11rem; font-size: var(--fs-14); font-weight: var(--fw-medium); color: var(--text-ink); }
   .r { text-align: right; }
   .takes { min-width: 13rem; color: var(--text-soft); }
   .locked th, .locked td { color: var(--text-muted); }

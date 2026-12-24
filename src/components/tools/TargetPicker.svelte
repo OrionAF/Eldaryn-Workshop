@@ -217,7 +217,7 @@
     {#if partnerCharacter}
       <Select label="Partner preset" options={partnerPresetOptions} value={target.partner.presetId} onchange={(v) => patch({ partner: { ...target.partner, presetId: v } })} />
     {/if}
-    <div class="two">
+    <div class="two roomy">
       <div class="field" data-testid="celestial-tank">
         <span class="lbl">Tank</span>
         <SegmentedControl label="Tank" options={tankOptions} value={target.tank ?? 'auto'} onchange={(v) => patch({ tank: v })} />
@@ -278,8 +278,8 @@
   {/if}
 
   {#if opponents.length === 0}
-    <p class="hint" data-testid="pvp-hint">
-      PVP win rate needs a saved opponent.
+    <p class="hint need" data-testid="pvp-hint">
+      <span>PVP win rate needs a saved opponent.</span>
       <Button variant="ghost" size="small" onclick={() => onNavigate('#/tools/opponents')}>Add one on Opponents</Button>
     </p>
   {/if}
@@ -300,25 +300,31 @@
 </div>
 
 <style>
-  .picker { display: grid; gap: var(--sp-3); }
+  .picker { display: grid; gap: var(--sp-4); }
   /* a number field on its own line is as wide as a number, not the column */
   .picker > :global(.field:has(.input.num)) { width: min(10rem, 100%); }
-  .field { display: grid; gap: 4px; }
-  .lbl { font-size: var(--fs-12); font-weight: var(--fw-bold); color: var(--text-soft); }
+  .field { display: grid; gap: var(--field-gap); min-width: 0; }
+  .lbl { font-size: var(--fs-12); line-height: var(--field-label-h); font-weight: var(--fw-medium); color: var(--text-muted); }
   .chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-  .two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
-  .hint { margin: 0; color: var(--text-muted); font-size: var(--fs-12); }
+  .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-2); }
+  /* two segmented controls share a line only where both have room for their words */
+  .two.roomy { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--sp-4) var(--sp-2); }
+  .hint { margin: 0; color: var(--text-muted); font-size: var(--fs-13); max-width: 75ch; }
   .hint.warn { color: var(--status-warn); }
+  .need { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
   .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
-  .assume { list-style: none; margin: var(--sp-1) 0 0; padding: 0; display: grid; gap: 3px; font-size: var(--fs-12); color: var(--text-soft); }
+  /* how exact the result can be: set off from the fields, not another field */
+  .fidelity { display: grid; gap: var(--sp-2); padding-top: var(--sp-3); border-top: 1px solid var(--line-hairline); }
+  .assume { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); font-size: var(--fs-12); color: var(--text-muted); }
   .tag {
     display: inline-block;
-    padding: 1px 5px;
-    border: 1px solid var(--line-control);
-    border-radius: var(--r-1);
+    margin-right: var(--sp-1);
+    padding: 0 6px;
+    border-radius: var(--r-pill);
+    background: var(--surface-3);
     font-size: var(--fs-11);
-    letter-spacing: var(--track-label);
-    color: var(--text-muted);
+    font-weight: var(--fw-medium);
+    color: var(--text-soft);
   }
-  .tag.unresolved, .tag.server { color: var(--status-warn); border-color: var(--status-warn); }
+  .tag.unresolved, .tag.server { color: var(--status-warn); }
 </style>

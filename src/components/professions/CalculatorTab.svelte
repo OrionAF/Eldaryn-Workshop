@@ -113,20 +113,19 @@
 </Panel>
 
 <style>
-  .fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); gap: var(--sp-3) var(--sp-4); max-width: 60rem; }
-  .checks { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); margin-top: var(--sp-4); }
-  .totals { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-3) var(--sp-8); margin: 0 0 var(--sp-3); }
+  .fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); gap: var(--sp-3) var(--sp-4); }
+  .checks { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-5); }
+  .totals { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-3) var(--sp-8); margin: 0; }
   .totals dd { margin: 0; font-family: var(--font-data); font-variant-numeric: tabular-nums; font-size: var(--fs-16); }
   .totals .hero dd { font-size: var(--fs-26); line-height: var(--lh-tight); }
   .loss { color: var(--verdict-down); }
   .odds { margin: 0; max-width: 78ch; color: var(--text-soft); }
-  h3 { margin: var(--sp-5) 0 var(--sp-2); font-size: var(--fs-16); }
+  h3 { margin: var(--sp-2) 0 calc(-1 * var(--sp-2)); font-size: var(--fs-16); }
   .order { display: grid; gap: var(--sp-2); margin: 0; padding-left: var(--sp-6); }
-  .order li::marker { color: var(--brass-400); }
+  .order li::marker { color: var(--text-muted); }
   .order li > span { margin-right: var(--sp-3); }
   .soft { font-family: var(--font-ui); font-size: var(--fs-13); color: var(--text-muted); font-variant-numeric: lining-nums tabular-nums; }
-  .note { margin: var(--sp-3) 0 0; max-width: 78ch; font-size: var(--fs-13); color: var(--text-muted); }
-  .lede { margin: 0 0 var(--sp-3); max-width: 72ch; color: var(--text-soft); }
-  .lede + :global(.prices) { margin-bottom: var(--sp-4); }
+  .note { margin: 0; max-width: 75ch; font-size: var(--fs-13); color: var(--text-muted); }
+  .lede { margin: 0; max-width: 75ch; font-size: var(--fs-13); color: var(--text-muted); }
   @media (max-width: 700px) { .fields { grid-template-columns: minmax(0, 1fr); } }
 </style>

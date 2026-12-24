@@ -17,6 +17,14 @@
     open = false;
     wrap?.querySelector('button[aria-haspopup]')?.focus();
   }
+
+  /** Opened by a button near the right edge (a phone card), the menu slides left until it is on screen. */
+  const EDGE = 8;
+  function onScreen(node) {
+    const left = wrap.getBoundingClientRect().left;
+    const over = left + node.offsetWidth + EDGE - document.documentElement.clientWidth;
+    if (over > 0) node.style.left = `${-Math.max(0, Math.min(over, left - EDGE))}px`;
+  }
 </script>
 
 <svelte:window onclick={(e) => open && wrap && !wrap.contains(e.target) && (open = false)} />
@@ -26,7 +34,7 @@
     {label}: {on.length ? on.join(', ') : 'none'} ▾
   </Button>
   {#if open}
-    <span class="drop">
+    <span class="drop" use:onScreen>
       <Menu
         {label}
         items={items.map((i) => ({ ...i, checked: !!i.checked }))}

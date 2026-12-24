@@ -1,7 +1,7 @@
 <script>
   /**
    * ItemTile.svelte - a gear/relic/glyph tile (design-system §4.23). A button on `--surface-3`
-   * with a 4 px rarity edge that survives selection; the name uses `--r-up` (the on-raised
+   * lit from below in its rarity, which survives selection; the name uses `--r-up` (the on-raised
    * rarity text). Rarity is also in the accessible name as text. `empty` renders the dashed
    * "add" tile. `rarity` is a tier name from format.js RARITY_ORDER.
    */
@@ -41,64 +41,64 @@
     <span class="name">{name}{#if tier && !empty}<span class="visually-hidden"> ({rarity})</span>{/if}</span>
     <span class="meta">{#if empty}{emptyLabel}{:else}{@render meta?.()}{/if}</span>
   </span>
-  {#if tier && !empty}<span class="gem" aria-hidden="true"></span>{/if}
 </button>
 
 <style>
   .tile {
     position: relative;
     display: grid;
-    grid-template-columns: 40px minmax(0, 1fr);
+    grid-template-columns: 48px minmax(0, 1fr);
     gap: var(--sp-3);
     align-items: center;
-    min-height: 64px;
+    min-height: 68px;
     width: 100%;
-    padding: var(--sp-2) var(--sp-3);
+    padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-2);
     background: var(--surface-3);
     color: inherit;
     text-align: left;
     font-family: var(--font-ui);
-    border: 1px solid var(--line-control);
+    border: 1px solid transparent;
     border-radius: var(--r-2);
     cursor: pointer;
-    box-shadow: inset 4px 0 0 var(--r-edge, var(--line-rule)), inset 0 0 18px color-mix(in srgb, var(--r-edge, transparent) 8%, transparent);
     transition: transform var(--dur-1) var(--ease-out), background-color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out);
   }
+  /* The art stands in a dark niche, lit from below by its own rarity. */
   .art {
-    width: 40px;
-    height: 40px;
+    width: 48px;
+    height: 48px;
     display: grid;
     place-items: center;
     border-radius: var(--r-1);
-    background: var(--surface-1);
+    background:
+      radial-gradient(circle at 50% 78%, color-mix(in srgb, var(--r-edge, transparent) 38%, transparent), transparent 72%),
+      var(--surface-1);
     color: var(--text-muted);
-    border: 1px solid var(--r-edge, var(--line-rule));
+    font-size: var(--fs-20);
   }
-  .art img { width: 34px; height: 34px; object-fit: contain; }
-  .body { display: grid; min-width: 0; }
+  .art img { width: 40px; height: 40px; object-fit: contain; }
+  .body { display: grid; gap: 1px; min-width: 0; }
   .name {
-    font-weight: var(--fw-bold);
+    font-weight: var(--fw-medium);
     font-size: var(--fs-14);
     color: var(--r-up, var(--text-ink));
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    line-height: 1.25;
+    line-height: 1.3;
   }
   .meta { font-size: var(--fs-12); color: var(--text-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .tile:hover { background: var(--surface-4); border-color: var(--line-control-hover); }
+  .tile:hover { background: var(--surface-4); }
   .tile:active { background: var(--surface-3); transform: scale(0.98); transition-duration: var(--dur-press); }
   .tile[aria-disabled='true']:active { transform: none; }
-  /* The picked tile lands: it settles into its ember ring (§2.13). */
+  /* The picked tile lands: it settles into its lit ring (§2.13). */
   .tile[aria-pressed='true'] {
     animation: land var(--dur-3) var(--ease-spring);
     background: var(--surface-4);
-    border-color: var(--ember-500);
-    box-shadow: inset 4px 0 0 var(--r-edge, var(--line-rule)), 0 0 0 1px var(--ember-500), inset 0 0 18px color-mix(in srgb, var(--r-edge, transparent) 8%, transparent);
+    border-color: var(--accent-500);
+    box-shadow: 0 0 0 1px var(--accent-500);
   }
   .tile[aria-disabled='true'] { opacity: 0.6; cursor: not-allowed; }
-  .gem { position: absolute; top: 8px; right: 8px; width: 7px; height: 7px; transform: rotate(45deg); background: var(--r-edge); }
-  .tile.is-empty { box-shadow: none; border-style: dashed; background: transparent; }
-  .tile.is-empty .art { border-style: dashed; border-color: var(--line-control); }
-  .tile.is-empty .name { color: var(--text-soft); font-weight: var(--fw-medium); }
+  .tile.is-empty { border: 1px dashed var(--line-control); background: transparent; }
+  .tile.is-empty:hover { border-color: var(--line-control-hover); background: var(--surface-3); }
+  .tile.is-empty .name { color: var(--text-soft); }
 </style>

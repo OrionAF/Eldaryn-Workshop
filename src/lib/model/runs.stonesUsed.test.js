@@ -14,6 +14,16 @@ describe('stonesUsedOf (data-model.md §runs)', () => {
     expect(stonesUsedOf(character, result({ stones: true }, { equipmentSet: 2 }))).toEqual({ pool: 'base', ids: ['c'] });
     expect(stonesUsedOf(character, result({ stones: true }, { equipmentSet: 1 }, { realm: 'oblivion' }))).toEqual({ pool: 'oblivion', ids: ['o'] });
   });
+  it("counts the stone in the Rift Core's second place, which no search moves", () => {
+    const c = { equipment: { oblivion: { enchantSlots: { HEAD: 'o' }, riftSocket: { stone: 'r' } } } };
+    const moved = { equipmentSet: 1, stoneAssignment: { setKey: 'oblivion', slots: { HEAD: 'x' } } };
+    expect(stonesUsedOf(c, result({ stones: true }, moved, { realm: 'oblivion' }))).toEqual({ pool: 'oblivion', ids: ['x', 'r'] });
+  });
+  it('a saved change that names slots the old way is read with the game\'s names', () => {
+    const change = { id: 'stones:set1', toStones: [{ slot: 'Helmet', head: 'h', lines: [] }, { slot: 'Ring', head: 'r', lines: [] }] };
+    const run = normaliseRun({ id: 'r', kind: 'optimise', schema: 2, headline: {}, space: {}, detail: { baseline: null, rows: [{ rank: 1, candidate: { equipmentSet: 1 }, changes: [change] }] } });
+    expect(run.detail.rows[0].changes[0].toStones.map((s) => s.slot)).toEqual(['Head', 'Ring']);
+  });
   it('the baseline is the best build when no row beat it', () => {
     expect(stonesUsedOf(character, result({ stones: true }, null, { rows: false }))).toEqual({ pool: 'base', ids: ['a', 'b'] });
   });

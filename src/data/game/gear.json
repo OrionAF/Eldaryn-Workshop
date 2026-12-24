@@ -728,9 +728,9 @@
   }
  },
  "slotDisplayNames": {
-  "HEAD": "Helmet",
-  "SHOULDERS": "Shoulderplates",
-  "CHEST": "Chestplate",
+  "HEAD": "Head",
+  "SHOULDERS": "Shoulders",
+  "CHEST": "Chest",
   "LEGGINGS": "Leggings",
   "BOOTS": "Boots",
   "RING": "Ring",

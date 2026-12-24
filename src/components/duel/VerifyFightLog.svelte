@@ -9,6 +9,7 @@
    * The log says which fight it is but not which step, boss or affinity was fought, nor whose sheet
    * fought it: those are picked here, and a rule that needs one that is not set reports skipped.
    */
+  import { untrack } from 'svelte';
   import {
     FIGHT_KINDS, DUNGEON_OPTIONS, RAID_OPTIONS, STEP_OPTIONS, FLOOR_OPTIONS, AFFINITY_OPTIONS, FORTRESS_OPTIONS, oblivionRunOf,
     detectFightKind, verifyFightLog, describeFight, fightKindLabel, fortressGroupOf, isPveKind, celestialSeatOf, celestialPartnersOf, crusadeRunOf, crusadeSeatOf, crusadePartnersOf, arenaOpponentOf, bestArenaCheck, bestRealmCheck,
@@ -144,6 +145,15 @@
   /** A changed choice re-runs the check on the loaded log, so the report always matches the fields. */
   const recheck = () => { if (loaded) check(); };
 
+  // Another character: its own presets and opponents are what the loaded log is held against now.
+  let checkedFor = character?.id ?? null;
+  $effect(() => {
+    const id = character?.id ?? null;
+    if (id === checkedFor) return;
+    checkedFor = id;
+    untrack(() => { presetPick = null; recheck(); });
+  });
+
   // A fight log from the import dialog: load its text and check it at once (once per handoff).
   let seen = 0;
   $effect(() => {
@@ -276,17 +286,17 @@
 </div>
 
 <style>
-  .panes { display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); gap: var(--sp-4); align-items: start; }
+  .panes { display: grid; grid-template-columns: minmax(280px, var(--setup-w)) minmax(0, 1fr); gap: var(--gutter); align-items: start; }
   @media (max-width: 1100px) { .panes { grid-template-columns: minmax(0, 1fr); } }
   .fields { display: grid; gap: var(--sp-3); }
   .two { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--sp-2); }
-  .note { color: var(--text-muted); font-size: var(--fs-12); margin: 0; }
+  .note { color: var(--text-muted); font-size: var(--fs-13); margin: 0; max-width: 75ch; }
   .headline h3 { margin: 0; font-size: var(--fs-16); }
   .headline p { margin: var(--sp-1) 0 0; color: var(--text-soft); font-size: var(--fs-13); }
   .scroll { overflow: auto; }
   table { border-collapse: collapse; width: 100%; font-size: var(--fs-13); }
-  th, td { padding: 3px var(--sp-3); border-bottom: 1px solid var(--line-hairline); text-align: left; vertical-align: top; }
-  thead th { color: var(--text-muted); font-size: var(--fs-11); text-transform: uppercase; letter-spacing: 0.08em; }
+  th, td { padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--line-hairline); text-align: left; vertical-align: top; }
+  thead th { color: var(--text-muted); font-size: var(--fs-12); }
   .r { text-align: right; }
   .lbl { font-weight: 400; color: var(--text-soft); font-family: var(--font-ui); }
   .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }

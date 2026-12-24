@@ -161,7 +161,12 @@ export function createPresetsStore(ctx) {
     });
   }
 
+  function forgetDeletedPreset() {
+    lastDeleted = null;
+  }
+
   return {
+    forgetDeletedPreset,
     addPreset,
     duplicatePreset,
     movePreset,

@@ -10,17 +10,17 @@ const html = readFileSync(join(here, '..', 'index.html'), 'utf8');
 const fontDir = join(here, 'assets', 'fonts');
 
 const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '');
-const outsideRoot = stripComments(css).replace(/:root\s*\{[^}]*\}/g, '');
+const outsideRoot = stripComments(css).replace(/:root(\[data-realm='oblivion'\])?\s*\{[^}]*\}/g, '');
 
 describe('app.css tokens', () => {
   it('has no hex colour outside a :root block', () => {
     expect(outsideRoot.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []).toEqual([]);
   });
 
-  it('defines the three font roles and numeric data in tabular mono', () => {
+  it('defines the three font roles, and numbers take tabular figures', () => {
     expect(css).toMatch(/--font-display:\s*'Grenze'/);
-    expect(css).toMatch(/--font-ui:\s*'Alegreya Sans'/);
-    expect(css).toMatch(/--font-data:\s*'Red Hat Mono'/);
+    expect(css).toMatch(/--font-ui:\s*'Geist'/);
+    expect(css).toMatch(/--font-data:\s*'Geist'/);
     expect(css).toMatch(/\.num[^{]*\{[^}]*var\(--font-data\)[^}]*tabular-nums/);
   });
 
@@ -32,30 +32,19 @@ describe('app.css tokens', () => {
 });
 
 describe('self-hosted fonts', () => {
-  const families = {
-    grenze: [700],
-    'alegreya-sans': [400, 500, 700],
-    'red-hat-mono': [400, 500, 600],
-  };
-  it('ships 14 woff2 files, each declared with font-display swap, plus OFL texts', () => {
+  const FILES = ['geist-variable.woff2', 'grenze-latin-700-normal.woff2', 'grenze-latin-ext-700-normal.woff2'];
+  it('ships exactly the woff2 files it declares, each with font-display swap, plus an OFL text per family', () => {
     expect(existsSync(fontDir)).toBe(true);
-    const files = readdirSync(fontDir).filter((f) => f.endsWith('.woff2'));
-    expect(files).toHaveLength(14);
-    for (const [slug, weights] of Object.entries(families))
-      for (const w of weights)
-        for (const sub of ['latin', 'latin-ext']) {
-          const f = `${slug}-${sub}-${w}-normal.woff2`;
-          expect(existsSync(join(fontDir, f)), f).toBe(true);
-          expect(css).toContain(`assets/fonts/${f}`);
-        }
+    expect(readdirSync(fontDir).filter((f) => f.endsWith('.woff2')).sort()).toEqual(FILES);
+    for (const f of FILES) expect(css).toContain(`assets/fonts/${f}`);
     const faces = css.match(/@font-face\s*\{[^}]*assets\/fonts[^}]*\}/g) ?? [];
-    expect(faces).toHaveLength(14);
+    expect(faces).toHaveLength(FILES.length);
     for (const face of faces) expect(face).toContain('font-display: swap');
-    expect(readdirSync(fontDir).filter((f) => f.startsWith('OFL-'))).toHaveLength(3);
+    expect(readdirSync(fontDir).filter((f) => f.startsWith('OFL-')).sort()).toEqual(['OFL-Geist.txt', 'OFL-Grenze.txt']);
   });
 
   it('declares size-adjust fallbacks', () => {
-    expect(stripComments(css).match(/@font-face[^}]*[^-]size-adjust:/g)).toHaveLength(3);
+    expect(stripComments(css).match(/@font-face[^}]*[^-]size-adjust:/g)).toHaveLength(2);
   });
 
   it('index.html loads no remote fonts', () => {
@@ -79,5 +68,19 @@ describe('text token contrast', () => {
     for (const t of ['text-ink', 'text-soft', 'text-muted'])
       for (const s of [0, 1, 2, 3, 4])
         expect(ratio(tok(t), tok(`surface-${s}`)), `${t} on surface-${s}`).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('the lit text and the filled action stay readable under both realms\' light', () => {
+    const block = (sel) => css.match(new RegExp(`${sel}\\s*\\{([^}]*)\\}`))[1];
+    for (const sel of [':root', ":root\\[data-realm='oblivion'\\]"]) {
+      const t = (n) => block(sel).match(new RegExp(`--${n}:\\s*(#[0-9a-fA-F]{6})`))[1];
+      for (const lit of ['accent-200', 'accent-400']) expect(ratio(t(lit), tok('surface-4')), `${lit} ${sel}`).toBeGreaterThanOrEqual(4.5);
+      for (const fill of ['accent-300', 'accent-500', 'accent-600']) expect(ratio(t('on-accent'), t(fill)), `on ${fill} ${sel}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('rarity text on raised ground reaches 4.5:1 on the lightest surface', () => {
+    for (const r of ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'ancient', 'divine', 'eternal', 'oblivion'])
+      expect(ratio(tok(`rarity-${r}-fg-on-raised`), tok('surface-4')), r).toBeGreaterThanOrEqual(4.5);
   });
 });

@@ -91,3 +91,19 @@ describe('runs store', () => {
     expect(store.setRunApplied('nope', 1)).toBe(false);
   });
 });
+
+describe('addRun for another character', () => {
+  beforeEach(reset);
+
+  it('records on the named character, not the current one, and drops a run whose character is gone', () => {
+    const first = store.current.id;
+    store.addCharacter('Other', 'WARRIOR');
+    const run = store.addRun(result(), {}, null, first);
+    expect(run).toMatchObject({ headline: { best: 120 } });
+    expect(store.current.runs).toEqual([]);
+    expect(store.roster.characters.find((c) => c.id === first).runs.map((r) => r.id)).toEqual([run.id]);
+    expect(JSON.parse(localStorage.getItem(KEY)).characters.find((c) => c.id === first).runs).toHaveLength(1);
+    expect(store.addRun(result(), {}, null, 'gone')).toBeNull();
+    expect(store.current.runs).toEqual([]);
+  });
+});

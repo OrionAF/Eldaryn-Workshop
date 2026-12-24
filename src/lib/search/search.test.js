@@ -466,6 +466,56 @@ describe('optimizeMore', { timeout: 120000 }, () => {
   });
 });
 
+describe('optimizeMore: more than one round', { timeout: 120000 }, () => {
+  it('a row keeps the rank its shown value earns when another row is re-measured in a later round', async () => {
+    const character = fixtureCharacter('WARRIOR');
+    const r = await optimize({ character, presetId: 'p1', target: SHORT, space: only('talents', 'relics', 'pet'), effort: TINY, seed: 1 });
+    const [first, second] = r.rows.map((x) => x.key);
+    const a = await optimizeMore({ character, result: r, rowKeys: [first], targetN: 32 });
+    const b = await optimizeMore({ character, result: a, rowKeys: [second], targetN: 32 });
+    expect(b.more.round).toBe(2);
+    const row = (key) => b.rows.find((x) => x.key === key);
+    expect(row(first).value).toEqual(a.rows.find((x) => x.key === first).value); // round 1's number still stands
+    expect(row(first).value.seed).not.toBe(row(second).value.seed);
+    // a higher-is-better goal: the better rows read from the highest value down
+    const better = b.rows.filter((x) => x.vsBaseline.verdict === 'better').map((x) => x.value.est);
+    expect(better.length).toBeGreaterThan(2);
+    expect(better).toEqual([...better].sort((x, y) => y - x));
+    // the fights the confirm drew are remembered: two rows of different rounds are told apart on them
+    expect(row(first).confirmN).toBe(r.rows[0].vsBaseline.n);
+    expect(b.rows.find((x) => x.key !== first && x.key !== second)).not.toHaveProperty('confirmN');
+  });
+});
+
+describe('optimize: a race whose incumbent is still open (simulation.md §Search, Finalists)', { timeout: 120000 }, () => {
+  const req = { character: fixtureCharacter('WARRIOR'), presetId: 'p1', target: SHORT, space: only('talents', 'relics', 'pet'), effort: TINY, seed: 1 };
+
+  it('sends the leader it could not accept to Minimise, and lists the pair from the incumbent to it', async () => {
+    let cp = null;
+    const r = await optimize(req, { onCheckpoint: (c) => { cp ??= c; } });
+    expect(r.search.unresolved.some((u) => u.fromKey === u.toKey)).toBe(false);
+    expect(r.search.unresolved.every((u) => u.change)).toBe(true);
+    // every other pair's contrast is against the leader, so never above 0: these are incumbent to leader
+    const led = r.search.unresolved.filter((u) => u.contrast.delta > 0);
+    expect(led.length).toBeGreaterThan(0);
+    for (const u of led) {
+      expect(u.contrast.lo).toBeLessThanOrEqual(u.contrast.delta);
+      expect(u.contrast.hi).toBeGreaterThanOrEqual(u.contrast.delta);
+      expect(cp.finalists).toContain(u.toKey);
+    }
+  });
+
+  it('a limited finalist list is the same after a resume, whose replay draws no search fights', async () => {
+    const limited = { ...req, effort: { level: 'quick', n0: 4, maxN: 8, randomStarts: 0, maxFinalists: 3 } };
+    const whole = await optimize(limited);
+    const ctl = new AbortController();
+    let cp = null;
+    await optimize(limited, { signal: ctl.signal, onCheckpoint: (c) => { cp = c; }, onProgress: (p) => { if (p.phase === 'confirm') ctl.abort(); } });
+    expect(cp.phase).toBe('confirm');
+    expect(timeless(await optimize({ ...limited, resumeFrom: JSON.parse(JSON.stringify(cp)) }))).toEqual(timeless(whole));
+  });
+});
+
 describe('objectives through the driver', { timeout: 120000 }, () => {
   it('the space follows the target mode', () => {
     const o = makeObjective({ kind: 'dps' }, resolveTarget(SHORT));

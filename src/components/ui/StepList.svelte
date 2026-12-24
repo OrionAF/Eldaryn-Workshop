@@ -65,7 +65,7 @@
   }
   .detail { grid-column: 2; color: var(--text-muted); overflow-wrap: anywhere; }
   .what b { color: var(--text-ink); font-weight: var(--fw-bold); }
-  .glyph { color: var(--brass-500); text-align: center; }
+  .glyph { color: var(--accent-400); text-align: center; }
   .is-active .glyph, .is-active .what b { color: var(--ember-300); }
   .is-queued .glyph, .is-queued .what, .is-queued .what b, .is-skipped .glyph, .is-skipped .what, .is-skipped .what b { color: var(--text-muted); font-weight: var(--fw-medium); }
 </style>

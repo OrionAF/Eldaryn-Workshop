@@ -69,6 +69,18 @@ describe('drop store', () => {
     expect(rosterStore.current.equipment.set2.items.WEAPON.primaryStats.attack).toBe(1000);
   });
 
+  it('applyDropToSet with another item writes that item and leaves the saved drop alone', () => {
+    rosterStore.startDrop('RING');
+    rosterStore.setDropItem(item);
+    const saved = JSON.stringify(rosterStore.current.drop);
+    const other = { slot: 'WEAPON', realm: 'base', item: { ...item, primaryStats: { attack: 777, hp: 0 } } };
+    expect(rosterStore.applyDropToSet('set1', other)).toBe(true);
+    expect(rosterStore.current.equipment.set1.items.WEAPON.primaryStats.attack).toBe(777);
+    expect(rosterStore.current.equipment.set1.items.RING).toBeNull();
+    expect(rosterStore.applyDropToSet('oblivion', other)).toBe(false); // the item's realm decides, not the drop's
+    expect(JSON.stringify(rosterStore.current.drop)).toBe(saved);
+  });
+
   it('applyDropToSet refuses a set in the other realm, an unknown set, or no drop', () => {
     expect(rosterStore.applyDropToSet('set1')).toBe(false);
     rosterStore.startDrop('WEAPON');

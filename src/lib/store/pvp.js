@@ -171,5 +171,10 @@ export function createPvpStore(ctx) {
     });
   }
 
-  return { saveRankingsOpponent, addOpponent, cloneOpponentFromPreset, duplicateOpponent, removeOpponent, removeAllOpponents, restoreAllOpponents, removedOpponentStatus, restoreRemovedOpponent, updateOpponent, setOpponentSheet };
+  function forgetRemovedOpponents() {
+    lastRemoved = null;
+    lastCleared = null;
+  }
+
+  return { forgetRemovedOpponents, saveRankingsOpponent, addOpponent, cloneOpponentFromPreset, duplicateOpponent, removeOpponent, removeAllOpponents, restoreAllOpponents, removedOpponentStatus, restoreRemovedOpponent, updateOpponent, setOpponentSheet };
 }

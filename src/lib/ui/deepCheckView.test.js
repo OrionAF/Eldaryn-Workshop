@@ -26,8 +26,9 @@ describe('deepCheckView', () => {
 
   it('deepCard: verdict chip, changes, reuse and the unworn case', () => {
     const m = (d) => ({ unit: 'dps', deltaKind: 'relative', before: { mean: 1000 }, delta: { delta: d, lo: d - 10, hi: d + 10, n: 64 } });
-    const c = deepCard({ status: 'done', verdict: 'upgrade', drop: m(50), retune: m(-10), without: { run: { reused: true }, changes: [] }, with: { changes: [{ label: 'Talent', from: 'A', to: 'B' }] }, guards: [] });
-    expect(c).toMatchObject({ chip: { verdict: 'better', label: 'Upgrade' }, drop: '+5.0% (+4.0% to +6.0%)', retune: '-1.0% (-2.0% to 0.0%)', withChanges: ['Talent: A → B'], reused: true, unworn: false });
+    const talent = { id: 'talents', label: 'Talent', from: 'A', to: 'B' };
+    const c = deepCard({ status: 'done', verdict: 'upgrade', drop: m(50), retune: m(-10), without: { run: { reused: true }, changes: [] }, with: { changes: [talent] }, guards: [] });
+    expect(c).toMatchObject({ chip: { verdict: 'better', label: 'Upgrade' }, drop: '+5.0% (+4.0% to +6.0%)', retune: '-1.0% (-2.0% to 0.0%)', withChanges: [talent], reused: true, unworn: false });
     expect(deepCard({ status: 'done', verdict: 'sidegrade', reason: 'unworn', drop: m(0) }).unworn).toBe(true);
     expect(deepCard({ status: 'cancelled', partial: true }).chip.verdict).toBe('unresolved');
   });

@@ -59,18 +59,20 @@ export function ciPts(delta) {
   return `${delta.lo > 0 ? '+' : ''}${a} to ${delta.hi > 0 ? '+' : ''}${b} pts`;
 }
 
-/** One-line description of an item for the "currently equipped" list. */
-export function itemSummary(item) {
-  if (!item) return 'empty';
-  const bits = [];
-  const r = item.rarity ? rarityById(item.rarity)?.name : null;
-  if (r) bits.push(r);
-  if (item.itemLevel) bits.push(`ilvl ${item.itemLevel}`);
-  if (item.primaryStats?.attack) bits.push(`Atk ${flat(item.primaryStats.attack)}`);
-  if (item.primaryStats?.hp) bits.push(`HP ${flat(item.primaryStats.hp)}`);
-  const sec = item.secondaryStats ?? [];
-  if (sec.length) bits.push(sec.map((s) => `${statLabel(s.type)} ${toDisplay(s.type, s.value)}`).join(', '));
-  return bits.length ? bits.join(' · ') : 'no stats';
+/**
+ * An item's description for the "currently equipped" card: a heading line (rarity and item level) and one
+ * row per stat, or null for an empty slot.
+ * @returns {null | {rarity: string|null, title: string, rows: Array<{label: string, text: string}>}}
+ */
+export function itemDetails(item) {
+  if (!item) return null;
+  const name = item.rarity ? rarityById(item.rarity)?.name ?? null : null;
+  const rows = [];
+  if (item.primaryStats?.attack) rows.push({ label: 'Attack', text: flat(item.primaryStats.attack) });
+  if (item.primaryStats?.hp) rows.push({ label: 'HP', text: flat(item.primaryStats.hp) });
+  for (const s of item.secondaryStats ?? []) rows.push({ label: statLabel(s.type), text: String(toDisplay(s.type, s.value)) });
+  const title = [name, item.itemLevel ? `ilvl ${item.itemLevel}` : null].filter(Boolean).join(' · ');
+  return { rarity: name, title: title || (rows.length ? '' : 'no stats'), rows };
 }
 
 export { rarityColor };

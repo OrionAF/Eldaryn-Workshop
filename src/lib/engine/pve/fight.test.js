@@ -420,6 +420,22 @@ describe('minion (finishMinionTick L1087924-1088000, respawn L1088096-1088119)',
     expect(r.ticks.every((e) => e.minionHp === m.maxHp)).toBe(true);
   });
 
+  it('Soul Link does not heal from the minion\'s own thorns (3.0.9 L1182795-1182870)', () => {
+    const m = makeMinion({ dominion: { blockChance: 0, damageReduction: 0, thornsPercent: 20 } });
+    const r = simulateFight(hero(), mob({ attack: 100, attackSpeed: 1 }), { minion: m, maxMs: 100, opening: { attackerTimer: 0, defenderTimer: 900, regenTimer: 0 } }, never);
+    expect(r.ticks.map((e) => [e.type, e.damage])).toEqual([['minion_damaged', 100], ['minion_thorns', 20]]);
+    expect(m.hp).toBe(m.maxHp - 100);
+  });
+
+  it('a minion sigil on a MY_HP condition casts from the minion\'s HP while the owner is full (3.0.9 L1184158)', () => {
+    const cast = (hp) => {
+      const spells = initSpellRuntimes([{ species: 'V', name: 'V', icon: null, activationCondition: 'MY_HP_BELOW_40', spell: { spellType: 'BUFF', effects: [], durationMs: 3000, cooldownMs: 16000, minionEmpower: { maxHpPercent: 25, regenPercentPerTick: 3, tickIntervalMs: 1000 } } }]);
+      return simulateFight(hero(), mob(), { minion: makeMinion({ hp }), spells, maxMs: 100 }, never).ticks.some((e) => e.type === 'spell_cast');
+    };
+    expect(cast(50)).toBe(true);
+    expect(cast(500)).toBe(false);
+  });
+
   it('a dead minion respawns on the timer with a minion_summoned event', () => {
     const m = makeMinion({ alive: false, hp: 0, respawnMs: 250 });
     // a pending respawn is not resummoned at the opening: advanceMinionRespawn counts it down, no cast window

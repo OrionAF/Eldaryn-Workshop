@@ -30,7 +30,7 @@ import { allocationOf, boardKeyOf, boardCapacity, savedBoard } from './boardAllo
 import { glyphsOf } from './boardGlyphs.js';
 import { glyphMoves, glyphMoveText, glyphLabel as boardGlyphLabel, socketNumbers } from '../build/transcendenceGlyphs.js';
 import { transcendenceBoard } from '../game/transcendence.js';
-import { boardGraph, setTotalCost } from '../transcendence.js';
+import { boardGraph, setTotalCost, transcendenceBonuses } from '../transcendence.js';
 import { effectiveTranscendencePreset, ancientActive } from '../model/legality.js';
 import { statLabel, formatNodeStat } from '../build/transcendenceText.js';
 import { awakeningOf, awakeningLabel, awakeningCostNote } from './awakeningChoices.js';
@@ -93,6 +93,14 @@ const mountLabel = (character, id) => {
   const m = (character.mounts ?? []).find((x) => x.id === id);
   return m ? mountBySpecies(m.species)?.name ?? m.species : NONE;
 };
+/** What a board's stats gain and lose between two allocations, gains first: "Crit Damage +7%, Max HP −3%". */
+function boardNet(key, from, to) {
+  const was = transcendenceBonuses(key, from), now = transcendenceBonuses(key, to);
+  const moves = [...new Set([...Object.keys(now), ...Object.keys(was)])].map((stat) => [stat, (now[stat] ?? 0) - (was[stat] ?? 0)]).filter(([, d]) => Math.abs(d) > 1e-9);
+  const text = ([stat, d]) => `${statLabel(stat)} ${d > 0 ? formatNodeStat(stat, d) : formatNodeStat(stat, -d).replace('+', '−')}`;
+  return [...moves.filter(([, d]) => d > 0), ...moves.filter(([, d]) => d < 0)].map(text).join(', ') || 'the same stats';
+}
+
 /** Only the talents whose points moved: "Essence Siphon 2 → 0, Focused Casting 0 → 3". */
 function movedTalents(from, to) {
   const ids = [...new Set([...Object.keys(from ?? {}), ...Object.keys(to ?? {})])];
@@ -120,6 +128,16 @@ function forgeLines(units) {
   return [...rows.values()].map((r) => `${slotDisplayName(r.slot)}: ${r.list.join(', ')} (${BOUND[r.place]})`);
 }
 const forgeSlotsOf = (c, setKey) => (c.forgePieces?.setKey === setKey ? c.forgePieces.slots : {});
+
+/**
+ * The nodes the run's start gives back on board `boardId` because no preset there equips their Ancient (space.js
+ * startCandidate), when `B`'s board is that start's: a change list against `B` cannot show them.
+ */
+function idleNodesFreed(space, B, boardId) {
+  const start = allocationOf(space.character, space.canonical(space.start), boardId);
+  if (!setEq(allocationOf(space.character, B, boardId), start)) return [];
+  return (savedBoard(space.character, boardId)?.allocatedNodeIds ?? []).filter((id) => !start.includes(id));
+}
 
 // --- changes ------------------------------------------------------------------------------------
 const setEq = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
@@ -154,7 +172,11 @@ export function changesOf(space, B0, X0, { bundles = true } = {}) {
       otherPresets(space, () => true, 'shares character-wide Awakening'), { costNote: awakeningCostNote(character, afterAwakening) });
   }
   for (const boardId of [...new Set([B.boardAllocation?.boardId, X.boardAllocation?.boardId].filter(Boolean))]) {
-    const from = allocationOf(character, B, boardId), to = allocationOf(character, X, boardId);
+    const to = allocationOf(character, X, boardId);
+    if (setEq(allocationOf(character, B, boardId), to)) continue;
+    // the saved board, not the start, is what the player sees and Apply writes to: a node the start gave back is one
+    // more to take off, or, when X keeps it, no change at all
+    const from = [...allocationOf(character, B, boardId), ...idleNodesFreed(space, B, boardId)];
     if (setEq(from, to)) continue;
     const key = boardKeyOf(character, X), graph = boardGraph(key);
     const nodeText = (id) => {
@@ -167,7 +189,7 @@ export function changesOf(space, B0, X0, { bundles = true } = {}) {
       removed.length ? removed.map(nodeText).join('; ') : 'No removed nodes', added.length ? added.map(nodeText).join('; ') : 'No added nodes',
       'character', { boardId }, otherPresets(space, (p) => effectiveTranscendencePreset(character, p)?.id === boardId,
         'shares this board; its stats and Ancient sigil availability may change'),
-      { costNote: `Ichor in use: ${setTotalCost(key, from)} → ${setTotalCost(key, to)}; capacity ${boardCapacity(character, X, boardId, space.boardIchorBudget)}. Live reset charges unknown.` });
+      { net: boardNet(key, from, to), costNote: `Ichor in use: ${setTotalCost(key, from)} → ${setTotalCost(key, to)}; capacity ${boardCapacity(character, X, boardId, space.boardIchorBudget)}. Live reset charges unknown.` });
   }
   for (const boardId of [...new Set([B.boardGlyphs?.boardId, X.boardGlyphs?.boardId].filter(Boolean))]) {
     const from = glyphsOf(character, B, boardId), to = glyphsOf(character, X, boardId);
@@ -200,6 +222,9 @@ export function changesOf(space, B0, X0, { bundles = true } = {}) {
       const stone = stones.get(slots[slot]);
       return `${slotDisplayName(slot)}: ${stoneText(stone)}`;
     }).join(', ');
+    // the search never fills the Rift Core's second place, but it can take that place's stone for a normal socket
+    const second = setKey === 'oblivion' ? character.equipment.oblivion.riftSocket?.stone : null;
+    const emptied = second != null && changed.some((slot) => to[slot] === second);
     push(`stones:${setKey}`, 'stones', `${setKey === 'oblivion' ? 'Oblivion' : `Set ${setKey.slice(3)}`} stones`,
       label(from), label(to), 'character', { setKey },
       otherPresets(space, (p) => setKey === 'oblivion' || `set${p.equipmentSet === 2 ? 2 : 1}` === setKey,
@@ -207,6 +232,7 @@ export function changesOf(space, B0, X0, { bundles = true } = {}) {
       {
         toLines: changed.map((slot) => `${slotDisplayName(slot)}: ${stoneLine(stones.get(to[slot]))}`),
         toStones: changed.map((slot) => ({ slot: slotDisplayName(slot), ...stoneBlock(stones.get(to[slot])) })),
+        ...(emptied ? { costNote: `Takes the stone out of the ${slotDisplayName('RIFT_CORE')}'s second place, which stays empty.` } : {}),
       });
   }
   for (const setKey of [...new Set([B.forgePieces?.setKey, X.forgePieces?.setKey].filter(Boolean))]) {
@@ -260,7 +286,7 @@ export function changesOf(space, B0, X0, { bundles = true } = {}) {
     const from = conditionOf(character, B, sp);
     const to = conditionOf(character, X, sp);
     if (from === to) continue;
-    push(`condition:${sp}`, 'conditions', `${sigilName(sp)} condition`, conditionLabel(from), conditionLabel(to), 'character', { species: sp },
+    push(`condition:${sp}`, 'conditions', `${sigilName(sp)} condition`, conditionLabel(from, sp), conditionLabel(to, sp), 'character', { species: sp },
       otherPresets(space, (p) => [...(p.sigilSpecies ?? []), p.utilitySigilSpecies, p.ancientSigilSpecies].includes(sp), `also equips ${sigilName(sp)}`));
   }
   // Sockets are per mount: every other preset riding the mount changes too.
@@ -311,7 +337,9 @@ function withPart(space, target0, source0, id, X) {
   if (id === 'ancient') {
     const board = savedBoard(character, t.transcendencePresetId);
     const ids = t.boardAllocation?.allocatedNodeIds ?? board?.allocatedNodeIds ?? [];
-    const needsBoard = s.ancientSigilSpecies && !ancientActive(s.ancientSigilSpecies, ids);
+    // back to a source whose start gave this Ancient's node back: the node goes with it (changesOf lists no board change)
+    const freesNode = !s.ancientSigilSpecies && board && setEq(ids, board.allocatedNodeIds) && idleNodesFreed(space, s, board.id).length > 0;
+    const needsBoard = freesNode || (s.ancientSigilSpecies && !ancientActive(s.ancientSigilSpecies, ids));
     return { ...t, ancientSigilSpecies: s.ancientSigilSpecies,
       ...(needsBoard ? { transcendencePresetId: s.transcendencePresetId, boardAllocation: s.boardAllocation } : {}) };
   }
@@ -465,7 +493,9 @@ export function mergeByEngine(space, arms, { mode = space.mode, base = space.sta
 
 /**
  * The changes grouped into write groups (Apply review, A.11): the preset's own choices, each
- * character-wide write and each mount's sockets, with the other presets each group also changes.
+ * character-wide write and each mount's sockets, with the other presets each group also changes. A row that
+ * leaves the board as the run's start has it, with an idle Ancient node given back, gets one more group: no change
+ * covers it (`changeIds` is empty), its `owner.freesNodes` lists the nodes as {id, at}.
  * @returns {Array<{scope: string, title: string, owner: Object, changeIds: string[], sideEffects: Object[]}>}
  */
 export function writesOf(space, B, X, changes = changesOf(space, B, X, { bundles: false })) {
@@ -485,5 +515,19 @@ export function writesOf(space, B, X, changes = changesOf(space, B, X, { bundles
     g.changeIds.push(c.id);
     for (const s of c.sideEffects) if (!g.sideEffects.some((x) => x.presetId === s.presetId && x.reason === s.reason)) g.sideEffects.push(s);
   }
-  return [...groups.values()];
+  const out = [...groups.values()];
+  const board = space.canonical(X).boardAllocation;
+  const nodes = board && setEq(board.allocatedNodeIds, allocationOf(space.character, space.canonical(B), board.boardId))
+    ? idleNodesFreed(space, space.canonical(B), board.boardId) : [];
+  if (nodes.length) {
+    const graph = boardGraph(boardKeyOf(space.character, X));
+    out.push({
+      scope: 'character', title: `Idle Ancient node${nodes.length === 1 ? '' : 's'} (${savedBoard(space.character, board.boardId)?.name ?? 'Board'})`,
+      owner: { boardId: board.boardId, freesNodes: nodes.map((id) => ({ id, at: `(${graph?.byId.get(id)?.col}, ${graph?.byId.get(id)?.row})` })) },
+      changeIds: [],
+      sideEffects: otherPresets(space, (p) => effectiveTranscendencePreset(space.character, p)?.id === board.boardId,
+        'shares this board; its stats stay the same, its Combat Power drops a little'),
+    });
+  }
+  return out;
 }

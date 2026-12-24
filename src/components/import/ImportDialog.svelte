@@ -160,7 +160,7 @@
 <style>
   .report { display: grid; gap: var(--sp-3); font-size: var(--fs-13); }
   .lead { margin: 0; font-size: var(--fs-16); }
-  h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-13); color: var(--text-soft); text-transform: uppercase; letter-spacing: 0.06em; }
+  h3 { margin: 0 0 var(--sp-1); font-size: var(--fs-13); color: var(--text-muted); }
   ul { margin: 0; padding-left: var(--sp-4); display: grid; gap: 2px; }
   .counts { list-style: none; padding: 0; }
   .counts li { display: flex; gap: var(--sp-2); align-items: baseline; }

@@ -183,3 +183,18 @@ it('a glyph in a socket with no allocated neighbour is shown asleep', () => {
   expect(socket.getAttribute('aria-label')).toMatch(/Nexus Glyph \(Rare, \+20%\), Sleeping: allocate a node next to this socket to wake it$/);
   expect(target.querySelector('.ranges')).not.toBeNull(); // "Glyph ranges" appears once a glyph is socketed
 });
+
+it('switching board during a rename ends it instead of renaming the other board', () => {
+  render();
+  const button = (text) => [...target.querySelectorAll('button')].find((b) => b.textContent.trim() === text);
+  button('+ Board').click();
+  flushSync();
+  const names = () => rosterStore.current.transcendence.presets.map((p) => p.name);
+  const before = names();
+  button('Rename').click();
+  flushSync();
+  target.querySelectorAll('.board-tabs [role="tab"]')[0].click();
+  flushSync();
+  expect(target.querySelector('.name-input')).toBeNull();
+  expect(names()).toEqual(before);
+});

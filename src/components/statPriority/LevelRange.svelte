@@ -60,17 +60,19 @@
 </script>
 
 <div class="level-range">
-  <div class="chips" role="group" aria-label="Level bracket">
-    {#each presets as b (b.key)}
-      <button type="button" class="chip" aria-pressed={b.key === value} onclick={() => onchange(b.key)}>
-        Lv {b.key}<span class="n">{formatFlat(b.players)}</span>
-      </button>
-    {/each}
+  <div class="brackets">
+    <span class="micro-label" aria-hidden="true">Bracket</span>
+    <div class="chips" role="group" aria-label="Level bracket">
+      {#each presets as b (b.key)}
+        <button type="button" class="chip" aria-pressed={b.key === value} onclick={() => onchange(b.key)}>
+          Lv {b.key}<span class="n num">{formatFlat(b.players)}</span>
+        </button>
+      {/each}
+    </div>
   </div>
   <div class="custom">
     <div class="field">
       <label class="micro-label" for="{id}-range">Levels</label>
-      <div class="field-row">
         <input
           id="{id}-range"
           type="text"
@@ -84,7 +86,6 @@
           onkeydown={(e) => e.key === 'Enter' && commit(e.currentTarget.value)}
         />
         <span class="count num" aria-live="polite">{formatFlat(count)} player{count === 1 ? '' : 's'}</span>
-      </div>
     </div>
     <div class="strip">
       {#if hover != null && !drag}
@@ -119,38 +120,42 @@
 </div>
 
 <style>
-  .level-range { display: grid; gap: var(--sp-3); }
-  .chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
-  /* label and count centred as in SegmentedControl; baseline alignment pinned them to the top */
+  .level-range { display: grid; gap: var(--sp-4); }
+  .brackets, .custom { display: grid; grid-template-columns: var(--label-col, 9.5rem) minmax(0, 1fr); gap: var(--sp-1) var(--sp-3); }
+  .brackets { align-items: center; }
+  .chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); gap: var(--sp-2); }
   .chip {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: var(--sp-2);
     height: var(--control-h);
-    padding: 0 var(--sp-3);
+    padding: 0 var(--sp-2);
     background: var(--surface-3);
-    border: 1px solid var(--line-control);
+    border: 1px solid transparent;
     border-radius: var(--r-pill);
     color: var(--text-soft);
     font-family: var(--font-ui);
     font-weight: var(--fw-medium);
-    font-size: var(--fs-14);
+    font-size: var(--fs-13);
     line-height: 1;
     white-space: nowrap;
     cursor: pointer;
   }
-  .chip .n { font-size: var(--fs-12); line-height: 1; }
-  .chip:hover { border-color: var(--line-control-hover); color: var(--text-ink); }
-  .chip[aria-pressed='true'] { background: var(--ember-500); border-color: var(--ember-500); color: var(--on-ember); font-weight: var(--fw-bold); }
-  .chip[aria-pressed='true'] .n { color: var(--on-ember); }
+  .chip .n { font-size: var(--fs-12); font-weight: var(--fw-regular); line-height: 1; color: var(--text-muted); }
+  .chip:hover { background: var(--surface-4); color: var(--text-ink); }
+  .chip[aria-pressed='true'] { background: color-mix(in srgb, var(--accent-500) 16%, var(--surface-3)); border-color: var(--accent-500); color: var(--accent-200); }
+  .chip[aria-pressed='true'] .n { color: var(--text-soft); }
+  @media (max-width: 1200px) {
+    .chips { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
   @media (pointer: coarse), (max-width: 700px) {
     .chip { height: var(--hit); }
   }
-  .custom { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--sp-1) var(--sp-5); align-items: end; }
-  .field { display: grid; gap: var(--sp-1); }
-  .field-row { display: flex; align-items: center; gap: var(--sp-2); }
+  .custom { align-items: start; }
+  .field { display: grid; gap: var(--sp-1); min-width: 0; }
   input {
-    width: 7.5rem;
+    width: 100%;
     min-height: var(--control-h);
     font-family: var(--font-data);
     font-variant-numeric: tabular-nums;
@@ -161,16 +166,16 @@
   .bars {
     display: grid;
     gap: 1px;
-    height: 40px;
+    height: 60px;
     cursor: pointer;
     touch-action: pan-y;
     user-select: none;
     border-bottom: 1px solid var(--line-rule);
   }
   .bars span { display: flex; align-items: flex-end; border-radius: var(--r-1) var(--r-1) 0 0; }
-  .bars span.on { background: var(--ember-tint); }
+  .bars span.on { background: var(--accent-tint); }
   .bars i { display: block; width: 100%; background: var(--line-control); border-radius: var(--r-1) var(--r-1) 0 0; }
-  .bars span.on i { background: var(--ember-500); }
+  .bars span.on i { background: var(--accent-500); }
   .axis { position: relative; height: 16px; font-size: var(--fs-11); color: var(--text-muted); }
   .axis span { position: absolute; top: 1px; transform: translateX(-50%); }
   .peek {
@@ -179,15 +184,18 @@
     transform: translateX(-50%);
     padding: 2px var(--sp-2);
     background: var(--surface-4);
-    border: 1px solid var(--line-control);
-    border-radius: var(--r-2);
+    border-radius: var(--r-1);
+    box-shadow: var(--elev-2);
     font-size: var(--fs-12);
     color: var(--text-soft);
     white-space: nowrap;
     pointer-events: none;
   }
-  .hint { grid-column: 1 / -1; margin: 0; font-size: var(--fs-12); color: var(--text-muted); }
+  .hint { grid-column: 2; margin: 0; max-width: 75ch; font-size: var(--fs-13); color: var(--text-muted); }
   @media (max-width: 700px) {
-    .custom { grid-template-columns: minmax(0, 1fr); }
+    .brackets, .custom { grid-template-columns: minmax(0, 1fr); }
+    .chips { grid-template-columns: repeat(auto-fill, minmax(6.25rem, 1fr)); }
+    .field { max-width: 12rem; }
+    .hint { grid-column: 1; }
   }
 </style>

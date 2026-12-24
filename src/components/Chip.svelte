@@ -51,9 +51,9 @@
     gap: 5px;
     height: 28px;
     padding: 0 var(--sp-3) 0 var(--sp-2);
-    border: 1px solid var(--line-control);
-    border-radius: var(--r-1);
-    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--r-pill);
+    background: var(--surface-3);
     color: var(--text-soft);
     font-family: var(--font-ui);
     font-size: var(--fs-13);
@@ -65,8 +65,7 @@
   .chip.compact { height: 24px; font-size: var(--fs-12); }
   .chip:hover:not(:disabled):not([aria-disabled='true']) {
     color: var(--text-ink);
-    border-color: var(--chip-color, var(--line-control-hover));
-    background: var(--surface-3);
+    background: var(--surface-4);
   }
   .tick {
     width: 12px;
@@ -74,16 +73,16 @@
     display: grid;
     place-items: center;
     border: 1px solid var(--line-control);
-    border-radius: 2px;
+    border-radius: 3px;
     color: transparent;
   }
   .tick svg { width: 9px; height: 9px; }
   .chip.selected {
     color: var(--text-ink);
-    border-color: var(--chip-color, var(--brass-500));
-    background: var(--brass-tint);
+    border-color: color-mix(in srgb, var(--chip-color, var(--accent-500)) 60%, transparent);
+    background: color-mix(in srgb, var(--chip-color, var(--accent-500)) 14%, var(--surface-3));
   }
-  .chip.selected .tick { background: var(--chip-color, var(--brass-400)); border-color: var(--chip-color, var(--brass-400)); color: var(--on-brass); }
+  .chip.selected .tick { background: var(--chip-color, var(--accent-400)); border-color: var(--chip-color, var(--accent-400)); color: var(--on-accent); }
   .num { font-family: var(--font-data); color: var(--text-muted); font-size: var(--fs-12); }
   .chip.static { cursor: default; padding-left: var(--sp-3); }
   .chip:disabled,

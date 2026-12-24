@@ -28,23 +28,23 @@
   input { position: absolute; opacity: 0; width: 16px; height: 16px; margin: 0; }
   .ring {
     position: relative;
-    width: 16px;
-    height: 16px;
+    width: 18px;
+    height: 18px;
     flex: none;
     border: 1px solid var(--line-control);
     border-radius: 50%;
-    background: var(--surface-3);
+    background: var(--surface-1);
   }
   .ring::after {
     content: '';
     position: absolute;
-    inset: 3px;
+    inset: 4px;
     border-radius: 50%;
-    background: var(--brass-400);
+    background: var(--accent-500);
     transform: scale(0);
     transition: transform var(--dur-1) var(--ease-out);
   }
-  input:checked + .ring { border-color: var(--brass-400); }
+  input:checked + .ring { border-color: var(--accent-500); }
   input:checked + .ring::after { transform: scale(1); }
   input:focus-visible + .ring { outline: var(--focus-width) solid var(--focus-ring); outline-offset: var(--focus-offset); }
   input:disabled + .ring { border-color: var(--line-rule); background: transparent; }

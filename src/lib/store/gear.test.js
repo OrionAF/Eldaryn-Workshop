@@ -126,6 +126,26 @@ describe('stone store', () => {
     expect(rosterStore.unsocketStone('oblivion', 'RIFT_CORE')).toBe(true);
   });
 
+  it("the Rift Core's second place: opened first, Oblivion stones only, a stone sits in one place", () => {
+    const [o, p] = [1, 2].map(() => rosterStore.addEnchantStone('oblivion', { type: 'OBLIVION', stats: [] }));
+    const set = () => rosterStore.current.equipment.oblivion;
+    expect(rosterStore.setRiftSocketStone(o)).toBe(false); // closed
+    rosterStore.setRiftSocketOpen(true);
+    rosterStore.socketStone('oblivion', 'HEAD', o);
+    expect(rosterStore.setRiftSocketStone('nope')).toBe(false);
+    expect(rosterStore.setRiftSocketStone(o)).toBe(true);
+    expect([set().enchantSlots.HEAD, set().riftSocket.stone]).toEqual([null, o]);
+    rosterStore.setRiftSocketOpen(true); // already open: the stone stays
+    expect(set().riftSocket.stone).toBe(o);
+    rosterStore.socketStone('oblivion', 'RIFT_CORE', o); // and back
+    expect([set().enchantSlots.RIFT_CORE, set().riftSocket.stone]).toEqual([o, null]);
+    rosterStore.setRiftSocketStone(p);
+    rosterStore.removeEnchantStone('oblivion', p);
+    expect(set().riftSocket).toEqual({ stone: null });
+    rosterStore.setRiftSocketOpen(false);
+    expect(set()).not.toHaveProperty('riftSocket');
+  });
+
   it('removing a stone clears every socket that held it', () => {
     const a = rosterStore.addEnchantStone('base', stone);
     rosterStore.socketStone('set1', 'HEAD', a);

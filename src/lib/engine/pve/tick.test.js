@@ -549,6 +549,13 @@ describe('enemy swing against the minion (L1087238-1087328)', () => {
     run(player({ blockChance: 50 }), mob(), { timers: E_DUE, rng, opts: { minion: minionFor() } });
     expect(rng.draws).toBe(1);
   });
+  it('minion thorns hurt the enemy but are not damage its owner dealt (3.0.9 L1182795-1182870)', () => {
+    const m = minionFor({ hp: 500, maxHp: 500, dominion: { blockChance: 0, damageReduction: 0, thornsPercent: 20 } });
+    const { r } = run(player(), mob(), { timers: E_DUE, rng: scripted([FAIL]), opts: { minion: m } });
+    expect(r.events[1]).toMatchObject({ type: 'minion_thorns', damage: 20 });
+    expect(r.defenderHp).toBe(980);
+    expect(r.attackerDamageDealt).toBe(0);
+  });
   it('mob crit tags the event and uses critDamage', () => {
     const m = minionFor({ hp: 100, maxHp: 500 });
     const { r } = run(player(), mob({ critChance: 50, critDamage: 1.5 }), { timers: E_DUE, rng: scripted([PASS]), opts: { minion: m } });

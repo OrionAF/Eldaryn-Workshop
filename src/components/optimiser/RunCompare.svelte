@@ -7,7 +7,8 @@
   import Banner from '../ui/Banner.svelte';
   import VerdictChip from '../ui/VerdictChip.svelte';
   import { fmtEstimate, fmtContrast, fmtContrastCi, fmtCount, verdictText } from '../../lib/ui/statsFormat.js';
-  import { viewRun, changeText } from '../../lib/ui/optimiserView.js';
+  import FromTo from '../ui/FromTo.svelte';
+  import { viewRun, boardSwap, changeText } from '../../lib/ui/optimiserView.js';
 
   let { a, b } = $props();
 
@@ -22,7 +23,6 @@
     !!a.target?.key && a.target.key === b.target?.key && a.objective?.kind === b.objective?.kind && a.presetId === b.presetId,
   );
   const when = (iso) => (iso ? new Date(iso).toLocaleString() : '');
-  const changesText = (s) => (s.top ? s.top.changes.map(changeText) : []);
 </script>
 
 <div class="compare" data-testid="run-compare">
@@ -31,6 +31,8 @@
       These runs used a different fight, goal or preset, so you cannot compare their numbers directly. Compare what changed instead.
     </Banner>
   {/if}
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (a scrollable region must be focusable) -->
+  <div class="scroll" role="region" aria-label="Run comparison" tabindex="0">
   <table>
     <thead><tr><th scope="col"></th><th scope="col">{a.name}</th><th scope="col">{b.name}</th></tr></thead>
     <tbody>
@@ -57,17 +59,19 @@
         <th scope="row">Changes in the best build</th>
         {#each [A, B] as s (s.run.id)}
           <td>
-            <ul>{#each changesText(s) as t (t)}<li>{t}</li>{:else}<li>none</li>{/each}</ul>
+            <ul>{#each s.top?.changes ?? [] as c (c.id)}<li>{#if boardSwap(c)}<FromTo {c} />{:else}{changeText(c)}{/if}</li>{:else}<li>none</li>{/each}</ul>
           </td>
         {/each}
       </tr>
     </tbody>
   </table>
+  </div>
 </div>
 
 <style>
-  .compare { display: grid; gap: var(--sp-3); }
-  table { border-collapse: collapse; width: 100%; font-size: var(--fs-13); color: var(--text-soft); }
+  .compare { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; min-width: 34rem; font-size: var(--fs-14); color: var(--text-soft); }
   th, td { text-align: left; vertical-align: top; padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--line-hairline); }
   thead th { color: var(--text-ink); }
   tbody th { color: var(--text-muted); font-weight: var(--fw-medium); white-space: nowrap; }

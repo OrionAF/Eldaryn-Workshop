@@ -55,11 +55,14 @@ describe('stoneVerdicts', () => {
 
   it('Oblivion stones also compare on grade and on Power from quality', () => {
     const ob = (id, over) => stone(id, { PVP_ATTACK: 10, PVP_DEFENSE: 10 }, { type: 'OBLIVION', oblivionLevel: 3, quality: 50, ...over });
-    const nine = Array.from({ length: 12 }, (_, i) => ob(`o${String(i).padStart(2, '0')}`)); // the rift has 12 sockets (stones.md §4)
-    expect([...stoneVerdicts([...nine, ob('hi', { oblivionLevel: 4 })]).keys()]).toEqual(['o11']);
-    expect([...stoneVerdicts([...nine, ob('q', { quality: 90 })]).keys()]).toEqual(['o11']);
-    const v = stoneVerdicts([...nine, ob('lo', { oblivionLevel: 2 })]);
-    expect(v.get('lo')).toEqual({ kind: 'surplus', ahead: 12, dust: 5 });
+    // the rift has 12 sockets (stones.md §4) and the Rift Core's second place
+    const full = Array.from({ length: 13 }, (_, i) => ob(`o${String(i).padStart(2, '0')}`));
+    expect([...stoneVerdicts([...full, ob('hi', { oblivionLevel: 4 })]).keys()]).toEqual(['o12']);
+    expect([...stoneVerdicts([...full, ob('q', { quality: 90 })]).keys()]).toEqual(['o12']);
+    const v = stoneVerdicts([...full, ob('lo', { oblivionLevel: 2 })]);
+    expect(v.get('lo')).toEqual({ kind: 'surplus', ahead: 13, dust: 5 });
+    expect(stoneVerdicts([...full.slice(1), ob('lo', { oblivionLevel: 2 })]).size).toBe(0); // it still fits the second place
+    expect(stoneVerdicts([...full, ob('lo', { oblivionLevel: 2 })], [{ enchantSlots: {}, riftSocket: { stone: 'lo' } }]).has('lo')).toBe(false);
   });
 });
 

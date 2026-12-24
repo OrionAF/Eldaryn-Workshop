@@ -21,22 +21,22 @@
 </div>
 
 <style>
-  .field { display: grid; gap: 4px; min-width: 0; }
-  label { font-size: var(--fs-12); font-weight: var(--fw-bold); color: var(--text-soft); }
+  .field { display: grid; gap: var(--field-gap); min-width: 0; }
+  label { font-size: var(--fs-12); font-weight: var(--fw-medium); color: var(--text-muted); }
   textarea {
     min-height: 96px;
     resize: vertical;
     padding: var(--sp-2) var(--sp-3);
-    background: var(--surface-3);
+    background: var(--surface-1);
     color: var(--text-ink);
     border: 1px solid var(--line-control);
     border-radius: var(--r-1);
-    font-family: var(--font-data);
+    font-family: var(--font-code);
     font-size: var(--fs-13);
   }
   textarea:hover { border-color: var(--line-control-hover); }
   textarea::placeholder { color: var(--text-muted); }
   textarea.is-error { border-color: var(--verdict-down); box-shadow: inset 2px 0 0 var(--verdict-down); }
-  textarea:disabled { color: var(--text-disabled); border-color: var(--line-rule); background: var(--surface-2); cursor: not-allowed; }
+  textarea:disabled { color: var(--text-disabled); border-color: var(--line-rule); background: transparent; cursor: not-allowed; }
   .err { font-size: var(--fs-12); color: var(--verdict-down); display: flex; gap: 4px; align-items: center; }
 </style>

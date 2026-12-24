@@ -30,19 +30,19 @@
   .vchip {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    height: 22px;
-    padding: 0 8px;
-    border-radius: var(--r-1);
-    border: 1px solid var(--line-control);
+    gap: 5px;
+    height: 24px;
+    padding: 0 10px;
+    border-radius: var(--r-pill);
+    background: var(--surface-4);
     font-size: var(--fs-12);
-    font-weight: var(--fw-bold);
+    font-weight: var(--fw-medium);
     white-space: nowrap;
     color: var(--verdict-side);
   }
   /* A clear verdict lands (§2.13): the chip settles into place when it resolves from pending. */
-  .up { color: var(--verdict-up); background: var(--verdict-up-tint); border-color: var(--verdict-up); animation: land var(--dur-3) var(--ease-spring); }
-  .down { color: var(--verdict-down); background: var(--verdict-down-tint); border-color: var(--verdict-down); animation: land var(--dur-3) var(--ease-spring); }
-  .muted { color: var(--text-muted); font-weight: var(--fw-medium); border-style: dotted; }
-  .pending { color: var(--text-muted); font-weight: var(--fw-medium); background: transparent; }
+  .up { color: var(--verdict-up); background: var(--verdict-up-tint); animation: land var(--dur-3) var(--ease-spring); }
+  .down { color: var(--verdict-down); background: var(--verdict-down-tint); animation: land var(--dur-3) var(--ease-spring); }
+  .muted { color: var(--text-muted); background: var(--surface-3); }
+  .pending { color: var(--text-muted); background: transparent; }
 </style>

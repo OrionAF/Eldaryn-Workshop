@@ -1,6 +1,6 @@
 <script>
   /** ClassCrest.svelte - the round class mark in the top bar (swords, bow, star, skull; hatched when classless). */
-  let { cls = null, size = 32 } = $props();
+  let { cls = null, size = 36 } = $props();
   const ICON = { WARRIOR: 'swords', SENTINEL: 'bow', MYSTIC: 'star', NECROMANCER: 'skull' };
   const icon = $derived(ICON[cls] ?? null);
 </script>
@@ -42,10 +42,9 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border: 1px solid var(--brass-500);
     border-radius: 50%;
-    color: var(--brass-200);
-    background: var(--surface-3);
+    color: var(--accent-200);
+    background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--accent-500) 30%, transparent), transparent 75%), var(--surface-3);
   }
   .crest.blank {
     background: repeating-linear-gradient(45deg, var(--surface-3), var(--surface-3) 4px, var(--surface-2) 4px, var(--surface-2) 8px);

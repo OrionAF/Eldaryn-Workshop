@@ -204,6 +204,9 @@ describe('block domains', () => {
     expect(offers(pvp)).toBe(true);
     expect(offers(pve)).toBe(false);
     expect(conditionOptionsFor('WARBORN_FURY', 'WARRIOR_DPS', 'pve')).toContain('MY_HP_BELOW_40');
+    // Withering Brand is a buff in Bear form, and a buff's condition is checked in PVE
+    expect(conditionOptionsFor('WITHERING_BRAND', 'MYSTIC_DRUID', 'pve')).toContain('ENEMY_HP_BELOW_40');
+    expect(conditionOptionsFor('WITHERING_BRAND', 'MYSTIC_MAGE', 'pve')).not.toContain('ENEMY_HP_BELOW_40');
   });
 
   it('conditions are a block only from level 54', () => {

@@ -45,8 +45,8 @@
 </script>
 
 <Panel title="Gear & talents" level="primary" scope="preset">
-  <!-- three choices side by side, each as wide as its options (never the panel), hints under each -->
-  <div class="field-row sets">
+  <!-- three choices side by side, a column each, hints under each -->
+  <div class="sets">
   <div class="field gear">
     <span class="label" id="lo-gear-label">Equipment set</span>
     <SegmentedControl
@@ -85,12 +85,11 @@
 </Panel>
 
 <style>
-  .sets { gap: var(--sp-3) var(--sp-6); }
+  .sets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: var(--sp-4) var(--sp-6); align-items: start; }
   .field { display: grid; gap: var(--field-gap); align-content: start; }
-  .gear { width: min(20rem, 100%); }
-  .talent { width: min(16rem, 100%); }
-  .board { width: min(20rem, 100%); display: grid; gap: var(--sp-1); align-content: start; }
-  .label { font-size: var(--fs-12); line-height: var(--field-label-h); font-weight: var(--fw-bold); color: var(--text-soft); }
-  .hint { color: var(--text-muted); font-size: var(--fs-12); }
-  .link { font-size: var(--fs-12); }
+  .gear { justify-items: start; }
+  .talent, .board { display: grid; gap: var(--sp-1); align-content: start; }
+  .label { font-size: var(--fs-12); line-height: var(--field-label-h); font-weight: var(--fw-medium); color: var(--text-soft); }
+  .hint { color: var(--text-muted); font-size: var(--fs-13); }
+  .link { font-size: var(--fs-13); justify-self: start; }
 </style>

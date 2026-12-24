@@ -59,8 +59,8 @@
           <span>{formatMinutes(g.minutes)} of hearth time</span>
           {#if fresh.length}<span>Uses {#each fresh as [id, n], k (id)}{k ? ', ' : ''}<span class="num">{formatCount(n)}</span> {itemName(id)}{/each}</span>{/if}
           {#if kept.length}<span>From earlier steps {#each kept as [id, n], k (id)}{k ? ', ' : ''}<span class="num">{formatFlat(n)}</span> {itemName(id)}{/each}</span>{/if}
+          {#if opens(g).length}<span class="opens">Opens {joinNames(recipeNamesWithSkill(opens(g)))}</span>{/if}
         </p>
-        {#if opens(g).length}<p class="opens">Opens {joinNames(recipeNamesWithSkill(opens(g)))}</p>{/if}
         {#if g.rounds > 1}
           <details>
             <summary>Show the {g.rounds} rounds<span class="visually-hidden"> of {recipeName(g.main.recipe)}, skill {g.from} to {g.to}</span></summary>
@@ -89,23 +89,23 @@
 
 <style>
   .stages { margin: 0; padding: 0; list-style: none; }
-  .stage { display: grid; grid-template: 'skill body when' auto 'skill body act' 1fr / 6.5rem minmax(0, 1fr) minmax(8rem, auto); gap: var(--sp-1) var(--sp-4); padding: var(--sp-3) 0; border-top: 1px solid var(--line-hairline); }
+  .stage { display: grid; grid-template: 'skill body when act' auto / 6.5rem minmax(0, 1fr) 9rem 9.5rem; gap: var(--sp-1) var(--sp-4); padding: var(--sp-2) 0; border-top: 1px solid var(--line-hairline); }
   .stage:first-child { border-top: 0; }
   .skill { grid-area: skill; font-size: var(--fs-16); color: var(--text-muted); white-space: nowrap; }
-  .skill b { color: var(--text-ink); font-weight: 600; }
-  .to { margin: 0 var(--sp-1); color: var(--brass-400); }
-  .body { grid-area: body; display: grid; gap: 2px; align-content: start; }
-  .body p { margin: 0; max-width: 80ch; }
-  .craft { font-size: var(--fs-16); line-height: 1.35; }
-  .prep { color: var(--text-soft); }
+  .skill b { color: var(--text-ink); font-weight: var(--fw-bold); }
+  .to { margin: 0 var(--sp-1); color: var(--text-muted); }
+  .body { grid-area: body; display: grid; gap: 2px; align-content: start; min-width: 0; }
+  .body p { margin: 0; }
+  .craft { font-size: var(--fs-14); }
+  .prep { font-size: var(--fs-14); color: var(--text-soft); }
   .soft { color: var(--text-muted); font-size: var(--fs-13); }
   .meta { display: flex; flex-wrap: wrap; gap: 0 var(--sp-4); font-size: var(--fs-13); color: var(--text-muted); }
-  .opens { font-size: var(--fs-13); color: var(--brass-400); }
+  .opens { color: var(--text-soft); }
   details { font-size: var(--fs-13); }
   summary { width: fit-content; cursor: pointer; color: var(--text-soft); }
   @media (pointer: coarse), (max-width: 700px) { summary { min-height: var(--hit); align-content: center; } }
   .rounds { display: grid; gap: var(--sp-1); margin: var(--sp-1) 0 0; padding-left: var(--sp-5); color: var(--text-soft); }
-  .act { grid-area: act; justify-self: end; }
+  .act { grid-area: act; justify-self: end; align-self: start; }
   .when { grid-area: when; display: grid; align-content: start; justify-items: end; gap: 2px; text-align: right; }
   .day { font-weight: var(--fw-bold); font-variant-numeric: lining-nums tabular-nums; }
   .wait { font-size: var(--fs-12); color: var(--text-muted); }

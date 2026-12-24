@@ -2,7 +2,8 @@
 // Persisted character field: equipment. Shape: rebuild-plan §3 Equip/Item.
 //
 //   Equip = { items: Record<Slot, Item|null>, enchantSlots: Record<Slot, stoneId|null>,   (one socket per slot of the realm)
-//             godstones?: { WEAPON?: {effect, rarity}, OFFHAND?: {effect, rarity} }, forge?: Record<Slot, Forge> }
+//             godstones?: { WEAPON?: {effect, rarity}, OFFHAND?: {effect, rarity} }, forge?: Record<Slot, Forge>,
+//             riftSocket?: { stone: stoneId|null } }   (Oblivion set only)
 //   Item  = { rarity: RarityId|null, itemType: ItemType|null, itemLevel: int|null, quality: 1..100|null,
 //             primaryStats: {attack, hp}, secondaryStats: [{type, value}], conduit: {type, value}|null, forge?: Forge }
 //
@@ -10,6 +11,8 @@
 // Godstone behind. The key is absent without any. build/presetInputs.js hands them to the engine.
 // `forge` (model/forge.js) holds gems, seals and kits: the permanent ones on the set's slots, the temporary ones on
 // the item, so replacing an item loses the temporary ones. Both keys are absent without any.
+// `riftSocket` is the Rift Core's second Enchant Stone place, which a Rift Chisel opens for good (forge.md §1). The key
+// is there only once the place is open; `stone` is null while it is empty.
 //
 // `quality` is derived, never entered: the game's calculateItemQuality over the secondaries at the
 // item's level (gear.md §5), null without an item level or secondaries. `itemType` is the cosmetic
@@ -219,6 +222,16 @@ export function normaliseItem(raw, { cls = null, realm = 'base', report = null, 
   };
 }
 
+/**
+ * The ids of the stones a set wears, each once: its sockets first, then the Rift Core's second place
+ * (port of socketedStoneIds 3.0.9 L990349-990413; riftSocketOf L990271).
+ */
+export function socketedStoneIds(equip) {
+  const ids = new Set(Object.values(equip?.enchantSlots ?? {}).filter(Boolean));
+  if (equip?.riftSocket?.stone) ids.add(equip.riftSocket.stone);
+  return ids;
+}
+
 export function emptyEquip(realm = 'base') {
   const items = {};
   for (const slot of slotsForRealm(realm)) items[slot] = null;
@@ -238,6 +251,10 @@ function normaliseEquip(raw, realm, cls, report) {
   if (godstones) out.godstones = godstones;
   const forge = normaliseSlotForge(raw?.forge, slotsForRealm(realm), cls);
   if (forge) out.forge = forge;
+  if (realm === 'oblivion' && raw?.riftSocket && typeof raw.riftSocket === 'object') {
+    const { stone } = raw.riftSocket;
+    out.riftSocket = { stone: typeof stone === 'string' && stone ? stone : null };
+  }
   return out;
 }
 
@@ -305,7 +322,7 @@ export function migrateEquipmentFromV1(v1Character) {
   return { value, idMap: {} };
 }
 
-/** Sockets must point at a stone in the set's own pool, and one stone fills one slot per set. */
+/** Sockets must point at a stone in the set's own pool, and one stone fills one place per set (the Rift Core's second place gives way). */
 export function reconcileEquipment(character) {
   const eq = character?.equipment;
   if (!eq) return;
@@ -321,5 +338,7 @@ export function reconcileEquipment(character) {
       if (!pool.has(id) || used.has(id)) set.enchantSlots[slot] = null;
       else used.add(id);
     }
+    const rift = set.riftSocket;
+    if (rift?.stone && (!pool.has(rift.stone) || used.has(rift.stone))) rift.stone = null;
   }
 }

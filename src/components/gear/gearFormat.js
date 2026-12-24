@@ -50,12 +50,12 @@ export function flatFieldText(n) {
 
 /** Stone type -> CSS colour tokens (tokens --stone-*). */
 export const STONE_COLOR = {
-  PVE_ATTACK: { color: 'var(--stone-crimson)', tint: 'var(--stone-crimson-tint)' },
-  PVE_DEFENSE: { color: 'var(--stone-verdant)', tint: 'var(--stone-verdant-tint)' },
-  PVP: { color: 'var(--stone-azure)', tint: 'var(--stone-azure-tint)' },
-  ULTIMATE: { color: 'var(--stone-eldaryn)', tint: 'var(--stone-eldaryn-tint)' },
-  MYTHIC: { color: 'var(--stone-mythic)', tint: 'var(--stone-mythic-tint)' },
-  OBLIVION: { color: 'var(--stone-oblivion)', tint: 'var(--stone-oblivion-tint)' },
+  PVE_ATTACK: { color: 'var(--stone-crimson)', tint: 'var(--stone-crimson-tint)', light: 'var(--stone-crimson-light)' },
+  PVE_DEFENSE: { color: 'var(--stone-verdant)', tint: 'var(--stone-verdant-tint)', light: 'var(--stone-verdant-light)' },
+  PVP: { color: 'var(--stone-azure)', tint: 'var(--stone-azure-tint)', light: 'var(--stone-azure-light)' },
+  ULTIMATE: { color: 'var(--stone-eldaryn)', tint: 'var(--stone-eldaryn-tint)', light: 'var(--stone-eldaryn-light)' },
+  MYTHIC: { color: 'var(--stone-mythic)', tint: 'var(--stone-mythic-tint)', light: 'var(--stone-mythic-light)' },
+  OBLIVION: { color: 'var(--stone-oblivion)', tint: 'var(--stone-oblivion-tint)', light: 'var(--stone-oblivion-light)' },
 };
 
 /** Rarity id -> the app.css rarity foreground token. */

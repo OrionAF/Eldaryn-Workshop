@@ -115,10 +115,10 @@
 {/snippet}
 
 <style>
-  .tree { display: grid; gap: var(--sp-2); margin-top: var(--sp-4); padding-top: var(--sp-3); border-top: 1px solid var(--line-rule); }
+  .tree { display: grid; gap: var(--sp-2); margin-top: var(--sp-4); padding-top: var(--sp-3); border-top: 1px solid var(--line-hairline); }
   .tree :global(.btn) { justify-self: start; }
   .head { display: grid; gap: calc(var(--sp-1) * 0.5); }
-  .title { font-size: var(--fs-11); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--text-muted); }
+  .title { font-size: var(--fs-12); color: var(--text-muted); }
   .meta { margin: 0 0 var(--sp-2); font-size: var(--fs-12); color: var(--text-soft); }
   .moves { margin: 0 0 var(--sp-2); padding-left: var(--sp-4); font-size: var(--fs-12); color: var(--text-ink); }
   .legend { display: flex; gap: var(--sp-4); margin: 0 0 var(--sp-2); font-size: var(--fs-12); color: var(--text-soft); }
@@ -131,7 +131,6 @@
     position: fixed;
     z-index: var(--z-tooltip);
     background: var(--surface-4);
-    border: 1px solid var(--line-control);
     border-radius: var(--r-2);
     padding: var(--sp-2) var(--sp-3);
     pointer-events: none;
@@ -139,7 +138,7 @@
     max-width: 15rem;
     font-size: var(--fs-12);
   }
-  .tooltip-title { font-family: var(--font-display); font-size: var(--fs-13); color: var(--brass-200); margin-bottom: var(--sp-1); }
+  .tooltip-title { font-weight: var(--fw-medium); font-size: var(--fs-13); color: var(--text-ink); margin-bottom: var(--sp-1); }
   .tooltip-stat { color: var(--text-ink); }
   .tooltip-boost { color: var(--text-muted); }
   .tooltip-cost { color: var(--text-muted); margin-top: var(--sp-1); }

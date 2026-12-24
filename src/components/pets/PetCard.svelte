@@ -44,19 +44,18 @@
 </script>
 
 <div class="pet-card rarity-card {rarityClass(pet.rarity)}" class:editing>
+  <span class="art"><img class="core-art" src={coreImage(pet.rarity)} alt="" loading="lazy" /></span>
   <h3 class="card-title">{coreName(pet)}</h3>
 
   {#if score}
     <p class="core-score" title={scoreTitle} data-testid="core-score">
       {#if score.grade}
         <span class="roll-grade grade-{score.grade}">{score.grade}</span>
-        <span class="num">Score {pct(score.score)}</span>
+        <span class="score-main">Score <span class="num">{pct(score.score)}</span></span>
       {/if}
       <span class="score-parts">{#if score.grade}Stats <span class="num">{pct(score.fit)}</span>{' · '}{/if}Roll <span class="num">{pct(score.roll)}</span></span>
     </p>
   {/if}
-
-  <img class="core-art" src={coreImage(pet.rarity)} alt="" loading="lazy" />
 
   <table class="core-stats" data-testid="core-stats">
     <thead>
@@ -110,76 +109,90 @@
     padding: var(--sp-3);
     min-width: 0;
   }
-  .pet-card.editing { outline: 2px solid var(--brass-400); outline-offset: -2px; }
+  .pet-card.editing { outline: 2px solid var(--accent-500); outline-offset: -2px; }
+  /* The art stands in a dark niche, lit from below by the core's rarity. */
+  .art {
+    display: grid;
+    place-items: center;
+    height: 96px;
+    border-radius: var(--r-1);
+    background:
+      radial-gradient(60% 75% at 50% 85%, color-mix(in srgb, var(--r-edge, transparent) 32%, transparent), transparent),
+      var(--surface-1);
+  }
+  .core-art { display: block; width: 80px; height: 80px; object-fit: contain; }
   .card-title {
     margin: 0;
-    font-family: var(--font-display);
+    font-family: var(--font-ui);
     font-size: var(--fs-14);
+    font-weight: var(--fw-medium);
     text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
     color: var(--r-up, var(--text-ink));
   }
-  .core-art { display: block; width: 84px; height: 84px; margin: 0 auto; object-fit: contain; }
+  /* The score is the card's one strong figure; its two parts sit under it. */
+  .core-score { margin: 0; display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; column-gap: var(--sp-2); font-size: var(--fs-12); color: var(--text-muted); }
+  .score-main { font-size: var(--fs-13); color: var(--text-soft); }
+  .score-main .num { font-size: var(--fs-20); font-weight: var(--fw-bold); }
+  .score-parts { flex-basis: 100%; text-align: center; }
+  .score-parts .num { color: var(--text-soft); }
   .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; color: var(--text-ink); }
-  /* Stat names take the free width (and ellipsize); the number columns size to their numbers, so every
-     card's columns line up and nothing wraps. */
-  .core-stats {
-    width: 100%;
-    border-collapse: collapse;
-    table-layout: auto;
-    background: var(--surface-1);
-    border-radius: var(--r-2);
-    font-size: var(--fs-12);
-  }
-  .core-stats th, .core-stats td { padding: 3px var(--sp-2); }
+  /* Stat names take the free width (and ellipsize); the number columns have one width, so the columns of
+     every card in a row line up. */
+  .core-stats { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: var(--fs-13); }
+  .core-stats th, .core-stats td { padding: 3px 0 3px var(--sp-2); }
+  .core-stats th:first-child { padding-left: 0; }
   .core-stats thead th {
-    padding-top: var(--sp-2);
-    font-size: var(--fs-11);
-    font-weight: var(--fw-bold);
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
+    font-size: var(--fs-12);
+    font-weight: var(--fw-regular);
     color: var(--text-muted);
     text-align: right;
     white-space: nowrap;
   }
+  .core-stats thead th:not(:first-child) { width: 8ch; box-sizing: content-box; }
   /* row headers are stat names, not the global th micro label */
   .core-stats tbody th[scope='row'] {
-    width: 100%;
-    max-width: 0;
     text-align: left;
     font-family: var(--font-ui);
-    font-size: var(--fs-12);
+    font-size: var(--fs-13);
     font-weight: var(--fw-regular);
-    letter-spacing: normal;
-    text-transform: none;
     color: var(--text-soft);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .core-stats td { text-align: right; white-space: nowrap; }
-  .core-stats td.scaled { color: var(--brass-200); }
+  .core-stats td.scaled { color: var(--text-ink); }
+  .core-stats td:not(.scaled):not(.none) { color: var(--text-soft); }
   .sec-head th {
     padding-top: var(--sp-2);
     text-align: left;
-    font-size: var(--fs-11);
-    font-weight: var(--fw-bold);
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
-    color: var(--text-soft);
+    font-size: var(--fs-12);
+    font-weight: var(--fw-regular);
+    color: var(--text-muted);
     border-top: 1px solid var(--line-hairline);
   }
-  .sec-head .num { color: var(--text-soft); }
-  .core-stats tbody:last-child tr:last-child > * { padding-bottom: var(--sp-2); }
-  .sec-name { color: var(--text-muted); }
-  .sec-name.fit-high { color: var(--brass-200); }
-  .sec-name.fit-low { opacity: 0.6; }
+  .sec-head .num { color: var(--text-muted); }
+  .sec-name { color: var(--text-soft); }
+  .sec-name.fit-high { color: var(--accent-200); font-weight: var(--fw-medium); }
+  .sec-name.fit-low { color: var(--text-muted); }
   .none { color: var(--text-muted); text-align: left !important; }
-  .core-score { margin: 0; display: flex; align-items: baseline; justify-content: center; gap: var(--sp-2); font-size: var(--fs-11); color: var(--text-muted); }
-  .core-score .num { font-size: var(--fs-11); }
   .stat-bar { display: block; height: 2px; margin-top: 2px; background: var(--line-hairline); border-radius: 1px; overflow: hidden; }
-  .stat-fill { display: block; height: 100%; background: var(--r-up, var(--brass-400)); }
-  .card-foot { display: flex; align-items: center; gap: var(--sp-1); margin-top: auto; padding-top: var(--sp-2); border-top: 1px solid var(--line-hairline); }
-  /* the menu button takes the free width and ellipsizes a long preset list; Edit keeps its size */
+  .stat-fill { display: block; height: 100%; background: color-mix(in srgb, var(--r-up, var(--text-muted)) 55%, transparent); }
+  .card-foot { display: flex; align-items: center; gap: var(--sp-2); margin-top: auto; padding-top: var(--sp-2); }
+  /* the menu button takes the free width and ellipsizes a long preset list; Edit keeps its size at the far end */
   .card-foot :global(.preset-menu) { flex: 1; min-width: 0; }
   .card-foot :global(.preset-menu > button) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Phone: the niche beside the name and score, so a card is not mostly art. */
+  @media (max-width: 700px) {
+    .pet-card { display: grid; grid-template-columns: 72px minmax(0, 1fr); column-gap: var(--sp-3); }
+    .art { grid-column: 1; grid-row: 1 / span 2; height: 72px; align-self: center; }
+    .core-art { width: 56px; height: 56px; }
+    .card-title { grid-column: 2; text-align: left; align-self: end; }
+    .core-score { grid-column: 2; justify-content: flex-start; }
+    .score-parts { text-align: left; }
+    .core-stats, .card-foot { grid-column: 1 / -1; }
+  }
 </style>

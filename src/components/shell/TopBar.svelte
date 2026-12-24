@@ -2,14 +2,17 @@
   /**
    * TopBar.svelte - the global chrome (ia.md §2.1, design-system §4.1): brand, G1 character switcher,
    * G2 preset + realm, the Jobs pill slot (filled by the job store slice), save state, G5 activity
-   * bell and G6 settings (import lives in Settings, Advanced). Sticky, one row; collapses by CSS only. It turns
-   * violet while the character is in the Oblivion realm, so the realm stays visible once RealmStrip scrolls away.
+   * bell and G6 settings (import lives in Settings, Advanced). Sticky, one row; collapses by CSS only. Its lamp
+   * and edge turn violet while the character is in the Oblivion realm, so the realm stays visible once RealmStrip
+   * scrolls away.
    */
   import { rosterStore } from '../../lib/rosterStore.svelte.js';
   import { activeRealmOf } from '../../lib/model/oblivion.js';
   import { notifications } from '../../lib/notify.svelte.js';
   import CharacterSwitcher from './CharacterSwitcher.svelte';
   import ContextControls from './ContextControls.svelte';
+  import NavIcon from './NavIcon.svelte';
+  import Lantern from './Lantern.svelte';
   import SaveState from './SaveState.svelte';
   import ActivityDrawer from './ActivityDrawer.svelte';
 
@@ -22,7 +25,7 @@
 
 <header class="topbar" class:rift={activeRealmOf(rosterStore.current) === 'oblivion'}>
   <a class="brand" href={brandHref}>
-    <span class="mark" aria-hidden="true">◆</span>
+    <Lantern />
     <span class="word">Eldaryn Workshop</span>
   </a>
   <div class="who"><CharacterSwitcher /></div>
@@ -37,10 +40,10 @@
     aria-expanded={activityOpen}
     onclick={() => (activityOpen = !activityOpen)}
   >
-    <span aria-hidden="true">◉</span>
+    <NavIcon name="bell" size={20} />
     {#if unread > 0}<span class="unread" aria-hidden="true"></span>{/if}
   </button>
-  <a class="icon-btn" href="#/settings" aria-label="Data and settings"><span aria-hidden="true">⚙</span></a>
+  <a class="icon-btn" href="#/settings" aria-label="Data and settings"><NavIcon name="settings" size={20} /></a>
 </header>
 
 <ActivityDrawer bind:open={activityOpen} />
@@ -54,25 +57,23 @@
     align-items: center;
     gap: var(--sp-4);
     height: var(--topbar-h);
-    padding: 0 var(--sp-4);
+    padding: 0 var(--sp-4) 0 var(--sp-5);
     background: var(--surface-1);
-    border-bottom: 1px solid var(--brass-700);
   }
-  .topbar.rift { background: var(--rarity-oblivion-bg); border-bottom: 2px solid var(--frame-oblivion); }
+  .topbar.rift { background: linear-gradient(90deg, color-mix(in srgb, var(--accent-500) 13%, transparent), transparent 70%), var(--surface-1); }
   .brand {
     display: inline-flex;
     align-items: center;
     gap: var(--sp-2);
     font-family: var(--font-display);
     font-weight: 700;
-    font-size: var(--fs-16);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--brass-200);
+    font-size: var(--fs-20);
+    line-height: 1;
+    color: var(--text-ink);
     text-decoration: none;
     white-space: nowrap;
   }
-  .mark { color: var(--ember-500); }
+  .brand:hover { color: var(--accent-200); }
   .spacer { flex: 1; }
   .who { min-width: 0; }
   .ctx { min-width: 0; display: contents; }
@@ -87,14 +88,14 @@
     height: var(--control-h);
     padding: 0;
     background: none;
-    border: 1px solid transparent;
+    border: 0;
     border-radius: var(--r-1);
     color: var(--text-soft);
     text-decoration: none;
     cursor: pointer;
   }
-  .icon-btn:hover { background: var(--surface-3); border-color: var(--line-control-hover); color: var(--text-ink); }
-  .unread { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--ember-500); }
+  .icon-btn:hover { background: var(--surface-3); color: var(--text-ink); }
+  .unread { position: absolute; top: 4px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent-500); box-shadow: 0 0 0 2px var(--surface-1); }
 
   @media (max-width: 1100px) {
     .topbar { gap: var(--sp-3); }

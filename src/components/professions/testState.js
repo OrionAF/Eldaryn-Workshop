@@ -13,7 +13,7 @@ export function fakeState({ pathId = 'BLACKSMITHING:WEAPONSMITHING', me: mine = 
   const me = cleanCrafting({ profession: path.profession, specialization: path.specialization, band: 'D', raid: 'raid_3', raidSteps: 6, ...mine });
   const setup = normaliseCraftingSetup({ target: 100, ...own });
   const start = { skill: me.skill, xp: me.xp };
-  const params = { ...path, ...start, target: setup.target, goal: setup.goal, market: setup.goal === 'days' && setup.market, forge: me.forge, stash: me.stash, band: me.band, raid: me.raid, raidSteps: me.raidSteps, prices: setup.prices };
+  const params = { ...path, ...start, target: setup.target, goal: setup.goal, market: setup.goal === 'days' && setup.market, forge: me.forge, stash: me.stash, band: me.band, raid: me.raid, raidSteps: me.raidSteps, villageCamp: me.villageCamp, prices: setup.prices };
   const plan = planRoute(routeInput(params));
   const route = plan.ok ? plan : (plan.partial ?? null);
   const calls = Object.fromEntries(['saveSetup', 'openPath', 'edit', 'setPrice', 'setStash', 'setSkill', 'setXp', 'takeUpPath', 'useGuestDraft', 'finishStages', 'undoStage', 'leaveOutDrops'].map((k) => [k, vi.fn()]));

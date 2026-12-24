@@ -19,7 +19,7 @@ import { resolveSlotForge } from '../engine/sources/forge.js';
 import { sigilBySpecies } from '../game/sigils.js';
 import { transcendenceBoard } from '../game/transcendence.js';
 import { boardKeyFor } from '../transcendence.js';
-import { isMultiplierStat } from '../model/equipment.js';
+import { isMultiplierStat, socketedStoneIds } from '../model/equipment.js';
 import { effectiveTranscendencePreset, ancientActive, UNLOCK_LEVELS } from '../model/legality.js';
 
 /** The fortress group -> the catalogue id that stands for it (each group counts once). */
@@ -41,13 +41,12 @@ export function presetSpec(character, preset) {
   return character?.talentSets?.[preset?.talentSet === 1 ? 1 : 0]?.spec ?? null;
 }
 
-/** Stones socketed in a set (one entry per filled socket), resolved from the realm's pool. */
+/** Stones socketed in a set (each once, the Rift Core's second place included), resolved from the realm's pool. */
 export function equippedStones(character, setKey) {
   const pool = setKey === 'oblivion' ? character.oblivionEnchantStones : character.enchantStones;
   const byId = new Map((pool ?? []).map((s) => [s.id, s]));
-  const slots = character.equipment?.[setKey]?.enchantSlots ?? {};
-  return Object.values(slots)
-    .map((id) => (id ? byId.get(id) : null))
+  return [...socketedStoneIds(character.equipment?.[setKey])]
+    .map((id) => byId.get(id))
     .filter(Boolean)
     .map(withOblivionPower);
 }

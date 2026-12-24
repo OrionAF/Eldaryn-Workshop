@@ -30,7 +30,11 @@ export function jobSignature({ characterKey = '', presetId = '', inputs = '' } =
   return JSON.stringify([characterKey, presetId, inputs]);
 }
 
-let seq = 1;
+// Unique across sessions: a saved checkpoint is keyed by its job's id, so a counter restarting at 1 would collide.
+const newId = () => `job-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+// tool -> hook for every finished job of that tool, restored ones included (those have no `onFinish`). Registered at
+// module load by the page that owns the tool, so __resetJobs keeps it.
+const toolFinishHooks = new Map();
 let jobs = $state([]);
 let persistCheckpoints = $state(readFlag());
 let runner = runOptimizerTask;
@@ -115,10 +119,12 @@ function settle(id, status, { result, error } = {}) {
   if (status === 'finished') {
     job.checkpoint = null;
     job.resumeFrom = null;
-    try {
-      job.onFinish?.(job);
-    } catch {
-      // a failing hook must not unsettle the job
+    for (const hook of [job.onFinish, toolFinishHooks.get(job.tool)]) {
+      try {
+        hook?.(job);
+      } catch {
+        // a failing hook must not unsettle the job
+      }
     }
   }
   if (status === 'cancelled' && persistCheckpoints && job.checkpoint) saveCheckpoint(job);
@@ -151,7 +157,7 @@ function saveCheckpoint(job) {
  */
 export function startJob(spec) {
   const job = {
-    id: `job-${seq++}`,
+    id: newId(),
     tool: spec.tool,
     title: spec.title,
     context: spec.context ?? '',
@@ -182,6 +188,11 @@ export function startJob(spec) {
   if (spec.notice) notify(spec.notice, { kind: 'info', key: job.id });
   pump();
   return job.id;
+}
+
+/** Run `fn(job)` each time a job of `tool` finishes, wherever the user is; a restored job too. */
+export function setToolFinishHook(tool, fn) {
+  toolFinishHooks.set(tool, fn);
 }
 
 /** Soft cancel. A queued job is cancelled at once (nothing to checkpoint). */
@@ -301,9 +312,9 @@ export async function restoreInterrupted() {
   const records = await db.all();
   let n = 0;
   for (const r of records ?? []) {
-    if (!r?.request || jobs.some((j) => j.restoredFrom === r.id)) continue;
+    if (!r?.request || jobs.some((j) => j.id === r.id)) continue;
     jobs.push({
-      id: `job-${seq++}`,
+      id: r.id, // the record's own key, so dismissing or finishing the job removes that record
       restoredFrom: r.id,
       tool: r.tool,
       title: r.title,
@@ -360,7 +371,6 @@ export function __resetJobs({ run = runOptimizerTask, checkpointDb = createCheck
   handles.clear();
   debugLogs.clear();
   jobs = [];
-  seq = 1;
   runner = run;
   restoredResolver = null;
   db = checkpointDb;

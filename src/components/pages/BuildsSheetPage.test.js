@@ -250,3 +250,30 @@ it('Paste stats merges the read lines into the preset sheet and keeps rows it do
   click(document.querySelector('[data-testid="paste-apply"]'));
   expect(preset().sheet.values).toEqual({ totalHp: 900, totalAttack: 48124, totalCritChance: 6.2 });
 });
+
+it('Undo of an absorb stays with the character it was made on', () => {
+  const first = rosterStore.current.id;
+  enter('totalAttack', String(Math.round(computePresetStats(rosterStore.current).computed.totalAttack) + 400));
+  const baseBefore = rosterStore.current.baseResidual.attack;
+  click(btn('Add the difference to base stats'));
+  click(btn('Add'));
+  rosterStore.addCharacter('Other', 'WARRIOR'); // the page stays mounted when the top bar switches character
+  flushSync();
+  expect(rosterStore.current.id).not.toBe(first);
+  expect(btn('Undo')).toBeUndefined();
+  rosterStore.selectCharacter(first);
+  flushSync();
+  click(btn('Undo'));
+  expect(rosterStore.current.baseResidual.attack).toBe(baseBefore);
+});
+
+it("Undo of an absorb is gone once another tab's data is in place", () => {
+  enter('totalAttack', String(Math.round(computePresetStats(rosterStore.current).computed.totalAttack) + 400));
+  click(btn('Add the difference to base stats'));
+  click(btn('Add'));
+  expect(btn('Undo')).toBeDefined();
+  const key = 'eldaryn_optimiser_state_v2';
+  window.dispatchEvent(new StorageEvent('storage', { key, newValue: localStorage.getItem(key) }));
+  flushSync();
+  expect(btn('Undo')).toBeUndefined();
+});

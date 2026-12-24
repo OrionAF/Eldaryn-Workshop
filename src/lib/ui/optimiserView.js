@@ -7,6 +7,7 @@ import { fmtCount, fmtScalar, fmtSigned, fmtEstimate, fmtContrast, fmtContrastCi
 import { formatFlat, formatRate } from '../format.js';
 import { resolveEffort } from '../search/search.js';
 import { SCOPES } from '../search/patch.js';
+import { fewestReaching } from '../search/result.js';
 
 /**
  * Measured cost of the Quick level on the Warrior fixture (simulation.md §Cost: measured before the A5
@@ -188,12 +189,13 @@ export function targetStanding(row, target) {
 
 /**
  * The win rate a goal's headline talks about: the current build's when it already clears, else the leading
- * row's (search.js goalOf: the first row, or the current build when there is none; for the highest chance to
+ * row's (search.js goalOf: the fewest-changes row that reaches the target, else the first row, or the current build
+ * when there is none; for the highest chance to
  * win, the first row shown better than the current build); null without a goal or a rate.
  */
 export function goalWinRate(view) {
   if (!view?.goal) return null;
-  const lead = view.goal.mode === 'max' ? view.rows.find((r) => r.vsBaseline?.verdict === 'better') : view.rows[0];
+  const lead = view.goal.mode === 'max' ? view.rows.find((r) => r.vsBaseline?.verdict === 'better') : (fewestReaching(view.rows) ?? view.rows[0]);
   const row = view.goal.status === 'already' ? view.baseline : (lead ?? view.baseline);
   const rate = row?.aux?.winRate?.est;
   return finite(rate) ? rate : null;
@@ -316,6 +318,18 @@ export const DIMENSION_LABEL = Object.freeze({
 });
 const GLYPH_DIMENSION = /^(minor|major|mythic)Glyphs$/;
 const TIER_WORD = { minor: 'Minor', major: 'Major', mythic: 'Mythic' };
+
+const NODES_IN_FULL = 6;
+/**
+ * A board change that moves more nodes than fit in a sentence, as lists: {off, on, net}; null for every other change.
+ * `net` is what the board's stats gain and lose; a run saved before it was kept has ''.
+ */
+export function boardSwap(c) {
+  if (c?.dimension !== 'boardAllocation') return null;
+  const list = (s, none) => (s && s !== none ? s.split('; ') : []);
+  const off = list(c.from, 'No removed nodes'), on = list(c.to, 'No added nodes');
+  return off.length + on.length > NODES_IN_FULL ? { off, on, net: c.net ?? '' } : null;
+}
 
 /** A change as one line: a talent change lists only the points that moved (`moved`, backlog §6). */
 export const changeText = (c) => `${c.label}: ${c.toLines?.join('; ') || c.moved || `${c.from} → ${c.to}`}`;
@@ -518,7 +532,9 @@ export function applyPlan(row, excluded = []) {
   row.writes.forEach((g, i) => {
     if (!off.has(i)) return;
     if (g.scope !== 'character') return;
-    if (g.changeIds.some((id) => id.startsWith('talents:'))) cand.talentAllocation = null;
+    // this group is only there when the board is otherwise the saved one (effect.js writesOf)
+    if (g.owner?.freesNodes) delete cand.boardAllocation;
+    else if (g.changeIds.some((id) => id.startsWith('talents:'))) cand.talentAllocation = null;
     else if (g.changeIds.some((id) => id.startsWith('stones:'))) delete cand.stoneAssignment;
     else if (g.changeIds.some((id) => id.startsWith('forge:'))) delete cand.forgePieces;
     else if (g.changeIds.some((id) => id.startsWith('board:'))) delete cand.boardAllocation;
@@ -561,6 +577,17 @@ export function sideEffectsOf(row, excluded = []) {
 
 /** The change objects a write group covers, in row order. */
 export const changesOfGroup = (row, group) => row.changes.filter((c) => group.changeIds.includes(c.id));
+
+/**
+ * "Also frees idle Ancient node (13, -25): ..." for a write group that gives idle nodes back (effect.js writesOf),
+ * '' for any other group, and for every group of a run saved before the entry existed.
+ */
+export function freesNodesText(group) {
+  const nodes = Array.isArray(group?.owner?.freesNodes) ? group.owner.freesNodes : [];
+  if (!nodes.length) return '';
+  const one = nodes.length === 1;
+  return `Also frees idle Ancient node${one ? '' : 's'} ${nodes.map((n) => n.at).join(', ')}: no preset on this board equips ${one ? 'its sigil' : 'their sigils'}.`;
+}
 
 // ---- tray and header text -------------------------------------------------------------------
 
@@ -640,6 +667,7 @@ export function resultText(view, presetName = 'this build') {
     ].filter(Boolean).join(' · ');
     lines.push('', `Rank ${rank}: ${head}`);
     for (const c of row.changes) lines.push(`- ${changeText(c)}`);
+    for (const g of row.writes ?? []) if (freesNodesText(g)) lines.push(`- ${freesNodesText(g)}`);
   }
   return lines.join('\n');
 }

@@ -1,6 +1,7 @@
 // The Verify tab's panel for every fight it knows (the arena cases are in pages/ToolsDuelPage.test.js).
 import { it, expect, afterEach } from 'vitest';
 import { flushSync } from 'svelte';
+import { createClassComponent } from 'svelte/legacy';
 import { setup, click } from '../ui/testkit.js';
 import VerifyFightLog from './VerifyFightLog.svelte';
 import dungeon from '../../lib/__fixtures__/real/dungeon-run-mystic-d4s8.json';
@@ -208,6 +209,20 @@ it('an Arena log from the feed: checked against the saved opponent it names and 
   const sides = text('arena-sides');
   expect(sides).toContain('This fight was against Tin Can, one of your saved opponents.');
   expect(sides).toMatch(/of yours, BOSS fits this log best \(PVP: \d+ differences?\)\. The Duel tab has PVP picked\./);
+});
+
+it('switching character holds the loaded log against the new one, not the last one', () => {
+  const { character, pvp, other, log } = arenaCase();
+  const named = { ...log, opponentId: 'a'.repeat(24) };
+  const target = document.body.appendChild(document.createElement('div'));
+  const app = createClassComponent({ component: VerifyFightLog, target, props: { handoff: { text: JSON.stringify(named), n: 1 }, character, duel: { presetId: pvp.id, opponent: other } } });
+  view = { q: (s) => target.querySelector(s), done() { app.$destroy(); target.remove(); } };
+  flushSync();
+  expect(text('replay-checked')).toContain('against BOSS vs Tin Can');
+  app.$set({ character: { ...characterOf(warrior), id: 'someone-else', opponents: [] }, duel: null });
+  flushSync();
+  expect(text('replay-checked')).not.toContain('Tin Can');
+  expect(text('arena-sides')).toBeNull();
 });
 
 it('an Arena log that names nobody: the Duel tab\'s opponent is used, and the report says differences are expected', () => {

@@ -41,7 +41,7 @@
     top: 50%;
     height: 6px;
     margin-top: -3px;
-    border-radius: 1px;
+    border-radius: var(--r-pill);
     background: color-mix(in srgb, var(--fc) 45%, transparent);
     border: 1px solid var(--fc);
     box-sizing: border-box;
@@ -53,9 +53,9 @@
     width: 10px;
     height: 10px;
     margin: -5px 0 0 -5px;
-    transform: rotate(45deg);
+    border-radius: 50%;
     background: var(--fc);
-    border: 1.5px solid var(--surface-0);
+    border: 2px solid var(--surface-2);
     box-sizing: border-box;
   }
   .is-up { --fc: var(--verdict-up); }

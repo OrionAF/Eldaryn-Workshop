@@ -27,8 +27,10 @@ it('draws damage as bars, other events as marks, a death glyph and a time-up lin
   const { target, cleanup } = render({ events: FIXTURE, attackerName: 'Boss Preset', defenderName: 'Rival' });
 
   expect(target.querySelectorAll('rect').length).toBe(2); // the two damage rows
-  expect(target.querySelectorAll('circle').length).toBe(4); // regen, spell cast, blinded, avoided
-  expect(target.querySelectorAll('text').length).toBe(1); // the death
+  expect([...target.querySelectorAll('[data-mark]')].map((m) => m.dataset.mark)).toEqual(['heal', 'spell', 'status', 'avoid', 'death']);
+  // each kind has a shape of its own, in the strip and the legend: colour is not the only difference
+  const legend = [...target.querySelectorAll('.legend path')].map((p) => p.getAttribute('d'));
+  expect(new Set(legend).size).toBe(8);
   expect(target.querySelectorAll('svg > line').length).toBe(3); // two lane baselines + the time-up line
   expect(target.querySelectorAll('title').length).toBe(FIXTURE.length);
   const titles = [...target.querySelectorAll('title')].map((t) => t.textContent);

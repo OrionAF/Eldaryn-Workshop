@@ -224,6 +224,24 @@ describe('through the character', () => {
     expect(c.equipment.oblivion.enchantSlots.CHEST).toBe('o1');
   });
 
+  it("the Rift Core's second stone place: Oblivion set only, absent while closed, never a stone twice", () => {
+    const load = (equipment) => {
+      const c = newCharacter('A', 'WARRIOR');
+      c.oblivionEnchantStones = ['o1', 'o2'].map((id) => ({ id, type: 'OBLIVION', quality: 50, oblivionLevel: 1, stats: [] }));
+      Object.assign(c.equipment.oblivion, equipment);
+      return normaliseCharacter(JSON.parse(JSON.stringify(c))).equipment;
+    };
+    expect(load({}).oblivion).not.toHaveProperty('riftSocket');
+    expect(load({ riftSocket: 7 }).oblivion).not.toHaveProperty('riftSocket');
+    expect(load({ riftSocket: { stone: 'o2' }, enchantSlots: { HEAD: 'o1' } }).oblivion.riftSocket).toEqual({ stone: 'o2' });
+    expect(load({ riftSocket: { stone: 'gone' } }).oblivion.riftSocket).toEqual({ stone: null });
+    const twice = load({ riftSocket: { stone: 'o1' }, enchantSlots: { HEAD: 'o1' } }).oblivion;
+    expect([twice.enchantSlots.HEAD, twice.riftSocket.stone]).toEqual(['o1', null]);
+    const c = newCharacter('A', 'WARRIOR');
+    c.equipment.set1.riftSocket = { stone: null };
+    expect(normaliseCharacter(c).equipment.set1).not.toHaveProperty('riftSocket');
+  });
+
   it('a character round-trips through normaliseRoster unchanged', () => {
     const c = newCharacter('A', 'WARRIOR');
     const riftCore = { ...legendary, rarity: 'OBLIVION', itemType: 'RIFTFORGED', itemLevel: 300, conduit: { type: 'DARK', value: 60 } };

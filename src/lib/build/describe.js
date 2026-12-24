@@ -111,7 +111,7 @@ export function describeBuild(character, presetOrId, { realm = 'base', talentAll
   // Conditions the Fighter applies: only from the level gate on, and never the default (fighter.js).
   const cond = (sp) => character.sigils.owned[sp].condition;
   const gated = (character.level ?? 100) >= SIGIL_CONDITIONS_LEVEL;
-  const conds = gated ? equipped.filter((sp) => cond(sp) && cond(sp) !== DEFAULT_CONDITION).map((sp) => `${sigilName(sp)}: ${conditionLabel(cond(sp))}`) : [];
+  const conds = gated ? equipped.filter((sp) => cond(sp) && cond(sp) !== DEFAULT_CONDITION).map((sp) => `${sigilName(sp)}: ${conditionLabel(cond(sp), sp)}`) : [];
   lines.push(line('Conditions', join(conds)));
 
   const glyphCount = Object.keys(tr?.glyphs ?? {}).length;

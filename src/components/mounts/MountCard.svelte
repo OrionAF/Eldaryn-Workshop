@@ -51,12 +51,9 @@
 </script>
 
 <div class="mount-card rarity-card {rarityClass(mount.rarity)}" data-mount-id={mount.id}>
+  <span class="art">{#if art}<img class="mount-art" src={art} alt="" loading="lazy" />{/if}</span>
   <h3 class="card-title">{species?.name ?? mount.species}</h3>
-  <span class="badge">{mount.rarity}</span>
-
-  {#if art}
-    <img class="mount-art" src={art} alt="" loading="lazy" />
-  {/if}
+  <span class="rarity">{mount.rarity}</span>
 
   <StarRating
     value={mount.level}
@@ -90,7 +87,7 @@
             {@const info = slot.glyph ? glyphTypeInfo(slot.glyph.glyphType) : null}
             <button
               type="button"
-              class="socket"
+              class="socket {slot.glyph ? rarityClass(slot.glyph.rarity) : ''}"
               class:filled={!!slot.glyph}
               title={slot.label}
               aria-label="{TIER_LABELS[slot.tier]} socket {slot.index + 1}: {slot.label}"
@@ -110,7 +107,7 @@
 
   <div class="card-foot">
     <PresetMenu label="Used in" items={rideItems} onselect={(id) => onRide(id)} />
-    <ConfirmButton variant="danger" size="small" label="Remove" confirmLabel="Confirm remove" onConfirm={onRemove} />
+    <ConfirmButton variant="ghost" size="small" label="Remove" confirmLabel="Confirm remove" onConfirm={onRemove} />
   </div>
 </div>
 
@@ -122,36 +119,47 @@
     padding: var(--sp-3);
     min-width: 0;
   }
-  .card-title { margin: 0; font-family: var(--font-display); font-size: var(--fs-14); text-align: center; color: var(--r-up, var(--text-ink)); }
-  .badge {
-    align-self: center;
-    padding: 1px var(--sp-2);
-    border: 1px solid var(--line-control);
-    border-radius: var(--r-pill);
-    color: var(--r-up, var(--text-muted));
-    font-size: var(--fs-11);
-    font-weight: var(--fw-bold);
-    letter-spacing: var(--track-label);
-    text-transform: uppercase;
+  /* The art stands in a dark niche, lit from below by the mount's rarity. */
+  .art {
+    display: grid;
+    place-items: center;
+    height: 104px;
+    border-radius: var(--r-1);
+    background:
+      radial-gradient(60% 75% at 50% 85%, color-mix(in srgb, var(--r-edge, transparent) 32%, transparent), transparent),
+      var(--surface-1);
   }
-  .mount-art { display: block; width: 96px; height: 96px; margin: 0 auto; object-fit: contain; border-radius: var(--r-2); }
+  .mount-art { display: block; width: 96px; height: 96px; object-fit: contain; }
+  .card-title {
+    margin: 0;
+    font-family: var(--font-ui);
+    font-size: var(--fs-14);
+    font-weight: var(--fw-medium);
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--r-up, var(--text-ink));
+  }
+  .rarity { align-self: center; margin-top: calc(-1 * var(--sp-2)); font-size: var(--fs-12); color: var(--text-muted); }
   .stats { display: grid; gap: var(--sp-2); min-width: 0; }
   /* name | field on one line, the slider over the roll range under them */
   .stat-row { display: grid; grid-template-columns: minmax(0, 1fr) 5.5rem; align-items: center; gap: 2px var(--sp-2); min-width: 0; }
-  .stat-name { font-size: var(--fs-12); font-weight: var(--fw-bold); color: var(--text-soft); }
-  .roll { margin: 0; font-size: var(--fs-11); color: var(--text-muted); }
+  .stat-name { font-size: var(--fs-13); color: var(--text-soft); }
+  .roll { margin: 0; font-size: var(--fs-12); color: var(--text-muted); }
   .stat-num { font-family: var(--font-data); font-variant-numeric: tabular-nums; color: var(--text-soft); }
   .slider-row { grid-column: 1 / -1; display: grid; grid-template-columns: 3ch minmax(0, 1fr) 3ch; align-items: center; gap: var(--sp-2); min-width: 0; }
-  .bound { font-family: var(--font-data); font-variant-numeric: tabular-nums; font-size: var(--fs-11); color: var(--text-muted); text-align: center; }
-  .sockets { display: flex; gap: var(--sp-3); justify-content: center; padding-top: var(--sp-2); border-top: 2px solid var(--frame-mount); }
-  .socket-group { display: grid; justify-items: center; gap: 2px; }
+  .bound { font-family: var(--font-data); font-variant-numeric: tabular-nums; font-size: var(--fs-12); color: var(--text-muted); text-align: center; }
+  .sockets { display: flex; gap: var(--sp-3); justify-content: center; padding-top: var(--sp-3); border-top: 1px solid var(--line-hairline); }
+  .socket-group { display: grid; justify-items: center; gap: var(--sp-1); }
   .socket-row { display: flex; gap: var(--sp-1); }
-  .socket-tier { font-size: var(--fs-11); line-height: 1.2; color: var(--text-muted); }
+  .socket-tier { font-size: var(--fs-12); line-height: 1.2; color: var(--text-muted); }
+  /* An empty niche is dashed; a filled one is lit by its glyph's rarity. */
   .socket {
     width: 32px;
     height: 32px;
     padding: 0;
-    border-radius: var(--r-2);
+    border-radius: var(--r-1);
     border: 1px dashed var(--line-control);
     background: var(--surface-1);
     display: inline-flex;
@@ -160,20 +168,27 @@
     overflow: hidden;
     cursor: pointer;
   }
-  .socket:hover { border-color: var(--brass-400); }
-  .socket.filled { border-style: solid; border-color: var(--brass-400); }
+  .socket:hover { border-color: var(--line-control-hover); background: var(--surface-4); }
+  .socket.filled {
+    border: 1px solid transparent;
+    background:
+      radial-gradient(circle at 50% 75%, color-mix(in srgb, var(--r-edge, transparent) 38%, transparent), transparent 75%),
+      var(--surface-1);
+  }
+  .socket.filled:hover { border-color: var(--accent-500); }
   .socket img { width: 100%; height: 100%; object-fit: contain; }
-  .socket-dot { width: 10px; height: 10px; border-radius: var(--r-pill); background: var(--brass-400); }
-  .card-foot { display: flex; gap: var(--sp-2); align-items: center; justify-content: space-between; margin-top: auto; padding-top: var(--sp-2); border-top: 1px solid var(--line-hairline); }
+  .socket-dot { width: 10px; height: 10px; border-radius: var(--r-pill); background: var(--r-edge, var(--text-muted)); }
+  .card-foot { display: flex; gap: var(--sp-2); align-items: center; justify-content: space-between; margin-top: auto; padding-top: var(--sp-2); }
   .card-foot :global(.preset-menu) { min-width: 0; }
   .card-foot :global(.preset-menu > button) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* Phone: art beside the name, badge and stars; Health and Attack side by side. About 60% of the tile's height. */
+  /* Phone: the niche beside the name, rarity and stars; Health and Attack side by side. */
   @media (max-width: 700px) {
     .socket { width: var(--hit); height: var(--hit); }
-    .mount-card { display: grid; grid-template-columns: 64px minmax(0, 1fr); column-gap: var(--sp-3); align-items: center; }
-    .mount-art { grid-column: 1; grid-row: 1 / span 3; width: 64px; height: 64px; margin: 0; }
+    .mount-card { display: grid; grid-template-columns: 72px minmax(0, 1fr); column-gap: var(--sp-3); align-items: center; }
+    .art { grid-column: 1; grid-row: 1 / span 3; height: 88px; }
+    .mount-art { width: 64px; height: 64px; }
     .card-title { grid-column: 2; text-align: left; }
-    .badge { grid-column: 2; justify-self: start; align-self: auto; }
+    .rarity { grid-column: 2; justify-self: start; align-self: auto; margin: 0; }
     .mount-card > :global(.stars) { grid-column: 2; justify-self: start; }
     .stats, .sockets, .card-foot { grid-column: 1 / -1; }
     .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--sp-3); }

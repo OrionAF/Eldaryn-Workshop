@@ -61,6 +61,7 @@
 </script>
 
 {#snippet effectSummary()}
+  <div class="effect-panels">
   <Panel title="{label(index)} effects">
     <p class="inspector-sub" data-testid="set-effects-sub">{specName ? `${specName} · ${spent} of ${cap} points` : 'No specialization chosen'}</p>
     {#if effects.length}
@@ -86,6 +87,7 @@
       {/if}
     </Panel>
   {/if}
+  </div>
 {/snippet}
 
 {#if !character.class}
@@ -98,7 +100,7 @@
     <div role="tabpanel" id="talents-panel-{selected}">
       <!-- the tab above already names the presets using this set; the panel names its tree -->
       <Panel title="{label(index)} · {specName || 'no specialization yet'}">
-        <!-- One toolbar row: every control on the same line, captions under their own control. -->
+        <!-- the spec and what acts on the set on one line; the points bar reads as its own row under it -->
         <div class="controls">
           <div class="spec">
             <Select
@@ -111,18 +113,6 @@
               <p class="points-note spec-warning" data-testid="spec-warning">Changing the specialization clears the {spent} {spent === 1 ? 'point' : 'points'} in this set.</p>
             {/if}
           </div>
-          <div class="points">
-            <span class="points-label" id="points-label">Points</span>
-            <div class="points-line">
-              <div class="bar" role="progressbar" aria-labelledby="points-label" aria-valuemin="0" aria-valuemax={cap} aria-valuenow={spent}>
-                <span class="fill" style="width: {cap > 0 ? Math.min(100, (spent / cap) * 100) : 0}%"></span>
-              </div>
-              <span class="points-readout num" data-testid="points">{spent} / {cap} pts</span>
-            </div>
-            <span class="points-note">{cap === 0 ? `Talents unlock at level ${UNLOCK_LEVELS.TALENTS}.` : `Level ${character.level} grants ${cap} of the 29 points.`}</span>
-          </div>
-          <span class="grow"></span>
-          <!-- on the control line (not the caption line), and together when the row wraps -->
           <div class="control-align set-actions">
             {#if dualTalentsUnlocked(character.level) && set.spec}
               <ConfirmButton
@@ -141,6 +131,14 @@
             />
           </div>
         </div>
+        <div class="points">
+          <span class="points-label" id="points-label">Points</span>
+          <div class="bar" role="progressbar" aria-labelledby="points-label" aria-valuemin="0" aria-valuemax={cap} aria-valuenow={spent}>
+            <span class="fill" style="width: {cap > 0 ? Math.min(100, (spent / cap) * 100) : 0}%"></span>
+          </div>
+          <span class="points-readout num" data-testid="points">{spent} / {cap} pts</span>
+          <span class="points-note">{cap === 0 ? `Talents unlock at level ${UNLOCK_LEVELS.TALENTS}.` : `Level ${character.level} grants ${cap} of the 29 points.`}</span>
+        </div>
 
         {#if !set.spec}
           <p class="note">Choose a specialization above for {label(index)} to see its talent tree.</p>
@@ -155,26 +153,24 @@
 {/if}
 
 <style>
-  .talents { display: grid; gap: var(--sp-3); }
-  .controls { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-5); align-items: flex-start; margin-bottom: var(--sp-4); }
-  .set-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); }
-  .controls > :global(.confirm-row) { margin-top: calc(var(--field-label-h) + var(--field-gap)); }
-  .spec { display: grid; gap: var(--sp-1); width: min(17rem, 100%); }
+  .talents { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+  .controls { display: flex; flex-wrap: wrap; gap: var(--sp-3) var(--sp-5); align-items: flex-start; }
+  .set-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); margin-left: auto; }
+  .spec { display: grid; gap: var(--sp-1); width: min(20rem, 100%); }
   .spec-warning { margin: 0; }
-  .grow { flex: 1; }
-  .points { display: grid; gap: var(--field-gap); width: min(26rem, 100%); }
-  .points-label { font-size: var(--fs-12); line-height: var(--field-label-h); font-weight: var(--fw-bold, 700); color: var(--text-soft); }
-  .points-line { display: flex; align-items: center; gap: var(--sp-3); height: var(--control-h); }
-  .bar { flex: 1; height: 8px; background: var(--surface-3); border: 1px solid var(--line-control); border-radius: var(--r-1); overflow: hidden; }
-  .fill { display: block; height: 100%; background: var(--brass-500); }
-  .points-readout { font-size: var(--fs-13); color: var(--text-ink); white-space: nowrap; }
-  .points-note { font-size: var(--fs-12); color: var(--text-muted); }
-  .note { color: var(--text-soft); }
+  .points { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); }
+  .points-label { font-size: var(--fs-13); font-weight: var(--fw-medium); color: var(--text-soft); }
+  .bar { flex: 1 1 10rem; height: 8px; background: var(--surface-1); border-radius: var(--r-pill); overflow: hidden; }
+  .fill { display: block; height: 100%; background: var(--accent-500); border-radius: inherit; }
+  .points-readout { font-size: var(--fs-16); font-weight: var(--fw-bold); color: var(--text-ink); white-space: nowrap; }
+  .points-note { font-size: var(--fs-13); color: var(--text-muted); }
+  .note { color: var(--text-soft); margin: 0; }
+  /* the two summaries keep the page gutter between them; side by side when the inspector drops below */
+  .effect-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: var(--gutter); align-items: start; }
   .inspector-sub { margin: 0; color: var(--text-soft); font-size: var(--fs-13); }
   .effects { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); }
   .effects li { display: flex; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-13); color: var(--text-soft); }
   .effects strong { color: var(--text-ink); }
   .effects strong.up { color: var(--verdict-up); }
   .effects strong.down { color: var(--verdict-down); }
-  .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
 </style>

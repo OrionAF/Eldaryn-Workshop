@@ -189,6 +189,25 @@ function mountReview(row, extra = {}) {
   return { ui: mounted, onconfirm };
 }
 
+it('a row that also frees an idle Ancient node says so, and the review can leave it out', () => {
+  const r = dpsResult();
+  const row = r.rows[0];
+  row.candidate.boardAllocation = { boardId: 'default', allocatedNodeIds: [] };
+  row.writes.push({ scope: 'character', title: 'Idle Ancient node (Default)', owner: { boardId: 'default', freesNodes: [{ id: 'sig_13,-25', at: '(13, -25)' }] }, changeIds: [], sideEffects: [] });
+  const table = mountResults(r);
+  expect(table.q('[data-testid="frees-nodes"]')).toBeNull();
+  toggle(table, 0);
+  expect(table.q('[data-testid="frees-nodes"]').textContent).toBe('Also frees idle Ancient node (13, -25): no preset on this board equips its sigil.');
+  table.done();
+  const { ui, onconfirm } = mountReview(row);
+  const groups = ui.qa('[data-testid="write-group"]');
+  const last = groups[groups.length - 1];
+  expect(last.textContent).toMatch(/Also frees idle Ancient node \(13, -25\)/);
+  click(last.querySelector('input[type="checkbox"], [role="checkbox"]'));
+  click([...ui.qa('button')].find((b) => /^Apply \d+ group/.test(b.textContent.trim())));
+  expect(onconfirm.mock.calls[0][0].cand.boardAllocation).toBeUndefined();
+});
+
 it('the Apply review lists every write group with the other presets it also changes', () => {
   const row = richResult().rows[0];
   const { ui } = mountReview(row);
@@ -433,7 +452,7 @@ it('Show full build draws the row\'s Transcendence tree read only, with its chan
   click([...ui.qa('button')].find((b) => b.textContent.trim() === 'Show full build'));
   const tree = ui.q('[data-testid="recommended-tree"]');
   expect(tree.textContent).toMatch(/3 nodes · 1 added, 1 removed vs current/);
-  expect(tree.querySelector('[role="application"]').getAttribute('aria-label')).toMatch(/read only/);
+  expect(tree.querySelector('.viewport[role="group"]').getAttribute('aria-label')).toMatch(/read only/);
   expect(tree.querySelectorAll('.tnode.unlocked')).toHaveLength(3);
   expect(tree.querySelectorAll('.tnode.highlighted')).toHaveLength(1);
   const gone = tree.querySelectorAll('.tnode.removed');
@@ -442,7 +461,7 @@ it('Show full build draws the row\'s Transcendence tree read only, with its chan
   expect(gone[0].getAttribute('aria-label')).toMatch(/removed by this build/);
   expect(tree.querySelectorAll('.tnode.unlockable')).toHaveLength(0);
   click([...tree.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Open full tree'));
-  expect(ui.q('dialog.modal.wide[open] [role="application"]')).not.toBeNull();
+  expect(ui.q('dialog.modal.wide[open] .viewport[role="group"]')).not.toBeNull();
   expect(ui.q('dialog.modal.wide[open] [data-testid="tree-legend"]').textContent).toMatch(/Added\s*Removed/);
   expect(ui.qa('dialog.modal.wide[open] .tnode.removed')).toHaveLength(1);
 });

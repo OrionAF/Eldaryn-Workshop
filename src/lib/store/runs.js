@@ -5,22 +5,24 @@ import { runFromResult, sortRuns, compactRuns, enforceRunsBudget, normaliseRun, 
 
 export function createRunsStore(ctx) {
   /**
-   * Record a finished optimiser run on the current character. Accepts an OptimiserResult (converted here)
-   * or an already-built run record. `snapshot` is the character the search ran on: one unlocked or changed while
-   * the run was going was not part of it. Returns the stored run, or null when the byte budget dropped it.
+   * Record a finished optimiser run on the character `characterId` (default: the current one). Accepts an
+   * OptimiserResult (converted here) or an already-built run record. `snapshot` is the character the search ran on:
+   * one unlocked or changed while the run was going was not part of it. Returns the stored run, or null when the
+   * byte budget dropped it or that character is gone.
    */
-  function addRun(resultOrRun, fields = {}, snapshot = null) {
-    return ctx.edit((c) => {
-      const ran = snapshot ?? c;
-      const run = resultOrRun && resultOrRun.kind === 'optimise' && resultOrRun.headline
-        ? normaliseRun(resultOrRun)
-        : runFromResult(resultOrRun, { glyphsUsed: glyphsUsedOf(ran, resultOrRun), stonesUsed: stonesUsedOf(ran, resultOrRun), ...fields });
-      if (!run) return null;
-      c.ownedSince = withOwnedSince(c.ownedSince, ran, run);
-      const next = [run, ...(c.runs ?? []).filter((r) => r.id !== run.id)];
-      c.runs = enforceRunsBudget(compactRuns(sortRuns(next)));
-      return c.runs.find((r) => r.id === run.id) ?? null;
-    });
+  function addRun(resultOrRun, fields = {}, snapshot = null, characterId = null) {
+    const c = characterId ? ctx.findCharacter(characterId) : ctx.current();
+    if (!c) return null;
+    const ran = snapshot ?? c;
+    const run = resultOrRun && resultOrRun.kind === 'optimise' && resultOrRun.headline
+      ? normaliseRun(resultOrRun)
+      : runFromResult(resultOrRun, { glyphsUsed: glyphsUsedOf(ran, resultOrRun), stonesUsed: stonesUsedOf(ran, resultOrRun), ...fields });
+    if (!run) return null;
+    c.ownedSince = withOwnedSince(c.ownedSince, ran, run);
+    const next = [run, ...(c.runs ?? []).filter((r) => r.id !== run.id)];
+    c.runs = enforceRunsBudget(compactRuns(sortRuns(next)));
+    ctx.persist();
+    return c.runs.find((r) => r.id === run.id) ?? null;
   }
 
   function deleteRun(runId) {

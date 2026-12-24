@@ -59,23 +59,22 @@
   .danger {
     display: grid;
     gap: var(--sp-3);
-    padding: var(--sp-4);
+    padding: var(--sp-4) var(--sp-5) var(--sp-5);
     background: var(--surface-2);
-    border: 1px solid var(--line-rule);
-    border-top: 3px solid var(--verdict-down);
-    border-radius: var(--r-2);
+    border: 1px solid color-mix(in srgb, var(--verdict-down) 35%, transparent);
+    border-radius: var(--r-3);
   }
   h2 { margin: 0; font-size: var(--fs-16); color: var(--verdict-down); }
-  .lead { margin: 0; font-size: var(--fs-13); }
-  ul { margin: 0; padding-left: var(--sp-4); font-size: var(--fs-13); color: var(--text-soft); display: grid; gap: 2px; }
+  .lead { margin: 0; font-size: var(--fs-13); color: var(--text-soft); }
+  ul { margin: 0; padding-left: var(--sp-4); font-size: var(--fs-13); color: var(--text-muted); display: grid; gap: 2px; }
   .row { display: flex; gap: var(--sp-2); }
   .confirm { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2) var(--sp-3); }
   .cf-field { display: grid; gap: var(--field-gap); width: min(14rem, 100%); }
-  label { font-size: var(--fs-12); line-height: var(--field-label-h); font-weight: var(--fw-bold); color: var(--text-soft); }
+  label { font-size: var(--fs-12); line-height: var(--field-label-h); font-weight: var(--fw-medium); color: var(--text-muted); }
   input {
     min-height: var(--control-h);
     padding: 0 var(--sp-3);
-    background: var(--surface-3);
+    background: var(--surface-1);
     color: var(--text-ink);
     border: 1px solid var(--line-control);
     border-radius: var(--r-1);

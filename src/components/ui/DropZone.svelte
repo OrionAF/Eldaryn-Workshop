@@ -45,7 +45,7 @@
     ondragleave={() => (over = false)}
     ondrop={onDrop}
   >
-    <span class="glyph" aria-hidden="true">⇪</span>
+    <svg class="glyph" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M5 15v5h14v-5" /></svg>
     <span class="text"><b>{label}</b><span class="hint">{hint}</span></span>
   </button>
   <input
@@ -72,7 +72,7 @@
     align-items: center;
     gap: var(--sp-3);
     width: 100%;
-    padding: var(--sp-3) var(--sp-4);
+    padding: var(--sp-4) var(--sp-5);
     border: 1px dashed var(--line-control);
     border-radius: var(--r-2);
     background: var(--surface-1);
@@ -83,9 +83,9 @@
     cursor: pointer;
   }
   .dropzone:hover { border-color: var(--line-control-hover); background: var(--surface-3); }
-  .glyph { color: var(--brass-400); font-size: var(--fs-20); }
+  .glyph { flex: none; fill: none; stroke: var(--accent-400); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .text { display: grid; gap: 2px; }
-  b { color: var(--text-ink); }
+  b { color: var(--text-ink); font-weight: var(--fw-medium); }
   .hint { color: var(--text-muted); font-size: var(--fs-12); }
   .dropzone.is-over { border-style: solid; border-color: var(--ember-500); background: var(--ember-tint); }
   .dropzone.is-error { border-color: var(--verdict-down); }

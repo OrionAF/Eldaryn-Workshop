@@ -402,6 +402,14 @@ describe('a Necromancer tank\'s demon', () => {
     expect(r.timedOut ? r.timeMs : 241500).toBe(241500);
   });
 
+  it('a MY_HP condition on a demon sigil reads the demon: it casts once the demon is low, with its owner full', () => {
+    const party = [{ ...necro(), conditions: { INFERNAL_BASTION: 'MY_HP_BELOW_60' } }];
+    const r = demonRun({ party });
+    const first = rows(r, 'minion_buff').find((t) => t.spell.species === 'INFERNAL_BASTION');
+    expect(first.playerMinionHps[0] / r.playerMinionMaxes[0]).toBeLessThanOrEqual(0.6);
+    expect(first.timestamp).toBeGreaterThan(2000);
+  });
+
   it('every boss, add and Judgment swing lands on the living demon, never on its owner', () => {
     const r = demonRun();
     expect(rows(r, 'minion_damaged').length).toBeGreaterThan(50);
@@ -454,6 +462,13 @@ describe('a Necromancer tank\'s demon', () => {
       if (h.damage === Math.floor(Math.floor(hit.damage / 10) * (1 - 0.25 * n))) seen.add(n);
     }
     expect([...seen].sort()).toEqual([0, 1, 2]);
+  });
+
+  it('Soul Link does not heal the demon from its own thorns: only its owner\'s damage counts', () => {
+    // Dominion 4 gives the demon thorns; the owner's attack of 1 can never link a whole point of healing
+    const r = demonRun({ party: [necro({ totalSoulLink: 10, totalDominion: 4 })] });
+    expect(rows(r, 'minion_thorns').filter((t) => t.damage >= 10).length).toBeGreaterThan(5);
+    expect(rows(r, 'minion_heal').filter((t) => !t.spell)).toEqual([]);
   });
 
   it('the demon swings at the party\'s focus: the oldest add on SPAWN, and it can kill it', () => {

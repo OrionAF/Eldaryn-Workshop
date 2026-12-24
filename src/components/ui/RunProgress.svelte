@@ -46,7 +46,7 @@
     if (at >= 0) return { lead: `Step ${at + 1} of ${n}`, label: segments[at].label, cap: caption(segments[at]) };
     const stop = segments.findIndex((s) => stateOf(s) === 'cancelled');
     if (stop >= 0) return { lead: `Cancelled at step ${stop + 1} of ${n}`, label: segments[stop].label, cap: null };
-    if (segments.every((s) => stateOf(s) === 'done')) return { lead: `All ${n} steps done`, label: '', cap: null };
+    if (segments.every((s) => stateOf(s) === 'done')) return { lead: n === 1 ? 'Done' : `All ${n} steps done`, label: '', cap: null };
     const next = segments.findIndex((s) => stateOf(s) === 'queued');
     return { lead: `Step ${next + 1} of ${n}`, label: segments[next]?.label ?? '', cap: { text: 'queued', numeric: false } };
   });
@@ -103,7 +103,7 @@
   }
   .lbl b { color: var(--text-ink); font-weight: var(--fw-bold); overflow: hidden; text-overflow: ellipsis; }
   .num { font-family: var(--font-data); font-variant-numeric: tabular-nums; }
-  .bar { height: calc(var(--sp-1) * 1.25); background: var(--surface-4); border-radius: 1px; overflow: hidden; }
+  .bar { height: calc(var(--sp-1) * 1.25); background: var(--surface-1); border-radius: var(--r-pill); overflow: hidden; }
   /* The fill scales from the left, so progress eases between updates. A finished segment cools from ember
      to brass over --dur-flash (a transition, so one that mounts already done does not replay it). The
      running one has a glint travelling along the whole bar, filled or not; with reduced motion it is a

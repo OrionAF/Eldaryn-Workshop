@@ -1,6 +1,6 @@
 // Relic source: equipped relics' per-level stats as an additive bundle. Pure.
-// Facts: docs/Reference/Game/relics.md §2, §7. How the bundle enters the totals is an assumption
-// (rebuild-plan §4): added as additive points, like the pet and stone bundles.
+// Facts: docs/Reference/Game/relics.md §2, §7. The bundle enters the totals as additive points,
+// like the pet and stone bundles, as in the client (relics.md §7).
 import { relicById } from '../../game/relics.js';
 import { emptyPetBonuses, secondaryKey } from './pet.js';
 
