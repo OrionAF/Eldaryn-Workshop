@@ -119,7 +119,7 @@ export function rarityClass(rarity) {
   return RARITY_ORDER.includes(rarity) ? `rarity-${rarity.toLowerCase()}` : 'rarity-unknown';
 }
 
-// Letter cut-offs on a 0..1 grade (the stone roll grade, the Pet Core score). An app convention,
+// Letter cut-offs on a 0..1 grade (the stone grade, the Pet Core score). An app convention,
 // not a game grade.
 const GRADE_CUTS = [
   [0.9, 'S'],

@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { defaultStones, normaliseStones, normaliseStone, migrateStonesFromV1, stoneRecipe, statRollFraction, stoneRollGrade } from './stones.js';
-import { gradeLetter } from '../format.js';
+import { defaultStones, normaliseStones, normaliseStone, migrateStonesFromV1, stoneRecipe, statRollFraction, stoneAtFull } from './stones.js';
 import { newCharacter, normaliseCharacter } from './index.js';
 
 describe('roll grading (stones.md §2 ranges)', () => {
@@ -14,21 +13,15 @@ describe('roll grading (stones.md §2 ranges)', () => {
     expect(statRollFraction('NOPE', 1)).toBeNull();
   });
 
-  it('stoneRollGrade: the mean roll as it stands, and its letter', () => {
-    const maxed = { quality: 100, stats: [{ type: 'PVP_ATTACK', value: 25 }, { type: 'PVP_DEFENSE', value: 20 }, { type: 'CRIT_CHANCE', value: 2.5 }, { type: 'BLOCK_CHANCE', value: 99 }] };
-    expect(stoneRollGrade(maxed)).toEqual({ fraction: 1, grade: 'S' });
-    expect(stoneRollGrade({ quality: 100, stats: [{ type: 'PVP_ATTACK', value: 5 }] })).toMatchObject({ fraction: 0, grade: 'D' });
-    // What Attuning can add is not graded: since 3.0.0 it can bring every stat to its maximum.
-    const uneven = stoneRollGrade({ quality: 51, stats: [{ type: 'PVP_ATTACK', value: 25 }, { type: 'PVP_DEFENSE', value: 5 }] });
-    expect(uneven).toEqual({ fraction: 0.5, grade: gradeLetter(0.5) });
-    expect(stoneRollGrade({ stats: [] })).toBeNull();
+  it('quality at awakening is the mean roll (stones.md §6, a real Eldaryn Q29 16/6/3%)', () => {
+    const f = [['PVP_ATTACK', 16], ['PVP_DEFENSE', 6], ['ATTACK_SPEED', 0.03]].map(([t, v]) => statRollFraction(t, v));
+    expect(Math.round((f.reduce((x, y) => x + y, 0) / f.length) * 99) + 1).toBe(29);
   });
 
-  it('stoneRollGrade replays a real stone (stones.md §6, Eldaryn Q29 16/6/3%)', () => {
-    const b = { quality: 29, stats: [{ type: 'PVP_ATTACK', value: 16 }, { type: 'PVP_DEFENSE', value: 6 }, { type: 'ATTACK_SPEED', value: 0.03 }] };
-    const g = stoneRollGrade(b);
-    expect(Math.round(g.fraction * 99) + 1).toBe(29);
-    expect(g.grade).toBe(gradeLetter(g.fraction));
+  it('stoneAtFull: Q100 with every stat at its maximum, and +10; the Oblivion grade and the input stay', () => {
+    const stone = { id: 'o', type: 'OBLIVION', activated: true, quality: 12, amplifyLevel: 3, oblivionLevel: 2, stats: [{ type: 'PVP_ATTACK', value: 6 }, { type: 'CRIT_CHANCE', value: 0.7 }] };
+    expect(stoneAtFull(stone)).toEqual({ ...stone, quality: 100, amplifyLevel: 10, stats: [{ type: 'PVP_ATTACK', value: 25 }, { type: 'CRIT_CHANCE', value: 2.5 }] });
+    expect(stone.stats[0].value).toBe(6);
   });
 });
 

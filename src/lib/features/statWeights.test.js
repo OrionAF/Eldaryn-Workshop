@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   STAT_WEIGHT_ROLLS, stepsFor, probeStats, statWeightsRequest, statWeightsInputs, runStatWeights, rankStats, perRollOf,
-  stoneScore, scaleOf, DEFAULT_GOAL,
+  stoneScore, stoneWorth, scaleOf, DEFAULT_GOAL,
 } from './statWeights.js';
 import { fixtureCharacter } from '../build/fixtures.js';
 import { cloneAsOpponent } from './duel.js';
@@ -154,6 +154,18 @@ describe('reading a result', () => {
     expect(stoneScore({ ...stone, activated: false }, result)).toBeNull();
     expect(stoneScore({ ...stone, stats: [{ type: 'DOUBLE_HIT', value: 1 }] }, result)).toBeNull();
     expect(stoneScore(stone, null)).toBeNull();
+  });
+
+  it('stoneWorth: a new stone and a built one with the same stats are worth the same at full; `now` differs', () => {
+    const result = { stats: [{ type: 'CRIT_CHANCE', roll: 2.5, perRoll: 1 }, { type: 'LIFESTEAL', roll: 4, perRoll: 0.5 }] };
+    const at = (crit, steal, amplifyLevel) => ({ type: 'PVE_ATTACK', activated: true, amplifyLevel, stats: [{ type: 'CRIT_CHANCE', value: crit }, { type: 'LIFESTEAL', value: steal }] });
+    const fresh = stoneWorth(at(0.5, 1, 0), result);
+    const built = stoneWorth(at(2.5, 4, 10), result);
+    expect(fresh.score).toBeCloseTo(1.5 * 1.6);
+    expect(fresh.now).toBeCloseTo(0.2 + 0.125);
+    expect(built.score).toBeCloseTo(fresh.score);
+    expect(built.now).toBeCloseTo(built.score);
+    expect(stoneWorth({ ...at(1, 1, 0), activated: false }, result)).toBeNull();
   });
 });
 

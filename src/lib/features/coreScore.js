@@ -1,6 +1,6 @@
 // Pet Core score (Character > Pets): how good a core is for a spec, from its rolls and from which
-// secondaries it carries. An app convention, not a game grade, like the stone roll grade
-// (model/stones.js stoneRollGrade). Pure: the stat-priority data is passed in.
+// secondaries it carries. An app convention, not a game grade, like the stone grade
+// (features/stoneGrade.js). Pure: the stat-priority data is passed in.
 //
 // Stat weights come from Tools > Stat Priorities (features/statPriority.js): leaderboard keep rates
 // of the spec at the character's level bracket. A core rolls from the same class pool as gear

@@ -257,9 +257,28 @@ it('scores each stone on the latest Stat weights result and sorts by it', async 
   flushSync();
   expect(target.querySelector('[data-testid="worth-hint"]').textContent).toContain('Training dummy: Damage per second for Preset 1');
   change(q('Sort'), 'worth');
-  const lines = [...target.querySelectorAll('[data-testid="stone-worth"]')].map((el) => el.textContent.replace(/\s+/g, ' ').trim());
-  expect(lines).toEqual(['Worth +0.60%', 'Worth 0.00%']);
+  const lines = () => [...target.querySelectorAll('[data-testid="stone-worth"]')].map((el) => el.textContent.replace(/\s+/g, ' ').trim());
+  expect(lines()).toEqual(['Worth at Q100 +10 +1.60% Worth now +0.60%', 'Worth at Q100 +10 0.00% Worth now 0.00%']);
+  // a fresh stone with the same stat ties with it at full, and trails it as it stands
+  rosterStore.addEnchantStone('base', { type: 'PVE_ATTACK', quality: 1, stats: [{ type: 'CRIT_CHANCE', value: 0.5 }] });
+  change(q('Sort'), 'worthNow');
+  expect(lines().slice(0, 2)).toEqual(['Worth at Q100 +10 +1.60% Worth now +0.60%', 'Worth at Q100 +10 +1.60% Worth now +0.20%']);
   __resetJobs();
+  unmount(app);
+});
+
+it('grades stones on their stats for the picked spec, whatever their quality', async () => {
+  rosterStore.addEnchantStone('base', { type: 'PVE_ATTACK', quality: 1, stats: [{ type: 'CRIT_CHANCE', value: 0.5 }, { type: 'ATTACK_SPEED', value: 0.01 }] });
+  rosterStore.addEnchantStone('base', { type: 'PVE_ATTACK', quality: 100, amplifyLevel: 9, stats: [{ type: 'CRIT_CHANCE', value: 2.5 }, { type: 'ATTACK_SPEED', value: 0.1 }] });
+  const app = mount(CharacterGearPage, { target });
+  flushSync();
+  press(tab('Enchant stones'));
+  await vi.waitFor(() => { flushSync(); expect(q('Grade for')).toBeTruthy(); });
+  const grades = [...target.querySelectorAll('[data-testid="stone-grade"]')].map((el) => el.textContent.replace(/\s+/g, ' ').trim());
+  expect(grades).toHaveLength(2);
+  expect(grades[0]).toMatch(/^[SABCD] Stats \d+%$/);
+  expect(grades[1]).toBe(grades[0]);
+  expect(target.querySelector('[data-testid="grade-hint"]').textContent).toContain('Quality and Amplify do not count');
   unmount(app);
 });
 

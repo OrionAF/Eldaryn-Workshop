@@ -83,16 +83,21 @@ it('Oblivion stones show their grade; clicking selects, clicking again deselects
   unmount(app);
 });
 
-it('grades the roll: letter and % of the roll as it stands, one bar per stat; the Roll grade sort uses the same', () => {
-  const best = stone({ id: 'best', type: 'MYTHIC', quality: 100, stats: [{ type: 'PVP_ATTACK', value: 25 }, { type: 'PVP_DEFENSE', value: 20 }] });
-  const capped = stone({ id: 'capped', type: 'PVP', quality: 100, stats: [{ type: 'PVP_DEFENSE', value: 20 }, { type: 'BLOCK_CHANCE', value: 0.5 }] });
-  const even = stone({ id: 'even', quality: 51, stats: [{ type: 'BLOCK_CHANCE', value: 1.25 }] });
-  const app = mount(StoneGrid, { target, props: { stones: [capped, best, even, stone({ id: 'blank', stats: [] })], sets: sets(), sortBy: 'roll', onSelect: () => {} } });
+it('shows the grade it is given, one roll bar per stat, and sorts by grade with ties in the default order', () => {
+  const low = stone({ id: 'low', quality: 100, stats: [{ type: 'BLOCK_CHANCE', value: 2 }] });
+  const fresh = stone({ id: 'fresh', type: 'PVE_ATTACK', quality: 1, stats: [{ type: 'CRIT_CHANCE', value: 0.5 }] });
+  const built = stone({ id: 'built', type: 'PVE_ATTACK', quality: 100, stats: [{ type: 'CRIT_CHANCE', value: 2.5 }] });
+  const grades = new Map([['low', { fit: 0.2, grade: 'D' }], ['fresh', { fit: 0.9, grade: 'S' }], ['built', { fit: 0.9, grade: 'S' }]]);
+  const app = mount(StoneGrid, {
+    target,
+    props: { stones: [stone({ id: 'blank', stats: [] }), low, fresh, built], sets: sets(), sortBy: 'grade', grades, gradeTitle: (g) => `why ${g.grade}`, onSelect: () => {} },
+  });
   flushSync();
-  const rolls = [...target.querySelectorAll('.stone-roll')].map((e) => e.textContent.replace(/[\s ]+/g, ' ').trim());
-  expect(rolls).toEqual(['S Roll 100%', 'B Roll 50%', 'B Roll 50%']);
-  expect(target.querySelectorAll('.stat-fill')[0].style.width).toBe('100%');
-  expect(target.querySelectorAll('.stat-bar')).toHaveLength(5);
+  const tiles = [...target.querySelectorAll('.stone-tile')];
+  expect(tiles.map((t) => t.querySelector('.stone-grade')?.textContent.replace(/\s+/g, ' ').trim())).toEqual(['S Stats 90%', 'S Stats 90%', 'D Stats 20%', undefined]);
+  expect(tiles.map((t) => t.querySelector('.stone-quality').textContent)).toEqual(['Q100', 'Q1', 'Q100', 'Q34']);
+  expect(target.querySelector('.stone-grade').title).toBe('why S');
+  expect([...target.querySelectorAll('.stat-fill')].map((e) => e.style.width)).toEqual(['100%', '0%', '100%']);
   unmount(app);
 });
 
