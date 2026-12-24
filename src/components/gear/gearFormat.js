@@ -1,6 +1,8 @@
 // gearFormat.js (B1): display and parse helpers shared by the gear components. Pure; no store.
 import { slotDisplayName, weaponOffhandName } from '../../lib/game/gear.js';
 import { isMultiplierStat } from '../../lib/model/equipment.js';
+import { MAX_STONE_QUALITY, MAX_AMPLIFY_LEVEL, MAX_OBLIVION_GRADE } from '../../lib/model/stones.js';
+import { oblivionGrade } from '../../lib/game/stones.js';
 import { formatFlat } from '../../lib/format.js';
 import { statLabel, statValueText } from '../../lib/build/statText.js';
 
@@ -57,6 +59,11 @@ export const STONE_COLOR = {
   MYTHIC: { color: 'var(--stone-mythic)', tint: 'var(--stone-mythic-tint)', light: 'var(--stone-mythic-light)' },
   OBLIVION: { color: 'var(--stone-oblivion)', tint: 'var(--stone-oblivion-tint)', light: 'var(--stone-oblivion-light)' },
 };
+
+const TOP_GRADE = oblivionGrade(MAX_OBLIVION_GRADE).grade;
+/** What a stone of this type is raised to when it is rated "at full" (model/stones.js stoneAtFull): "Q100 +10", an Oblivion stone also "Ancient". */
+export const stoneFullLabel = (type) =>
+  `Q${MAX_STONE_QUALITY} +${MAX_AMPLIFY_LEVEL}${type === 'OBLIVION' ? ` ${TOP_GRADE[0]}${TOP_GRADE.slice(1).toLowerCase()}` : ''}`;
 
 /** Rarity id -> the app.css rarity foreground token. */
 export function rarityColor(rarity) {

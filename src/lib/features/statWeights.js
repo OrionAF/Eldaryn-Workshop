@@ -14,7 +14,7 @@ import { buildFighter } from '../build/fighter.js';
 import { computePresetStats } from '../build/stats.js';
 import { anchoredDeltaDetailed } from '../engine/pipeline/anchoredDelta.js';
 import { sheetKeysForClass, sheetKeyMeta } from '../engine/pipeline/sheet.js';
-import { stoneStatValue } from '../engine/sources/stones.js';
+import { stoneStatValue, calculateStoneBonuses } from '../engine/sources/stones.js';
 import { metricKey } from '../engine/metrics.js';
 import { STONE_STATS, SPECIAL_STONE_STATS } from '../game/stones.js';
 import { stoneAtFull } from '../model/stones.js';
@@ -63,6 +63,24 @@ export function stepsFor(playerClass, realm = null) {
 }
 
 /**
+ * What an Oblivion stone's rarity gives beside its rolled stats (Game/stones.md §7), `stat` being the key in
+ * calculateStoneBonuses: the grade's base Attack and Health, and Oblivion Power, which quality scales too.
+ */
+const RARITY_STATS = Object.freeze([
+  { stat: 'flatAttack', type: 'FLAT_ATTACK', key: 'totalAttack', label: 'Base Attack' },
+  { stat: 'flatHp', type: 'FLAT_HP', key: 'totalHp', label: 'Base Health' },
+  { stat: 'oblivionPower', type: 'OBLIVION_POWER', key: 'totalOblivionPower', label: 'Oblivion Power' },
+]);
+const rarityBonuses = (stone) => calculateStoneBonuses([{ ...stone, activated: true, stats: [{ type: 'OBLIVION_POWER', value: 0 }] }]);
+
+/** The rarity steps of the Oblivion realm: `roll` is what one stone gives at the top grade and Q100. */
+export function raritySteps(realm) {
+  if (realm !== 'oblivion') return [];
+  const top = rarityBonuses(stoneAtFull({ type: 'OBLIVION' }));
+  return RARITY_STATS.map((s) => ({ ...s, roll: top[s.stat], rarity: true }));
+}
+
+/**
  * Stats after `amount` more of one stat: added to the raw total and the soft cap applied once (anchoredDelta,
  * the pipeline's cap), so a stat at its hard cap does not move.
  */
@@ -71,7 +89,8 @@ export function probeStats(stats, key, amount, ctx = {}) {
 }
 
 /**
- * The worker request for one preset and goal: its Fighter and a probe Fighter per stat and roll count.
+ * The worker request for one preset and goal: its Fighter and a probe Fighter per stat and roll count. In the
+ * Oblivion realm the rarity steps come first, so a cancelled run that has any stat has them all.
  * @param {Object} character  a normalised v2 Character
  * @param {string} [presetId]
  * @param {{goal?: {target: Object, objective: Object}, partner?: Object|null, precision?: 'quick'|'standard'|'thorough',
@@ -83,9 +102,12 @@ export function statWeightsRequest(character, presetId, { goal = DEFAULT_GOAL, p
   const base = buildFighter(character, presetId, { realm });
   const ctx = { ...res.ctx, exact: res.exact };
   const n = STAT_WEIGHT_PRECISION[precision] ?? STAT_WEIGHT_PRECISION.standard;
-  const probes = stepsFor(character.class, realm).flatMap((s) => STAT_WEIGHT_ROLLS.map((rolls) => ({
-    key: s.key, stat: s.stat, type: s.type, label: sheetKeyMeta(s.key)?.label ?? s.stat, roll: s.roll, rolls,
-    fighter: { ...base, stats: probeStats(base.stats, s.key, s.roll * rolls, ctx) },
+  // anchoredDelta reads flat Health as gear Health, which a form multiplies; a stone's is not (Game/stats.md §3.2)
+  const perUnit = (s) => (s.stat === 'flatHp' ? 1 / (ctx.formConfig?.gearHpMult ?? 1) : 1);
+  const probes = [...raritySteps(realm), ...stepsFor(character.class, realm)].flatMap((s) => STAT_WEIGHT_ROLLS.map((rolls) => ({
+    key: s.key, stat: s.stat, type: s.type, label: s.label ?? sheetKeyMeta(s.key)?.label ?? s.stat, roll: s.roll, rolls,
+    ...(s.rarity ? { rarity: true } : {}),
+    fighter: { ...base, stats: probeStats(base.stats, s.key, s.roll * rolls * perUnit(s), ctx) },
   })));
   return {
     mode: 'statWeights', base, probes, goal: { target: goal.target, objective: goal.objective }, partner, character,
@@ -144,15 +166,19 @@ export function scaleOf(objective, baseEst) {
   return objective.unit === 'p' ? 'points' : 'raw';
 }
 
-/** One probe's contrast on the display scale, positive = better for the goal. */
-function pointOf(rolls, c, { scale, baseEst, higherIsBetter }) {
-  if (!c || !finite(c.delta)) return { rolls, est: null, lo: null, hi: null, measurable: false, n: c?.n ?? 0 };
+/**
+ * One probe's contrast on the display scale, positive = better for the goal. `fights` is the run's own count, for a
+ * contrast that does not carry one (the win-rate goals').
+ */
+function pointOf(rolls, c, { scale, baseEst, higherIsBetter, fights = 0 }) {
+  const n = c?.n ?? fights;
+  if (!c || !finite(c.delta)) return { rolls, est: null, lo: null, hi: null, measurable: false, n };
   const k = (scale === 'percent' ? 100 / baseEst : scale === 'points' ? 100 : 1) * (higherIsBetter === false ? -1 : 1);
   const a = (finite(c.lo) ? c.lo : c.delta) * k;
   const b = (finite(c.hi) ? c.hi : c.delta) * k;
   const lo = Math.min(a, b);
   const hi = Math.max(a, b);
-  return { rolls, est: c.delta * k, lo, hi, measurable: c.n > 1 && (lo > 0 || hi < 0), n: c.n };
+  return { rolls, est: c.delta * k, lo, hi, measurable: n > 1 && (lo > 0 || hi < 0), n };
 }
 
 /** The clearest per-roll worth of a stat: its first measurable point's change per roll, else null. */
@@ -210,8 +236,9 @@ export function bucketOpponents(target, baseSet) {
  *   opponents still worth fighting), and promises a chunk `{main, side, aborted}` (default: the objective's own
  *   sampler, in this thread). Progress: {done, total, phases} in fights.
  * @returns {Promise<{label: string, unit: string, scale: string, base: Object, stats: Array, n: number, lanes: number,
- *   rolls: number[], aborted: boolean, measure?: string, opponents?: Array, views?: Array, view?: string}>}
- *   cancelling returns the stats finished so far. A PVP goal adds `opponents` (bucketOpponents, without lanes),
+ *   rolls: number[], rarity: Array, aborted: boolean, measure?: string, opponents?: Array, views?: Array, view?: string}>}
+ *   `stats` ranks the rolls; `rarity` holds the rarity steps' rows (empty in the base realm), which are no roll and
+ *   get no rank. Cancelling returns the stats finished so far. A PVP goal adds `opponents` (bucketOpponents, without lanes),
  *   `views` (one table per bucket and per opponent: {id, kind, label, measure, scale, base, stats}) and `view`,
  *   the id of the view `stats`, `scale`, `measure` and `base` repeat.
  */
@@ -248,13 +275,16 @@ export async function runStatWeights(request, { signal, onProgress, sample } = {
   };
 
   const out = {
-    label: `${target.label}: ${objective.label}`, unit: objective.unit, scale: 'raw', base: null, stats: [], n, lanes,
+    label: `${target.label}: ${objective.label}`, unit: objective.unit, scale: 'raw', base: null, stats: [], rarity: [], n, lanes,
     rolls: [...new Set(probes.map((p) => p.rolls))].sort((a, b) => a - b), aborted: false,
   };
   const alpha = STAT_WEIGHT_ALPHA / Math.max(1, probes.length);
-  const complete = (byStat) => rankStats([...byStat.values()].filter((s) => s.points.length === probes.filter((q) => q.key === s.key).length));
+  const complete = (byStat) => {
+    const all = [...byStat.values()].filter((s) => s.points.length === probes.filter((q) => q.key === s.key).length);
+    return { stats: rankStats(all.filter((s) => !s.rarity)), rarity: all.filter((s) => s.rarity).map((s) => ({ ...s, perRoll: perRollOf(s) })) };
+  };
   const row = (byStat, p) => {
-    if (!byStat.has(p.key)) byStat.set(p.key, { key: p.key, stat: p.stat, type: p.type, label: p.label, roll: p.roll, points: [] });
+    if (!byStat.has(p.key)) byStat.set(p.key, { key: p.key, stat: p.stat, type: p.type, label: p.label, roll: p.roll, ...(p.rarity ? { rarity: true } : {}), points: [] });
     return byStat.get(p.key).points;
   };
   try {
@@ -286,9 +316,9 @@ export async function runStatWeights(request, { signal, onProgress, sample } = {
         ...(kept.length > 1 ? kept.map((o) => mk(`opp:${o.id}`, 'opponent', o.name, [o])) : []),
       ];
       const publish = () => {
-        out.views = views.map(({ idx: _i, b: _b, byStat, ...v }) => ({ ...v, stats: complete(byStat) }));
+        out.views = views.map(({ idx: _i, b: _b, byStat, ...v }) => ({ ...v, ...complete(byStat) }));
         const main = out.views[0];
-        if (main) Object.assign(out, { view: main.id, measure: main.measure, scale: main.scale, stats: main.stats });
+        if (main) Object.assign(out, { view: main.id, measure: main.measure, scale: main.scale, stats: main.stats, rarity: main.rarity });
       };
       publish();
       report();
@@ -304,11 +334,11 @@ export async function runStatWeights(request, { signal, onProgress, sample } = {
         }
       }
     } else {
-      const view = { scale: out.scale, baseEst: value.est, higherIsBetter: objective.higherIsBetter };
+      const view = { scale: out.scale, baseEst: value.est, higherIsBetter: objective.higherIsBetter, fights: n };
       const byStat = new Map();
       for (const p of probes) {
         row(byStat, p).push(pointOf(p.rolls, objective.contrast(await take(p.fighter), baseSet, { alpha, seed }), view));
-        out.stats = complete(byStat);
+        Object.assign(out, complete(byStat));
       }
     }
     finished = true;
@@ -326,8 +356,9 @@ export async function runStatWeights(request, { signal, onProgress, sample } = {
 /**
  * What one owned stone is worth by a finished result: each of its stats, as a share of a full roll after
  * Amplify, times that stat's clearest per-roll worth. Linear in the roll, so it is the worth of the stone
- * alone, not of a ninth copy of a stat that flattens. A stat with no clear effect counts 0; a stat the run
- * did not probe (Oblivion Power, a stat the class lacks) is left out.
+ * alone, not of a ninth copy of a stat that flattens. An Oblivion stone adds what its rarity gives, each as a
+ * share of the top grade's. A stat with no clear effect counts 0; a stat the run did not probe (one the class
+ * lacks) is left out.
  * @returns {{score: number, parts: Array<{type: string, share: number, worth: number|null}>}|null}  null when the
  *   stone has no probed stat
  */
@@ -341,12 +372,19 @@ export function stoneScore(stone, result) {
     const share = stoneStatValue(stone, row) / s.roll;
     parts.push({ type: row.type, share, worth: s.perRoll == null ? null : share * s.perRoll });
   }
+  if (stone.type === 'OBLIVION' && result.rarity?.length) {
+    const gives = rarityBonuses(stone);
+    for (const s of result.rarity) {
+      const share = gives[s.stat] / s.roll;
+      parts.push({ type: s.type, share, worth: s.perRoll == null ? null : share * s.perRoll });
+    }
+  }
   return parts.length ? { score: parts.reduce((sum, p) => sum + (p.worth ?? 0), 0), parts } : null;
 }
 
 /**
  * What a stone is worth by a finished result, on two bases: `score` with everything put into it (Q100, top
- * Amplify; model/stones.js stoneAtFull), so a new stone and a built one compare on equal terms, and `now` as it
+ * Amplify, top Oblivion grade; model/stones.js stoneAtFull), so a new stone and a built one compare on equal terms, and `now` as it
  * stands. Null when stoneScore has nothing to say.
  * @returns {{score: number, now: number}|null}
  */

@@ -267,6 +267,30 @@ it('scores each stone on the latest Stat weights result and sorts by it', async 
   unmount(app);
 });
 
+it('Oblivion stones are rated at the top rarity: a Common and an Ancient one with the same stats tie at full', async () => {
+  const { __resetJobs, startJob, jobsStore } = await import('../../lib/jobs.svelte.js');
+  const result = {
+    label: 'Oblivion floor 20: Win chance', unit: 'p', scale: 'points', stats: [{ type: 'CRIT_CHANCE', roll: 2.5, perRoll: 1, points: [] }],
+    rarity: [{ stat: 'flatAttack', type: 'FLAT_ATTACK', roll: 63500, perRoll: 4, points: [] }],
+  };
+  __resetJobs({ run: () => ({ cancel() {}, promise: Promise.resolve(result) }) });
+  rosterStore.addEnchantStone('oblivion', { type: 'OBLIVION', quality: 100, oblivionLevel: 7, stats: [{ type: 'CRIT_CHANCE', value: 2.5 }] });
+  rosterStore.addEnchantStone('oblivion', { type: 'OBLIVION', quality: 100, oblivionLevel: 1, stats: [{ type: 'CRIT_CHANCE', value: 2.5 }] });
+  startJob({ tool: 'stat-weights', title: 'Stat weights', request: { characterId: rosterStore.current.id, realm: 'oblivion', goalLabel: 'Oblivion floor 20', presetName: 'Preset 1' } });
+  await vi.waitFor(() => expect(jobsStore.list[0].status).toBe('finished'));
+  const app = mount(CharacterGearPage, { target, props: { realm: 'oblivion' } });
+  flushSync();
+  press(tab('Enchant stones'));
+  change(q('Sort'), 'worthNow');
+  const lines = [...target.querySelectorAll('[data-testid="stone-worth"]')].map((el) => el.textContent.replace(/\s+/g, ' ').trim());
+  expect(lines).toEqual(['Worth at Q100 +10 Ancient +5.60 pts Worth now +5.00 pts', 'Worth at Q100 +10 Ancient +5.60 pts Worth now +1.20 pts']);
+  expect(target.querySelector('[data-testid="worth-hint"]').textContent).toContain('Rarity counts through the base Attack');
+  await vi.waitFor(() => { flushSync(); expect(target.querySelector('[data-testid="grade-hint"]')).not.toBeNull(); });
+  expect(target.querySelector('[data-testid="grade-hint"]').textContent).toContain('Quality, Amplify and rarity do not count');
+  __resetJobs();
+  unmount(app);
+});
+
 it('grades stones on their stats for the picked spec, whatever their quality', async () => {
   rosterStore.addEnchantStone('base', { type: 'PVE_ATTACK', quality: 1, stats: [{ type: 'CRIT_CHANCE', value: 0.5 }, { type: 'ATTACK_SPEED', value: 0.01 }] });
   rosterStore.addEnchantStone('base', { type: 'PVE_ATTACK', quality: 100, amplifyLevel: 9, stats: [{ type: 'CRIT_CHANCE', value: 2.5 }, { type: 'ATTACK_SPEED', value: 0.1 }] });

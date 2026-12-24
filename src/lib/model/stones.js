@@ -77,14 +77,15 @@ export function statRollFraction(typeEnum, value) {
 export const MAX_STONE_QUALITY = 100;
 
 /**
- * The stone with everything put into it that any stone can get: Q100 and the top Amplify level (stones.md §6, §8).
- * The Oblivion grade stays as owned.
+ * The stone with everything put into it that any stone can get: Q100, the top Amplify level and, for an Oblivion
+ * stone, the top grade (its rarity; stones.md §6, §7, §8).
  */
 export function stoneAtFull(stone) {
   return {
     ...stone,
     quality: MAX_STONE_QUALITY,
     amplifyLevel: MAX_AMPLIFY_LEVEL,
+    ...(stone.type === 'OBLIVION' ? { oblivionLevel: MAX_OBLIVION_GRADE } : {}),
     stats: (stone.stats ?? []).map((s) => ({ ...s, value: STONE_STAT_DEFS.get(s.type)?.max ?? s.value })),
   };
 }

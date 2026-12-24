@@ -4,6 +4,7 @@ import {
   stoneScore, stoneWorth, scaleOf, DEFAULT_GOAL,
 } from './statWeights.js';
 import { fixtureCharacter } from '../build/fixtures.js';
+import { computePresetStats } from '../build/stats.js';
 import { cloneAsOpponent } from './duel.js';
 import { capConfig, applySoftCap } from '../engine/core/caps.js';
 
@@ -60,6 +61,32 @@ describe('statWeightsRequest', () => {
     expect(statWeightsInputs(other)).not.toBe(statWeightsInputs(r));
   });
 
+  it('in the Oblivion realm it first probes what an Ancient stone gives by its rarity, as socketing one does', () => {
+    // a Druid's form multiplies gear Health but not a stone's (stats.md §3.2), so both classes are checked
+    for (const cls of ['WARRIOR', 'MYSTIC']) {
+      const c = fixtureCharacter(cls);
+      const id = c.presets[0].id;
+      const r = statWeightsRequest(c, id, { precision: 'quick', realm: 'oblivion' });
+      expect(r.probes.slice(0, 9).map((p) => [p.stat, p.rolls, p.rarity])).toEqual(['flatAttack', 'flatHp', 'oblivionPower'].flatMap((s) => [1, 3, 9].map((k) => [s, k, true])));
+      expect(r.probes.slice(9).some((p) => p.rarity)).toBe(false);
+      expect(r.probes.filter((p) => p.rarity && p.rolls === 1).map((p) => p.roll)).toEqual([63500, 163000, 30 * 6.33]);
+
+      const stone = { id: 'ob-2', type: 'OBLIVION', activated: true, quality: 100, amplifyLevel: 0, oblivionLevel: 7, stats: [] };
+      const socketed = structuredClone(c);
+      socketed.oblivionEnchantStones.push(stone);
+      socketed.equipment.oblivion.enchantSlots.HEAD = stone.id;
+      const after = computePresetStats(socketed, id, { realm: 'oblivion' }).computed;
+      const at = (stat) => r.probes.find((p) => p.stat === stat).fighter.stats;
+      expect(after.totalAttack).toBeGreaterThan(r.base.stats.totalAttack);
+      expect(at('flatAttack').totalAttack).toBe(after.totalAttack);
+      expect(at('flatHp').totalHp).toBe(after.totalHp);
+      // the raw sum is rounded once in the game, and the probe adds to a rounded total
+      expect(Math.abs(at('oblivionPower').totalOblivionPower - after.totalOblivionPower)).toBeLessThanOrEqual(1);
+    }
+    const base = fixtureCharacter('WARRIOR');
+    expect(statWeightsRequest(base, base.presets[0].id, { precision: 'quick' }).probes.some((p) => p.rarity)).toBe(false);
+  });
+
   it('a Celestial partner saved as an opponent is an input: retyping its sheet changes the fingerprint', () => {
     const me = fixtureCharacter('WARRIOR');
     const ally = { ...cloneAsOpponent(me, me.presets[0].id, 'WARRIOR_TANK', 'Ally'), id: 'opp-ally' };
@@ -98,6 +125,29 @@ describe('runStatWeights', () => {
     expect(crit.points.every((p) => p.est === 0 && !p.measurable)).toBe(true);
     expect(crit.rank).toBeNull();
     expect(crit.perRoll).toBeNull();
+  });
+
+  it('what rarity gives is measured but not ranked: it has its own rows', async () => {
+    const base = fighter();
+    const probes = [
+      ...[1, 3].map((k) => ({ ...probe(base, 'totalAttack', 500 * k, k), stat: 'flatAttack', type: 'FLAT_ATTACK', rarity: true })),
+      ...[1, 3].map((k) => probe(base, 'totalAttackSpeed', 0.5 * k, k)),
+    ];
+    const r = await runStatWeights({ base, probes, goal: DUMMY, n: 16, seed: 3 });
+    expect(r.stats.map((s) => [s.key, s.rank])).toEqual([['totalAttackSpeed', 1]]);
+    expect(r.rarity.map((s) => s.stat)).toEqual(['flatAttack']);
+    expect(r.rarity[0].perRoll).toBeGreaterThan(20); // +500 on 1000 Attack: about +50%
+  });
+
+  it('a win-chance goal, the only kind an Oblivion floor has, shows a clear effect', async () => {
+    const base = fighter();
+    // a fight's score is its progress below 1 and a win from 1 up: the base never wins, the probe wins half
+    const sample = async (f, from, to) => ({ main: [Array.from({ length: to - from }, (_, i) => (f.stats.totalAttack > 1000 && i % 2 ? 1.5 : 0.5))], side: {}, aborted: false });
+    const goal = { target: { kind: 'oblivion', floor: 5 }, objective: { kind: 'win-chance' } };
+    const r = await runStatWeights({ base, probes: [probe(base, 'totalAttack', 100), probe(base, 'totalHp', 100)], goal, n: 128 }, { sample });
+    expect(r.scale).toBe('points');
+    expect(r.stats.map((s) => [s.key, s.rank, s.perRoll])).toEqual([['totalAttack', 1, 50], ['totalHp', null, null]]);
+    expect(r.stats[0].points[0]).toMatchObject({ measurable: true, n: 128 });
   });
 
   it('cancelling returns the stats finished so far', async () => {
@@ -166,6 +216,27 @@ describe('reading a result', () => {
     expect(built.score).toBeCloseTo(fresh.score);
     expect(built.now).toBeCloseTo(built.score);
     expect(stoneWorth({ ...at(1, 1, 0), activated: false }, result)).toBeNull();
+  });
+
+  it('stoneWorth: Oblivion stones tie at the top rarity whatever theirs is; `now` counts the rarity owned', () => {
+    const result = {
+      stats: [{ type: 'CRIT_CHANCE', roll: 2.5, perRoll: 1 }],
+      rarity: [
+        { stat: 'flatAttack', type: 'FLAT_ATTACK', roll: 63500, perRoll: 4 },
+        { stat: 'flatHp', type: 'FLAT_HP', roll: 163000, perRoll: null },
+        { stat: 'oblivionPower', type: 'OBLIVION_POWER', roll: 30 * 6.33, perRoll: 2 },
+      ],
+    };
+    const at = (oblivionLevel, quality) => ({ type: 'OBLIVION', activated: true, quality, amplifyLevel: 0, oblivionLevel, stats: [{ type: 'CRIT_CHANCE', value: 2.5 }] });
+    const common = stoneWorth(at(1, 1), result);
+    const ancient = stoneWorth(at(7, 100), result);
+    expect(common.score).toBeCloseTo(1.6 + 4 + 2);
+    expect(ancient.score).toBeCloseTo(common.score);
+    expect(common.now).toBeCloseTo(1 + 4 * (3250 / 63500) + 2 * (8 / (30 * 6.33)));
+    expect(ancient.now).toBeCloseTo(1 + 4 + 2);
+    // a base-realm result measures no rarity, and other stones have none
+    expect(stoneScore(at(7, 100), { stats: result.stats }).score).toBeCloseTo(1);
+    expect(stoneScore({ ...at(7, 100), type: 'MYTHIC', oblivionLevel: null }, result).score).toBeCloseTo(1);
   });
 });
 
