@@ -106,7 +106,12 @@
     <summary>How this works</summary>
     <p>
       Each stat gets one, three and nine full stone rolls added to the raw total, then the game's soft cap is applied. The change is measured in the goal's own fights, on the same random draws as the preset itself.
-      Goals come from Drop Check's goal profiles and from the fights of your saved Optimiser results. Flat Attack and Health are not measured: no stone rolls them.
+      Goals come from Drop Check's goal profiles and from the fights of your saved Optimiser results.
+      {#if realm === 'oblivion'}
+        The run also measures what an Ancient stone's rarity gives: base Attack, base Health and Oblivion Power. No stone rolls those, so they are not in the table; they count in each stone's worth on the Enchant stones tab.
+      {:else}
+        Flat Attack and Health are not measured: no stone rolls them.
+      {/if}
     </p>
   </details>
   <div class="setup pickers">

@@ -3,8 +3,8 @@
 // (features/coreScore.js statWeights).
 //
 // Unlike those two it does not read the roll. Attuning can bring any stone to Q100, where every stat is at its
-// maximum (Game/stones.md §6), and Amplify raises any stone alike (§8). Quality and Amplify are what was put
-// into a stone; the stats it drew are what sets it apart for good. So a new stone and a built one compare on
+// maximum (Game/stones.md §6), Amplify raises any stone alike (§8), and essence brings any Oblivion stone to the
+// top rarity (§7). Those are what was put into a stone; the stats it drew are what sets it apart for good. So a new stone and a built one compare on
 // equal terms.
 //
 //   fit   sum of its drawn stats' weights / the best weights as many stats could have. "Best" is over every stat

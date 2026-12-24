@@ -12,16 +12,16 @@
    *   usage           Map id -> {picked, results} (each {all, pvp, pve}; stoneVerdict.js stoneUsage): in how many
    *                   saved Optimiser results the best build socketed the stone. No entry: nothing to say
    *   grades          Map id -> {fit, grade} (features/stoneGrade.js): how well the stats it drew suit a spec,
-   *                   whatever its quality or Amplify; `gradeTitle(grade)` explains it. sortBy 'grade'
+   *                   whatever its quality, Amplify or rarity; `gradeTitle(grade)` explains it. sortBy 'grade'
    *   worth           Map id -> {score, now} (features/statWeights.js stoneWorth) with `worthFormat(value)`: what
-   *                   the stone is worth on a Stat weights result at Q100 and top Amplify, and as it stands;
+   *                   the stone is worth on a Stat weights result at full (gearFormat.js stoneFullLabel), and as it stands;
    *                   sortBy 'worth' and 'worthNow'
    *   only            Set of ids to show, or null for all; sortBy 'picked' puts the most picked first
    * Every sort puts the highest first and breaks ties in the default order.
    */
   import { STONE_TYPES, oblivionGrade } from '../../lib/game/stones.js';
-  import { slotLabel, statLabel, formatStatValue, STONE_COLOR } from './gearFormat.js';
-  import { statRollFraction, MAX_AMPLIFY_LEVEL, MAX_STONE_QUALITY } from '../../lib/model/stones.js';
+  import { slotLabel, statLabel, formatStatValue, stoneFullLabel, STONE_COLOR } from './gearFormat.js';
+  import { statRollFraction } from '../../lib/model/stones.js';
   import { socketedStoneIds } from '../../lib/model/equipment.js';
   import { stoneStatValue } from '../../lib/engine/sources/stones.js';
   import { stoneImage } from '../../lib/assets/stones.js';
@@ -138,7 +138,7 @@
         {#if worth.has(stone.id)}
           {@const w = worth.get(stone.id)}
           <span class="stone-worth" title={worthTitle} data-testid="stone-worth">
-            <span>Worth at Q{MAX_STONE_QUALITY} +{MAX_AMPLIFY_LEVEL}</span> <span class="mono">{worthFormat(w.score)}</span>
+            <span>Worth at {stoneFullLabel(stone.type)}</span> <span class="mono">{worthFormat(w.score)}</span>
             <span class="worth-now">Worth now</span> <span class="mono worth-now">{worthFormat(w.now)}</span>
           </span>
         {/if}

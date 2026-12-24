@@ -18,10 +18,11 @@ describe('roll grading (stones.md §2 ranges)', () => {
     expect(Math.round((f.reduce((x, y) => x + y, 0) / f.length) * 99) + 1).toBe(29);
   });
 
-  it('stoneAtFull: Q100 with every stat at its maximum, and +10; the Oblivion grade and the input stay', () => {
+  it('stoneAtFull: Q100 with every stat at its maximum, +10, and the top grade on an Oblivion stone; the input stays', () => {
     const stone = { id: 'o', type: 'OBLIVION', activated: true, quality: 12, amplifyLevel: 3, oblivionLevel: 2, stats: [{ type: 'PVP_ATTACK', value: 6 }, { type: 'CRIT_CHANCE', value: 0.7 }] };
-    expect(stoneAtFull(stone)).toEqual({ ...stone, quality: 100, amplifyLevel: 10, stats: [{ type: 'PVP_ATTACK', value: 25 }, { type: 'CRIT_CHANCE', value: 2.5 }] });
-    expect(stone.stats[0].value).toBe(6);
+    expect(stoneAtFull(stone)).toEqual({ ...stone, quality: 100, amplifyLevel: 10, oblivionLevel: 7, stats: [{ type: 'PVP_ATTACK', value: 25 }, { type: 'CRIT_CHANCE', value: 2.5 }] });
+    expect(stone).toMatchObject({ oblivionLevel: 2, stats: [{ value: 6 }, { value: 0.7 }] });
+    expect(stoneAtFull({ ...stone, type: 'MYTHIC', oblivionLevel: null }).oblivionLevel).toBeNull();
   });
 });
 

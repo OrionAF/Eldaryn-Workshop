@@ -35,7 +35,7 @@
   import ItemEditor from '../gear/ItemEditor.svelte';
   import StoneGrid from '../gear/StoneGrid.svelte';
   import StoneForm from '../gear/StoneForm.svelte';
-  import { STONE_COLOR, slotLabel, statLabel, formatStatValue } from '../gear/gearFormat.js';
+  import { STONE_COLOR, slotLabel, statLabel, formatStatValue, stoneFullLabel } from '../gear/gearFormat.js';
   import { stoneStatValue } from '../../lib/engine/sources/stones.js';
   import { stoneImage } from '../../lib/assets/stones.js';
   import { coreScoreBasis } from '../../lib/features/coreScore.js';
@@ -44,7 +44,6 @@
   import { stoneVerdicts, stoneUsage } from '../../lib/features/stoneVerdict.js';
   import { stoneWorth } from '../../lib/features/statWeights.js';
   import { stoneGrade } from '../../lib/features/stoneGrade.js';
-  import { MAX_AMPLIFY_LEVEL, MAX_STONE_QUALITY } from '../../lib/model/stones.js';
   import { jobsStore, isStale } from '../../lib/jobs.svelte.js';
   import { scaleFormat } from '../statWeights/statWeightsView.js';
 
@@ -110,10 +109,13 @@
   const worth = $derived(new Map(weightsJob ? (pool ?? []).map((s) => [s.id, stoneWorth(s, weightsJob.result)]).filter(([, v]) => v) : []));
   const worthFormat = $derived(scaleFormat(weightsJob?.result?.scale, weightsJob?.result?.unit));
   const worthBasis = $derived(weightsJob ? basisOf(weightsJob) : '');
-  const FULL = `Q${MAX_STONE_QUALITY} +${MAX_AMPLIFY_LEVEL}`;
+  const isRift = $derived(realm === 'oblivion');
+  /** What every stone of the pool is raised to for the grade and the worth: a pool holds Oblivion stones only, or none. */
+  const FULL = $derived(stoneFullLabel(isRift ? 'OBLIVION' : null));
+  const NOT_GRADED = $derived(isRift ? 'Quality, Amplify and rarity do not count' : 'Quality and Amplify do not count');
   const stoneGrades = $derived(new Map((pool ?? []).map((s) => [s.id, stoneGrade(s, basis?.weights ?? null, character.class)]).filter(([, g]) => g)));
   const stoneGradeTitle = (g) =>
-    `How high ${basis?.spec.specName} players rank the stats this stone drew, against the best it could have drawn. Quality and Amplify do not count: any stone can be raised to ${FULL}. PVP Attack, PVP Defense and Oblivion Power are not graded.${g.unrated.length ? ` No leaderboard data for ${g.unrated.map(statLabel).join(' and ')}, so left out.` : ''}`;
+    `How high ${basis?.spec.specName} players rank the stats this stone drew, against the best it could have drawn. ${NOT_GRADED}: any stone can be raised to ${FULL}. PVP Attack, PVP Defense and Oblivion Power are not graded.${g.unrated.length ? ` No leaderboard data for ${g.unrated.map(statLabel).join(' and ')}, so left out.` : ''}`;
   const SHOWN = $derived({
     all: null,
     surplus: new Set(verdicts.keys()),
@@ -383,7 +385,7 @@
             {#if basis}
               <p class="hint" data-testid="grade-hint">
                 {#if basis.weights}
-                  The grade says how well a stone's stats suit {basis.spec.specName}, on leaderboard stat priorities for levels <span class="mono">{basis.bracket.key}</span>. Quality and Amplify do not count, so a new stone and a built one compare fairly.
+                  The grade says how well a stone's stats suit {basis.spec.specName}, on leaderboard stat priorities for levels <span class="mono">{basis.bracket.key}</span>. {NOT_GRADED}, so a new stone and a built one compare fairly.
                 {:else}
                   No leaderboard stat priorities for {basis.spec.specName} yet, so stones have no grade.
                 {/if}
@@ -392,7 +394,7 @@
             <p class="hint" data-testid="worth-hint">
               {#if weightsJob}
                 Worth is each stone's own gain on {worthBasis}, from {weightsJobs.length > 1 ? 'the Stat weights result picked above' : 'the latest Stat weights result'}{#if isStale(weightsJob)}&nbsp;(out of date: the preset changed since){/if}.
-                It is given with every stone at {FULL}, and as the stone is now. It adds up the stone's stats one stone at a time, so it does not see a stat flattening across several stones.{#if realm === 'oblivion'}&nbsp;Oblivion Power and the grade's base Attack and Health are not in it.{/if}
+                It is given with every stone at {FULL}, and as the stone is now. It adds up the stone's stats one stone at a time, so it does not see a stat flattening across several stones.{#if isRift}&nbsp;Rarity counts through the base Attack, base Health and Oblivion Power it gives.{/if}
               {:else}
                 Run Stat weights on Builds &gt; Stat sheet to see what each stone is worth on a goal.
               {/if}
@@ -412,7 +414,7 @@
               gradeTitle={stoneGradeTitle}
               {worth}
               {worthFormat}
-              worthTitle={weightsJob ? `This stone's stats, each as a share of a full roll after Amplify, times that stat's worth per roll on ${worthBasis}. At ${FULL} every stat is at its maximum and Amplify at its top, so all stones compare alike. A stat with no clear effect counts 0.` : ''}
+              worthTitle={weightsJob ? `This stone's stats, each as a share of a full roll after Amplify, times that stat's worth per roll on ${worthBasis}. ${isRift ? 'Its rarity adds base Attack, base Health and Oblivion Power, measured the same way. ' : ''}At ${FULL} every stone has had all it can get, so all stones compare alike. A stat with no clear effect counts 0.` : ''}
               onSelect={(id) => (selectedStoneId = id)}
             />
           </div>
