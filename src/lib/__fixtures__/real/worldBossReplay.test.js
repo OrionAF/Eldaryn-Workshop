@@ -5,6 +5,7 @@
 import { describe, it, expect } from 'vitest';
 import fight from './world-boss-fortified-mystic.json';
 import enraged from './world-boss-enraged-mystic-l95.json';
+import adamant from './world-boss-fortified-mystic-l95.json';
 import rebounds from './world-boss-enraged-sentinel-l43.json';
 import warrior from './world-boss-enraged-warrior-l75.json';
 import necromancer from './world-boss-enraged-necromancer-l47.json';
@@ -249,5 +250,38 @@ describe('real World Boss fights (Rising Wrath, Warrior L75 and Necromancer L47)
     expect(heal(own, 31300, 'minionHpAfter')).toEqual([24863, 4549]);
     expect(heal(own, 31800, 'minionHpAfter')).toEqual([2486, 4549]);
     expect(heal(sim, 31800, 'minionHp')).toEqual([2486, 4549]);
+  });
+});
+
+// Two Adamant Scales fights of one Mage, with the sheet that fought: 2026-12-23 (Penetration 29.2) and
+// 2026-12-24 (33.9). Every spell size needs the 60 % Spell Resist cut by the Penetration (Game/combat-pve.md §16.2)
+describe('real Adamant Scales fights with the sheet: Penetration cuts the Spell Resist', () => {
+  const run = (f, fighter = f.fighter) => worldBossReplayCheck(f.response, { attacker: fighter, affinity: 'FORTIFIED' });
+  const withPen = (f, totalPenetration) => ({ ...f.fighter, stats: { ...f.fighter.stats, totalPenetration } });
+
+  it('every rule passes, and the spell sizes are compared', () => {
+    expect(adamant.fights.map((f) => f.fighter.stats.totalPenetration)).toEqual([29.2, 33.9]);
+    for (const f of adamant.fights) {
+      const report = run(f);
+      expect(report.mismatches).toEqual([]);
+      expect(rule(report, 'spell-sizes').status).toBe('pass');
+      expect(rule(report, 'spell-sizes').checked).toBeGreaterThan(100);
+    }
+  });
+
+  it('another Penetration gives other spell sizes', () => {
+    for (const pen of [0, 33.8, 34]) {
+      const r = rule(run(adamant.fights[1], withPen(adamant.fights[1], pen)), 'spell-sizes');
+      expect(r.failed, `Penetration ${pen}`).toBe(r.checked);
+      expect(r.status).toBe('fail');
+    }
+  });
+
+  it('the app\'s mean damage is near the server\'s', () => {
+    for (const { fighter, response } of adamant.fights) {
+      let sum = 0;
+      for (let seed = 1; seed <= 40; seed++) sum += simulateWorldBoss(fighter, 'FORTIFIED', laneRng(seed)).damageDealt;
+      expect(Math.abs(sum / 40 / response.damageDealt - 1)).toBeLessThan(0.08);
+    }
   });
 });

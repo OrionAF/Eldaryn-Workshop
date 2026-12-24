@@ -283,6 +283,7 @@ function sameBuffSet(a, b) {
  * @property {Object|null} [minion]       Necromancer minion (mutated)
  * @property {boolean} [log=true]         false = no event array (the events still drive the stacks)
  * @property {boolean} [liveSpellResist=false]  spell resist = enemy.spellResist only (live loop)
+ * @property {boolean} [piercesSpellResist=false]  the player's Penetration cuts the enemy's spell resist
  * @property {((elapsedMs:number) => Object|null)|null} [enemyAt]  per-tick enemy field overrides, by the time
  *   since the opening summon window ended
  * @property {((event:Object, enemy:Object) => number)|null} [reboundFor]  extra enemy damage per event
@@ -382,7 +383,11 @@ export function simulateFight(player, enemy, ctx, rng) {
     stacks: stackCombat = null, thornsPercent = 0, oblivion = null, minion = null, log = true,
     liveSpellResist = false, enemyAt = null, reboundFor = null, liveLoop = false, outputMult = 1, wrath = null,
     bystanders = null, raidClock = null, retribution = null, targetIndex = null, capAfterSummon = false, mythic = null,
+    piercesSpellResist = false,
   } = ctx ?? {};
+  // the share of the target's Spell Resist the spells meet: Penetration cuts it for Adamant Scales only
+  // (Game/combat-pve.md §16.2)
+  const resistMet = piercesSpellResist ? 1 - Math.min(Math.max(player.penetration, 0), 100) / 100 : 1;
   const godstone = ctx?.godstone ?? createGodstoneRuntime(player, rng);
   // the output cut on a landed amount (a positive number); `directMult` adds the World Boss wrath cut
   // to the direct damage (swings, minion, spells, DoT ticks) once it holds
@@ -659,8 +664,8 @@ export function simulateFight(player, enemy, ctx, rng) {
         spellInput.timestamp = ts;
         spellInput.hp = hp;
         spellInput.enemyHp = enemyHp;
-        spellInput.targetSpellResist = liveSpellResist
-          ? enemyView.spellResist : enemyView.spellResist + enemyView.damageReduction;
+        const resist = resistMet === 1 ? enemyView.spellResist : enemyView.spellResist * resistMet;
+        spellInput.targetSpellResist = liveSpellResist ? resist : resist + enemyView.damageReduction;
         spellInput.minionAlive = isMinionAlive(minion);
         spellInput.minionHpPct = minionHpPercent(minion);
         if (mythic !== null) {
@@ -1170,8 +1175,8 @@ const CONTROLLED_LOST_SWINGS = new Set([...AVOIDED_SWINGS, 'defender_blind', 'de
  *  - with `wrathStartMs` > 0 (2.8.2), later than that after the opening summon window the player's
  *    direct damage (swings, spells, DoT ticks, minion) lands `wrathDirectDamagePct` % (the `wrath` ctx).
  *    Lifesteal still heals from the full hit (§16.6);
- *  - `penetrationPiercesSpellResist` needs no extra rule: Penetration already pierces a Block roll in
- *    processCombatTick, and the spell resist is the mob's `spellResist`;
+ *  - `penetrationPiercesSpellResist` is not a hook: `simulatePve` passes it to the fight as
+ *    `piercesSpellResist`. A Block roll is pierced in processCombatTick, as against any mob;
  *  - the player's shield mitigation is the record's `shieldMitigation` (0), set by `simulatePve`.
  * @param {Object} affinity  world-boss.json affinity record
  * @param {number} playerMaxHp
@@ -1527,6 +1532,7 @@ export function simulatePve(o) {
       thornsPercent: f.thornsPercent, oblivion: obl, minion: f.minion, log, liveSpellResist,
       liveLoop: mode.liveLoop, enemyAt: wb?.enemyAt ?? null, reboundFor: wb?.reboundFor ?? null,
       wrath: wb?.wrath ?? null, retribution, capAfterSummon: mode.capAfterSummon, mythic, godstone,
+      piercesSpellResist: mob.affinity?.penetrationPiercesSpellResist === true,
     }, rng);
     elapsed = r.endTime;
     damageDealt += r.damageDealt;
