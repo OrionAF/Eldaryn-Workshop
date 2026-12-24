@@ -11,6 +11,7 @@ import { metricKey } from '../engine/metrics.js';
 import { presetDuelFighter, opponentFighter } from '../features/duel.js';
 import { floorScanInputs } from '../features/oblivionDungeon.js';
 import { statWeightsRequest, statWeightsInputs } from '../features/statWeights.js';
+import { stoneCheckRequest, stoneCheckInputs } from '../features/stoneCheck.js';
 import { signatureOf, searchCharacter, otherCharacters } from './optimiserSetup.js';
 import { statWeightGoals } from './statWeightGoals.js';
 
@@ -68,6 +69,16 @@ export function statWeightsSignature(character, meta, characters) {
 }
 
 /**
+ * One stone check, on the character as it is now; null when the character or preset is gone. Which stones are socketed
+ * is no part of it (features/stoneCheck.js stoneCheckInputs).
+ * @param {{presetId: string, fights: string[], precision: string}} meta
+ */
+export function stoneCheckSignature(character, meta) {
+  if (!meta || !character?.presets.some((p) => p.id === meta.presetId)) return null;
+  return jobSignature({ characterKey: character.id, presetId: meta.presetId, inputs: stoneCheckInputs(stoneCheckRequest(character, meta.presetId, meta)) });
+}
+
+/**
  * The signature a restored job's run would get now. `findCharacter(id)` returns the character or null, `characters` is the roster.
  * Returns null (stale) when the character or preset no longer exists, and the saved signature when the
  * tool is unknown (nothing to compare).
@@ -93,6 +104,8 @@ export function restoredJobSignature(job, findCharacter, characters = []) {
       return floorScanSignature(character, job.meta?.opts);
     case 'stat-weights':
       return statWeightsSignature(character, job.meta, characters);
+    case 'stone-check':
+      return stoneCheckSignature(character, job.meta);
     case 'drop':
     case 'drop-deep':
       return dropSignature(character);
