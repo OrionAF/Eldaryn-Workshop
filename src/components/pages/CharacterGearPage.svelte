@@ -253,9 +253,9 @@
   </div>
 
   {#if realm === 'base'}
-    <DefenceReminder {character}>
+    <div class="reminder"><DefenceReminder {character}>
       {#snippet action(gap)}<Button size="small" onclick={() => putSet(gap.set, gap.setKey)}>Put them back in</Button>{/snippet}
-    </DefenceReminder>
+    </DefenceReminder></div>
   {/if}
 
   {#if view === 'equipment'}
@@ -485,6 +485,7 @@
   .socket-art { width: 24px; height: 24px; object-fit: contain; }
   .stat { color: var(--text-muted); font-size: var(--fs-12); }
   .muted { color: var(--text-muted); font-size: var(--fs-13); }
+  .reminder:not(:empty) { margin-bottom: var(--gutter); }
   .stones-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gutter); }
   .stones-layout { display: grid; grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr); gap: var(--gutter); align-items: start; margin-top: var(--sp-1); }
   /* the grid of stones is long: the form for the picked one stays beside it */
